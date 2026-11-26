@@ -27,6 +27,7 @@ kind of failure turns up, with how it was settled. Verdicts:
 | `BlobError` about client `put` options (`addRandomSuffix`, `allowOverwrite`, `cacheControlMaxAge`) | needs_josh | Code bug (soc-critical-habitat 2026-11-03, fixed d845dd5). |
 | `401` / `403` / `invalid token` / `CRON_SECRET missing` / expired credentials | needs_josh | A secret needs rotating or setting. |
 | Python `ImportError`, JS `SyntaxError`/`TypeError`/`ReferenceError`, a `KeyError` on source data | needs_josh | Code or source-format change. |
+| ships-fcc-weekly `GATE REFUSED the FCC file` (HTTP 409 from `ships-fcc-lookup`) | needs_josh | The FCC file has under 90% of the lookup table's rows; nothing was changed. Either FCC posted a short file (wait for next week's, then re-run) or the reader broke on a format change (`lib/ships/fccLookup.js`). Never transient: a re-run reads the same file. |
 | Same workflow failing the same way 3+ runs in a row | needs_josh | Even if each one looks transient. Exception: every one of them is the same upstream outage message (or PROBE says so) → still upstream_outage; the 48 h rule escalates it once. |
 
 ## Ignore

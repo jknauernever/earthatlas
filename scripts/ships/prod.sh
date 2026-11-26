@@ -46,7 +46,7 @@
 #   zsh scripts/ships/prod.sh fleet              back up, then a fleet's boats (migration 034): --file lib/ships/data/fleets/whalewatch.json, or --add / --remove one boat (scripts/ships/import-fleet.mjs)
 #   zsh scripts/ships/prod.sh intake             back up, then one reviewed /ship-intake file (migration 037): apply --file lib/ships/data/intake/<name>.json (scripts/ships/intake.mjs; review is read-only)
 #   zsh scripts/ships/prod.sh fcc-lookup         back up, then refill the FCC ship-licence name lookup for the web intake page (migration 038; scripts/ships/import-fcc-lookup.mjs, args pass through, e.g. --fetch)
-#   zsh scripts/ships/prod.sh fcc-weekly         the weekly FCC lookup refresh (scripts/ships/fcc-weekly.sh): backs up only fcc_ship_lookup, then fcc-lookup's import (args pass through, e.g. --fetch --dir)
+#   zsh scripts/ships/prod.sh fcc-weekly         the FCC lookup refresh by hand: backs up only fcc_ship_lookup, then fcc-lookup's import (args pass through, e.g. --fetch --dir). The weekly run is .github/workflows/ships-fcc-weekly.yml
 #   zsh scripts/ships/prod.sh merge-splits       back up, then merge vessel records split only by a placeholder call sign (resolver v1.10; scripts/ships/merge-splits.mjs, args pass through, e.g. --dry-run)
 #   zsh scripts/ships/prod.sh split-lumped       back up, then split records lumping boats whose numbers broadcast on different MMSIs (B2; lib/ships/splitLumped.js; scripts/ships/split-lumped.mjs, args pass through, e.g. --dry-run, --vessel <id>)
 #   zsh scripts/ships/prod.sh match-export      READ ONLY: same-MMSI pairs + position check for the match rules (scripts/ships/match/export-pairs.mjs + profile.py)

@@ -1,5 +1,6 @@
 # Monthly reminder to refresh the IMO GISIS scrubber list (Josh, 2026-09-30: option A).
-# The GISIS login has a Cloudflare Turnstile CAPTCHA, so a person downloads the file; everything after that is automatic (scripts/ships/gisis/monthly/watch-import.sh, a launchd job on Josh's Mac watching ~/EarthAtlas-inbox, imports it to prod).
+# The GISIS login has a Cloudflare Turnstile CAPTCHA, so a person downloads the file and chooses it on earthatlas.org/ships/intake (admin only); the server checks and imports it (lib/ships/gisisUpload.js). Until 2026-11-26 a launchd job on Josh's Mac did the import; no Mac is involved now.
+# The file is never attached to an issue or put anywhere public: IMO exports are not redistributable (docs/IMO_GISIS.md).
 # This opens an issue assigned to Josh on the 1st of each month; GitHub emails him about it.
 name: gisis-monthly-reminder
 
@@ -31,10 +32,10 @@ jobs:
 
           1. Sign in at https://gisis.imo.org/Public/Default.aspx
           2. Open **MARPOL Annex VI** → Regulation 4.2 (equivalents) and click **Download all data**.
-          3. Drag the downloaded file (`IMO-….csv`) into **~/EarthAtlas-inbox** on your Mac.
+          3. Open https://earthatlas.org/ships/intake (signed in as an admin), scroll to **Monthly IMO scrubber list**, and choose the downloaded file (`IMO-….csv`).
 
-          That's it. The watcher on the Mac notices the file in the inbox, checks it, backs up production, imports it, and shows a
-          notification with what changed (log: `scripts/ships/.logs/gisis-monthly.log`). Close this issue when done.
+          That's it, from any computer. The page checks the file, imports it, and says what changed. Keep the page open until it says "Imported". Close this issue when done.
+          Do not attach the file here: this repository is public and IMO's files may not be republished.
 
           Why manual: the GISIS sign-in has a CAPTCHA, so it can't be automated.
           EOF

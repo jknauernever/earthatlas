@@ -1,0 +1,104 @@
+# Weekly refresh of ships.fcc_ship_lookup, the FCC ship-licence name lookup the web intake page (earthatlas.org/ships/intake)
+# uses (Josh 2026-10-20). Moved here from a launchd job on Josh's Mac (scripts/ships/fcc-weekly.sh) on 2026-11-26: no
+# recurring job may depend on a Mac.
+#
+# This runner downloads the FCC weekly file (44 MB zipped) and reads it into lookup rows: no database credentials in
+# GitHub. It stages the rows on Blob with a one-file upload token and calls api/cron/ships-fcc-lookup.js (CRON_SECRET-locked),
+# which changes only the rows that differ, in one transaction. A week when FCC has posted nothing new ends at "unchanged".
+#
+# Gate: a file with under 90% of the table's rows is refused (HTTP 409) and this run fails with nothing changed.
+# data-watchdog.yml then opens the alert like any other failed data workflow (docs/FAILURE_TRIAGE.md: needs_josh).
+#
+# Prove a change first (touches only the named boats' rows):   names = "ISLAND EXPRESS,LEEWAY"
+# Check the whole path without writing:                         dry = true
+name: ships-fcc-weekly
+
+on:
+  schedule:
+    - cron: '17 15 * * 1'   # Mondays 15:17 UTC; FCC builds the file on Sunday mornings (US Eastern)
+  workflow_dispatch:
+    inputs:
+      names:
+        description: 'Only these boat names, comma-separated (a test: touches just their rows)'
+        required: false
+        default: ''
+      dry:
+        description: 'Stage and check the file, write nothing'
+        type: boolean
+        default: false
+      force:
+        description: 'Apply even if this FCC file is already loaded'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ships-fcc-weekly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      SHIPS_TOKEN_URL: https://earthatlas.org/api/cron/ships-upload-token
+      APPLY_URL: https://earthatlas.org/api/cron/ships-fcc-lookup
+      NAMES: ${{ inputs.names || '' }}
+      DRY: ${{ inputs.dry && 'true' || 'false' }}
+      FORCE: ${{ inputs.force && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Download the FCC file and read it into rows
+        run: |
+          if [ -n "$NAMES" ]; then
+            [[ "$NAMES" =~ ^[A-Za-z0-9\ ,.\'\&-]{1,400}$ ]] || { echo "names: letters, digits, spaces and , . ' & - only"; exit 2; }
+            node scripts/ships/import-fcc-lookup.mjs --fetch --dir "$RUNNER_TEMP/fcc" --out "$RUNNER_TEMP/rows.json.gz" --names "$NAMES"
+          else
+            node scripts/ships/import-fcc-lookup.mjs --fetch --dir "$RUNNER_TEMP/fcc" --out "$RUNNER_TEMP/rows.json.gz"
+          fi
+
+      - name: Is this file already loaded?
+        id: check
+        run: |
+          stamp=$(python3 -c "import gzip,json,re,sys; print(re.sub(r'[^\w :.+-]', '', json.load(gzip.open(sys.argv[1]))['stamp'], flags=re.A))" "$RUNNER_TEMP/rows.json.gz")
+          r=$(curl -sS -m 60 -X POST -H "Authorization: Bearer $CRON_SECRET" "$APPLY_URL?status=1") || r=''
+          loaded=$(echo "$r" | python3 -c "import json,sys
+          try: j=json.load(sys.stdin); print(j['loaded'] if j.get('ok') else '?')
+          except Exception: print('?')")
+          echo "FCC file: $stamp"; echo "loaded:   $loaded"
+          [ "$loaded" = "?" ] && { echo "could not read what is loaded: $(echo "$r" | head -c 300)"; exit 1; }
+          if [ -z "$NAMES" ] && [ "$FORCE" != true ] && [ "$DRY" != true ] && [ "$stamp" = "$loaded" ]; then
+            echo "unchanged: this FCC file is already loaded; nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Stage the rows on Blob
+        id: stage
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          path="ships/bake-inputs/fcc-lookup/$(date -u +%F)-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}.json.gz"
+          node scripts/ships/track-grid-put.mjs "$path" "$RUNNER_TEMP/rows.json.gz" application/gzip
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: Apply (up to 3 tries; a refusal by the gate is final)
+        if: steps.check.outputs.skip != 'true'
+        env:
+          STAGED: ${{ steps.stage.outputs.path }}
+        run: |
+          body=$(python3 -c "import json,os; print(json.dumps({'pathname': os.environ['STAGED'], 'force': os.environ['FORCE']=='true', 'dry': os.environ['DRY']=='true'}))")
+          for i in 1 2 3; do
+            code=$(curl -sS -m 310 -o out.json -w '%{http_code}' -X POST -H "Authorization: Bearer $CRON_SECRET" \
+              -H 'Content-Type: application/json' -d "$body" "$APPLY_URL") || code=000
+            head -c 1500 out.json 2>/dev/null; echo
+            if [ "$code" = 200 ]; then exit 0; fi
+            if [ "$code" = 409 ]; then echo "GATE REFUSED the FCC file: nothing changed. A person must look (docs/FAILURE_TRIAGE.md)."; exit 3; fi
+            echo "apply: HTTP $code (try $i)"; sleep 60
+          done
+          echo "apply failed 3 times; the table is unchanged unless a try above says ok"; exit 1

@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import c from './IntakePage.module.css'
+import GisisUpload from './GisisUpload.jsx'
 import { TAXONOMY, labelOf } from '../../lib/ships/taxonomy.js'
 
 const api = (op, { body, query = '' } = {}) => fetch(`/api/ships?op=${op}${query}`, {
@@ -432,6 +433,7 @@ export default function IntakePage() {
                 onClick={() => api('intakeDiscard', { body: { id: j.id } }).then(() => setJobs((all) => all.filter((x) => x.id !== j.id))).catch((e) => setErr(e.message))}>×</button>}
             </li>))}
           </ul>
+          <GisisUpload />
         </>)}
       </main>
     </div>

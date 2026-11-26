@@ -1,7 +1,7 @@
 /**
  * Upload passes for the /ships track bakes (.github/workflows/ships-us-tracks-bake.yml, ships-gfw-*.yml; scripts/ships/bake-us/)
  * the Climate TRACE voyage bake (.github/workflows/ct-voyages-bake.yml) and the /shiptraffic overlap bake
- * (.github/workflows/shiptraffic-overlap-bake.yml), the ships-per-square grid (.github/workflows/ships-track-grid.yml) and the aisstream recorder on Fly.io (scripts/ships/aisstream/recorder.mjs).
+ * (.github/workflows/shiptraffic-overlap-bake.yml), the ships-per-square grid (.github/workflows/ships-track-grid.yml), the weekly FCC licence lookup (.github/workflows/ships-fcc-weekly.yml) and the aisstream recorder on Fly.io (scripts/ships/aisstream/recorder.mjs).
  *
  * Same pattern as api/cron/trace-upload-token.js: the bake runs in GitHub
  * Actions (Vercel can't run tippecanoe or stream 1.6 GB of Parquet), its
@@ -41,6 +41,9 @@ const AIS_PACK = /^ships\/tracks\/aisstream-v\d+\/\d{4}-\d{2}-\d{2}\/tracks(-\d{
 // rewritten in place, so they get the index's 60 s cache.
 const GRID_FILE = /^ships\/track-grid\/(us|gfw|ais)-v\d+\/(\d{4}-(0[1-9]|1[0-2])|all)\.parquet$/
 const GRID_JSON = 'ships/track-grid/grid.json'
+// The weekly FCC licence lookup rows (.github/workflows/ships-fcc-weekly.yml), staged for api/cron/ships-fcc-lookup.js to
+// apply: one file per run, a few MB.
+const FCC_STAGE = /^ships\/bake-inputs\/fcc-lookup\/\d{4}-\d{2}-\d{2}-[0-9a-z]{1,20}\.json\.gz$/
 
 export default async function handler(req, res) {
   const secret = process.env.CRON_SECRET
@@ -53,13 +56,13 @@ export default async function handler(req, res) {
     const { pathname } = JSON.parse(Buffer.concat(chunks).toString() || '{}')
     const isLive = AIS_LIVE.test(pathname || '')
     const isIndex = INDEX.test(pathname || '') || pathname === CT_POINTER || ST_INDEX.test(pathname || '') || AIS_SMALL.test(pathname || '') || pathname === GRID_JSON
-    if (!isIndex && !MONTH_FILE.test(pathname || '') && !CT_FILE.test(pathname || '') && !ST_FILE.test(pathname || '') && !AIS_DAY.test(pathname || '') && !AIS_PACK.test(pathname || '') && !GRID_FILE.test(pathname || '') && !isLive) throw new Error(`path not allowed: ${pathname}`)
+    if (!isIndex && !MONTH_FILE.test(pathname || '') && !CT_FILE.test(pathname || '') && !ST_FILE.test(pathname || '') && !AIS_DAY.test(pathname || '') && !AIS_PACK.test(pathname || '') && !GRID_FILE.test(pathname || '') && !FCC_STAGE.test(pathname || '') && !isLive) throw new Error(`path not allowed: ${pathname}`)
     const token = await generateClientTokenFromReadWriteToken({
       token: process.env.BLOB_READ_WRITE_TOKEN,
       pathname,
       addRandomSuffix: false,
       allowOverwrite: true, // a re-bake of the same month replaces its own files
-      maximumSizeInBytes: pathname === GRID_JSON ? 4 * 1024 ** 2 : isIndex ? 256 * 1024 : isLive ? 8 * 1024 ** 2 : 5 * 1024 ** 3,
+      maximumSizeInBytes: FCC_STAGE.test(pathname) ? 64 * 1024 ** 2 : pathname === GRID_JSON ? 4 * 1024 ** 2 : isIndex ? 256 * 1024 : isLive ? 8 * 1024 ** 2 : 5 * 1024 ** 3,
       // The index must turn over quickly; a month's files change only on a re-bake.
       cacheControlMaxAge: isIndex || isLive || /\/all\.parquet$/.test(pathname) ? 60 : 60 * 60 * 24 * 30,   // 60 s is Blob's minimum
       validUntil: Date.now() + 2 * 60 * 60 * 1000,

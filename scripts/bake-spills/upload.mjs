@@ -5,18 +5,30 @@
  * Files are written under their stamp and never overwritten; only the manifest changes, with a 60 s cache. The four
  * newest stamps are kept (a browser that loaded an older manifest can still finish); older ones are deleted.
  *
- *   node --env-file=.env.local scripts/bake-spills/upload.mjs <stamp>          (weekly.sh runs this after a bake)
+ *   node --env-file=.env.local scripts/bake-spills/upload.mjs <stamp>          (by hand, with the Blob write token)
  *   node --env-file=.env.local scripts/bake-spills/upload.mjs <stamp> --check  (list what would be uploaded)
+ *
+ * In GitHub Actions (.github/workflows/spills-weekly.yml) there is no Blob write token. With CRON_SECRET set and no
+ * BLOB_READ_WRITE_TOKEN, each file goes up with a one-file upload token (api/cron/spills-upload-token.js) and
+ * api/cron/spills-publish.js then checks the files, repoints the manifest and deletes old bakes. --dry-run there
+ * uploads and checks but leaves the live manifest alone. The rules both ways share are lib/spills/publish.js.
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { put, list, del } from '@vercel/blob'
+import { put as clientPut } from '@vercel/blob/client'
+import { lostData, buildManifest, stampsToPrune, STAMP, SPILLS_BASE } from '../../lib/spills/publish.js'
 
 const [stamp, flag] = process.argv.slice(2)
-if (!stamp || !/^[\w.-]+$/.test(stamp)) throw new Error('usage: upload.mjs <stamp> [--check]')
-const check = flag === '--check'
-if (!check && !process.env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN missing (use --env-file=.env.local)')
+if (!stamp || !/^[\w.-]+$/.test(stamp)) throw new Error('usage: upload.mjs <stamp> [--check | --dry-run]')
+const check = flag === '--check', dryRun = flag === '--dry-run'
+// No Blob write token but a CRON_SECRET: the GitHub Actions way (upload tokens + the publish endpoint).
+const viaEndpoint = !process.env.BLOB_READ_WRITE_TOKEN && !!process.env.CRON_SECRET
+const SITE = process.env.SPILLS_SITE || 'https://earthatlas.org'
+if (!check && !viaEndpoint && !process.env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN missing (use --env-file=.env.local), or CRON_SECRET for the endpoint way')
+if (viaEndpoint && !STAMP.test(stamp)) throw new Error(`the endpoint way needs a dated stamp (YYYYMMDD-HHMM), not ${stamp}`)
+if (dryRun && !viaEndpoint) throw new Error('--dry-run is for the endpoint way; use --check here')
 const DIR = 'public/spills-data'
 
 // What a bake writes (analyze.py, phmsa.py), all named with the stamp.
@@ -41,19 +53,49 @@ const regions = JSON.parse(readFileSync(join(DIR, main.regions)))
 const summary = { incidents: lm.summary.incidents, located: lm.summary.located, nrcThrough: lm.points.reduce((m, p) => (p.d > m ? p.d : m), '').slice(0, 10),
   ...(pipe ? { pipelineAccidents: pipe.rows.length, pipelineThrough: pipe.range[1] } : {}), ...(gas ? { gasIncidents: gas.rows.length } : {}),
   usIncidents: regions.regions.reduce((n, r) => n + r.n, 0), states: regions.regions.length, areas: lm.areas?.length || 0, species: lm.species.length }
-const BASE = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com'
+const BASE = SPILLS_BASE
 const prev = await fetch(`${BASE}/spills/manifest.json`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
-if (prev?.summary) {
-  for (const k of ['incidents', 'pipelineAccidents', 'gasIncidents', 'areas', 'usIncidents']) {
-    if (prev.summary[k] == null || summary[k] == null) continue
-    if (summary[k] < prev.summary[k] * 0.95) throw new Error(`${k} fell from ${prev.summary[k]} to ${summary[k]}; not publishing`)
-  }
-}
+const lost = lostData(prev?.summary, summary)
+if (lost) throw new Error(lost)
 
 const files = [...Object.values(main), ...details]
 const total = files.reduce((n, f) => n + statSync(join(DIR, f)).size, 0)
 console.log(`${files.length} files, ${(total / 1e6).toFixed(1)} MB → spills/${stamp}/`, JSON.stringify(summary))
 if (check) process.exit(0)
+
+if (viaEndpoint) {
+  const auth = { authorization: `Bearer ${process.env.CRON_SECRET}`, 'content-type': 'application/json' }
+  let done = 0
+  // A few at a time: each file is one token request and one upload.
+  const queue = [...files]
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let f; (f = queue.shift());) {
+      const pathname = `spills/${stamp}/${f}`
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const r = await fetch(`${SITE}/api/cron/spills-upload-token`, { method: 'POST', headers: auth, body: JSON.stringify({ pathname }) })
+          const j = await r.json().catch(() => ({}))
+          if (!r.ok || !j.token) throw new Error(`upload token for ${pathname}: ${r.status} ${j.error || ''}`)
+          const size = statSync(join(DIR, f)).size
+          await clientPut(pathname, readFileSync(join(DIR, f)), { access: 'public', token: j.token, contentType: 'application/json', multipart: size > 20e6 })
+          break
+        } catch (e) {
+          if (attempt >= 3) throw e
+          console.warn(`  retry ${f}: ${e.message}`)
+          await new Promise((ok) => setTimeout(ok, 5000 * attempt))
+        }
+      }
+      if (++done % 20 === 0) console.log(`  uploaded ${done} / ${files.length}`)
+    }
+  }))
+  console.log(`uploaded ${files.length} files`)
+  const r = await fetch(`${SITE}/api/cron/spills-publish`, { method: 'POST', headers: auth, body: JSON.stringify({ stamp, summary, pipe: !!main.pipe, gas: !!main.gas, dry: dryRun }) })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok || !j.ok) { console.error(`publish refused (HTTP ${r.status}): ${j.error || 'no answer'}`); process.exit(r.status === 409 ? 3 : 1) }
+  console.log(dryRun ? `dry run: ${j.files} files checked on Blob; the live manifest is unchanged` : `manifest → spills/${stamp}`)
+  if (j.deleted?.length) console.log(`deleted old bakes: ${j.deleted.join(', ')}`)
+  process.exit(0)
+}
 
 const urls = {}
 for (const f of files) {
@@ -62,14 +104,7 @@ for (const f of files) {
   })
   urls[f] = url
 }
-const manifest = {
-  stamp, published: new Date().toISOString(), summary,
-  files: Object.fromEntries(Object.entries(main).map(([k, f]) => [k, urls[f]])),
-  ...(pipe ? { pipeDetail: `${BASE}/spills/${stamp}/pipeline-${stamp}/` } : {}),
-  ...(gas ? { gasDetail: `${BASE}/spills/${stamp}/gas-${stamp}/` } : {}),
-  stateDir: `${BASE}/spills/${stamp}/state-${stamp}/`,
-  statePaDir: `${BASE}/spills/${stamp}/state-pa-${stamp}/`,
-}
+const manifest = buildManifest({ stamp, summary, main })
 await put('spills/manifest.json', JSON.stringify(manifest), {
   access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60,
 })
@@ -86,6 +121,7 @@ do {
   }
   cursor = page.cursor
 } while (cursor)
-const old = [...stamps.keys()].sort().reverse().slice(4)
+// Only dated bake folders are ever deleted (spills/bake-inputs/ holds the weekly bake's inputs).
+const old = stampsToPrune([...stamps.keys()], 4)
 for (const s of old) await del(stamps.get(s))
 if (old.length) console.log(`deleted old bakes: ${old.join(', ')}`)

@@ -1,0 +1,142 @@
+# Weekly /spills refresh (Josh 2026-11-01). Moved here from a launchd job on Josh's Mac (scripts/bake-spills/weekly.sh)
+# on 2026-11-26: no recurring job may depend on a Mac.
+#
+# What it does each week:
+#   1. restores the bake's inputs from Blob (spills/bake-inputs/v1/: national.tar.zst and spills.tar.zst, about 7 GB
+#      unpacked, public government data and what is derived from it; then nrc-state.tar.zst, what last week's run left);
+#   2. NRC: re-downloads this year's FOIA file (and last year's, January–March) only when nrc.uscg.mil has a newer one;
+#   3. nothing new → stops there. Otherwise: NRC extract → geocode → /spills inat → analyze → states, with a date stamp;
+#   4. publishes: every file goes up with a one-file upload token (api/cron/spills-upload-token.js) and
+#      api/cron/spills-publish.js (CRON_SECRET) checks them, repoints spills/manifest.json and deletes old bakes.
+#      No Blob write token and no database in GitHub. A bake that lost more than 5% of a count is refused (exit 3);
+#   5. saves what next week needs (this year's NRC files, the geocoding cache) back to Blob.
+#
+# NOT here yet: PHMSA pipeline data. phmsa.dot.gov refuses scripted downloads, so a person downloads its zips; the Mac
+# job picked them up from ~/Downloads and rebuilt the national `phmsa` dataset. Until that is moved, the bake keeps
+# using the PHMSA data staged with the inputs.
+#
+# Inputs:
+#   mode = full   (the schedule) bake and publish
+#   mode = dry    bake and upload, check everything, leave the live manifest alone
+#   mode = smoke  restore the inputs and bake ONE state (states.py --states WA): proves the runner, about 10 minutes
+#   force = true  bake even when NRC has nothing new
+# A failed run is picked up by data-watchdog.yml and failure-triage.yml like every other data workflow.
+name: spills-weekly
+
+on:
+  schedule:
+    - cron: '35 16 * * 1'   # Mondays 16:35 UTC
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'full = bake and publish · dry = bake and upload, do not go live · smoke = restore inputs and bake one state'
+        type: choice
+        options: [full, dry, smoke]
+        default: smoke
+      force:
+        description: 'Bake even when NRC has nothing new'
+        type: boolean
+        default: false
+
+concurrency:
+  group: spills-weekly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      BLOB: https://fxj3imydg9misw9w.public.blob.vercel-storage.com
+      INPUTS: spills/bake-inputs/v1
+      MODE: ${{ inputs.mode || 'full' }}
+      FORCE: ${{ inputs.force && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.9', cache: pip, cache-dependency-path: scripts/bake-spills/requirements.txt }
+      - name: Tools (the bake's Python libraries, ogr2ogr, zstd)
+        run: |
+          pip install --quiet -r scripts/bake-spills/requirements.txt
+          if ! command -v ogr2ogr >/dev/null || ! command -v zstd >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq gdal-bin zstd >/dev/null; fi
+          ogr2ogr --version
+
+      - name: Restore the inputs
+        run: |
+          mkdir -p data
+          df -h . | tail -1
+          # Streamed straight into tar: the archives are never stored, so the disk only holds the unpacked files.
+          for a in national spills; do
+            curl -sSf --retry 3 -m 3000 "$BLOB/$INPUTS/$a.tar.zst" | tar --zstd -x -C data
+            echo "restored $a: $(du -sh "data/$a" | cut -f1)"
+          done
+          # What last week's run left (absent before the first cloud run).
+          if curl -sSf -m 600 -o "$RUNNER_TEMP/state.tar.zst" "$BLOB/$INPUTS/nrc-state.tar.zst?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
+            tar --zstd -x -C data -f "$RUNNER_TEMP/state.tar.zst" && rm "$RUNNER_TEMP/state.tar.zst" && echo "restored last week's state"
+          else echo "no saved state yet: using the staged inputs as they are"; fi
+          df -h . | tail -1
+
+      - name: Smoke test (one state)
+        if: env.MODE == 'smoke'
+        run: |
+          SPILLS_VERSION=smoke python scripts/bake-spills/states.py --states WA
+          find public/spills-data -maxdepth 2 -path '*smoke*' | head -8
+          echo "smoke test passed: inputs restored, libraries load, one state baked. Nothing was uploaded."
+
+      - name: NRC (only when nrc.uscg.mil has a newer file)
+        id: nrc
+        if: env.MODE != 'smoke'
+        run: |
+          yy=$(date -u +%y); mm=$(date -u +%m); years="$yy"
+          [ "$((10#$mm))" -le 3 ] && years="$years $(printf %02d $((10#$yy - 1)))"
+          new=''
+          for y in $years; do
+            f=data/national/nrc/raw/CY$y.xlsx
+            since=(); [ -f "$f" ] && since=(-z "$f")
+            code=$(curl -s -m 600 -o "$f.part" -w '%{http_code}' "${since[@]}" "https://nrc.uscg.mil/FOIAFiles/CY$y.xlsx") || code=000
+            if [ "$code" = 200 ] && [ -s "$f.part" ]; then mv "$f.part" "$f"; new="$new nrc$y"; echo "NRC CY$y updated"
+            elif [ "$code" = 304 ]; then rm -f "$f.part"; echo "NRC CY$y unchanged"
+            else rm -f "$f.part"; echo "NRC CY$y: HTTP $code"; if [ "$code" = 000 ]; then exit 1; fi; fi
+          done
+          [ "$FORCE" = true ] && new="$new forced"
+          echo "years=$years" >> "$GITHUB_OUTPUT"
+          if [ -z "$new" ]; then echo "nothing new: no bake this week"; else echo "new=$new" >> "$GITHUB_OUTPUT"; echo "new:$new"; fi
+
+      - name: Bake
+        id: bake
+        if: env.MODE != 'smoke' && steps.nrc.outputs.new != ''
+        env:
+          YEARS: ${{ steps.nrc.outputs.years }}
+        run: |
+          stamp=$(date -u +%Y%m%d-%H%M)
+          export SPILLS_VERSION=$stamp
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          for y in $YEARS; do python scripts/national/nrc/extract.py "$y"; done
+          python scripts/national/nrc/geocode.py
+          python scripts/bake-spills/inat.py
+          python scripts/bake-spills/analyze.py
+          python scripts/bake-spills/states.py
+
+      - name: Publish
+        if: steps.bake.outputs.stamp != ''
+        env:
+          STAMP: ${{ steps.bake.outputs.stamp }}
+        run: |
+          if [ "$MODE" = dry ]; then node scripts/bake-spills/upload.mjs "$STAMP" --dry-run
+          else node scripts/bake-spills/upload.mjs "$STAMP"; fi
+
+      - name: Save what next week needs
+        if: steps.bake.outputs.stamp != '' && env.MODE == 'full'
+        env:
+          SHIPS_TOKEN_URL: https://earthatlas.org/api/cron/spills-upload-token
+        run: |
+          # This year's NRC files and the geocoding cache (data/national/nrc), and the species-name cache.
+          tar -C data --zstd -cf "$RUNNER_TEMP/nrc-state.tar.zst" national/nrc spills/work/inat_taxa.csv
+          node scripts/ships/track-grid-put.mjs "$INPUTS/nrc-state.tar.zst" "$RUNNER_TEMP/nrc-state.tar.zst" application/zstd

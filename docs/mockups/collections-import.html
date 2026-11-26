@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Collections: import a file + collection source (mockup)</title>
+<!-- Mockup only. Map = a real /shoreline screenshot (collections-import-map.jpg); dashed pins = the 17 real points in
+     Friends_RestorationProjects, placed with the map's own projection; the popup in frame 3 is the real card HTML from
+     src/friends/popupCard.js. Render: headless Chrome, one PNG per .frame. -->
+<link rel="stylesheet" href="../../src/friends/popupCard.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b1220; font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e2e8f0; }
+.frame { position: relative; width: 1400px; height: 900px; overflow: hidden; background: url(collections-import-map.jpg) 0 0 / 1400px 900px; margin-bottom: 20px; }
+.pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px dashed #fde68a; background: rgba(253, 230, 138, 0.18); box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+.pin.marsh { border-color: #a7f3d0; background: rgba(167, 243, 208, 0.2); }
+.pin.warn { border-color: #fbbf24; border-style: solid; background: rgba(251, 191, 36, 0.45); }
+.pin.real { border: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; background: #2f7d6d; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.5); }
+.pin.real.sel { width: 32px; height: 32px; margin: -16px 0 0 -16px; box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(47,125,109,.5); }
+.dimmer { position: absolute; inset: 0; background: rgba(5, 10, 20, 0.28); }
+
+/* the sheet, as in src/collections/Collections.module.css (.sheet), wider for the importer */
+.sheet { position: absolute; z-index: 3; top: 72px; left: 16px; width: 520px; max-height: 820px; overflow: hidden; background: #111827; color: #e2e8f0;
+  border: 1px solid rgba(148,163,184,.35); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.45); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.head { display: flex; justify-content: space-between; align-items: baseline; }
+.title { font-size: 15px; font-weight: 700; } .title span { font-weight: 400; color: #94a3b8; }
+.x { color: #94a3b8; font-size: 18px; }
+.steps { display: flex; gap: 6px; font-size: 12px; }
+.step { flex: 1; border-top: 3px solid #334155; padding-top: 5px; color: #64748b; }
+.step.done { border-color: #38bdf8; color: #94a3b8; } .step.on { border-color: #38bdf8; color: #f1f5f9; font-weight: 600; }
+.file { display: flex; justify-content: space-between; align-items: center; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; }
+.file b { font-weight: 600; } .muted { color: #94a3b8; } .small { font-size: 12px; }
+.link { color: #7dd3fc; text-decoration: underline; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #94a3b8; font-weight: 600; padding: 0 6px 6px; border-bottom: 1px solid #334155; }
+td { padding: 4px 6px; border-bottom: 1px solid #1f2937; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.col { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: #cbd5e1; }
+td.sample { color: #94a3b8; }
+.sel { display: block; width: 100%; background: #1e293b; color: #f1f5f9; border: 1px solid #475569; border-radius: 6px; padding: 4px 8px; font-size: 12.5px; }
+.sel.req { border-color: #38bdf8; }
+.sel.off { color: #64748b; border-style: dashed; }
+.auto { font-size: 10.5px; color: #86efac; }
+.btns { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }
+.btn { background: #0284c7; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 600; font-size: 13px; }
+.ghost { background: transparent; color: #e2e8f0; border: 1px solid #475569; border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+.box { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; }
+.check { display: flex; gap: 8px; align-items: flex-start; } .check i { color: #86efac; font-style: normal; }
+.warnbox { background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.5); color: #fde68a; border-radius: 8px; padding: 9px 12px; }
+.rows .r { display: grid; grid-template-columns: 1fr 150px 80px; gap: 8px; padding: 6px 2px; border-bottom: 1px solid #1f2937; align-items: center; }
+.chip { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; justify-self: start; }
+.ok { color: #86efac; font-size: 12px; } .w { color: #fbbf24; font-size: 12px; }
+.legend { position: absolute; z-index: 3; left: 560px; top: 72px; background: #111827; border: 1px solid rgba(56,189,248,.6); border-radius: 999px; padding: 6px 14px; color: #f1f5f9; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.legend .d { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px dashed #fde68a; vertical-align: -2px; margin: 0 4px 0 10px; }
+.legend .d.m { border-color: #a7f3d0; }
+
+/* frame 3: the panel's collection edit form */
+.panel { position: absolute; z-index: 3; left: 16px; top: 72px; width: 360px; height: 798px; background: #1e293b; border: 1px solid rgba(148,163,184,.25); border-radius: 12px; padding: 14px 14px; overflow: hidden; }
+.ph { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: #cbd5e1; margin: 4px 0 10px; }
+.coll { border: 1px dashed rgba(56,189,248,.45); border-radius: 8px; padding: 10px; }
+.cn { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; } .cn .dot { width: 14px; height: 14px; border-radius: 50%; background: #2f7d6d; box-shadow: 0 0 0 2px #fff; }
+.tools { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+.tb { background: #334155; border: 1px solid #475569; color: #e2e8f0; border-radius: 6px; padding: 3px 9px; font-size: 12.5px; } .tb.on { background: rgba(56,189,248,.22); border-color: rgba(56,189,248,.6); }
+.f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #cbd5e1; margin-bottom: 9px; }
+.in { background: #0f172a; border: 1px solid #475569; border-radius: 6px; padding: 6px 8px; color: #f1f5f9; font-size: 13px; }
+fieldset { border: 1px solid #38bdf8; border-radius: 8px; padding: 8px 10px 4px; margin: 4px 0 10px; background: rgba(56,189,248,.06); }
+legend { font-size: 12.5px; color: #e0f2fe; font-weight: 600; padding: 0 4px; }
+.radio { display: flex; gap: 8px; align-items: center; margin: 2px 0 8px; font-size: 13px; }
+.radio img { height: 22px; background: #fff; border-radius: 3px; padding: 2px 4px; }
+.newtag { font-size: 10px; background: #38bdf8; color: #0b1220; border-radius: 4px; padding: 0 5px; font-weight: 700; margin-left: 6px; vertical-align: 1px; }
+.popwrap { position: absolute; z-index: 4; background: #fff; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.45); overflow: hidden; }
+.popwrap:after { content: ''; position: absolute; left: 50%; bottom: -9px; margin-left: -9px; border: 9px solid transparent; border-top-color: #fff; border-bottom: 0; }
+.popwrap { overflow: visible; } .popwrap .fp { border-radius: 8px; }
+.callout { position: absolute; z-index: 4; background: #fef9c3; color: #422006; border-radius: 8px; padding: 8px 11px; font-size: 12.5px; width: 230px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.callout:before { content: '← '; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- 1 · Match fields -->
+<div class="frame" id="f1">
+  <div class="dimmer"></div>
+  <div class="legend">Preview: 17 points from the file<span class="d"></span>Beach restoration (13)<span class="d m"></span>Tidal marsh restoration (4)</div>
+  <div class="sheet">
+    <div class="head"><div class="title">Import entries <span>into Friends restoration projects</span></div><span class="x">×</span></div>
+    <div class="steps"><div class="step done">1 · File</div><div class="step on">2 · Match fields</div><div class="step">3 · Check and import</div></div>
+    <div class="file"><span><b>Friends_RestorationProjects.geojson</b><br><span class="muted small">17 points · 11 columns · all inside San Juan County</span></span><span class="link small">Choose another file</span></div>
+    <div class="small muted">Tell us where each column goes. We matched the obvious ones; check them. A column can be shown as a line under <b style="color:#e2e8f0">Details</b> in the popup, used to sort entries into sub-collections, or left out.</div>
+    <table>
+      <colgroup><col style="width:30%"><col style="width:32%"><col style="width:38%"></colgroup>
+      <thead><tr><th>Column in the file</th><th>First value</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td class="col">NAME</td><td class="sample">Mud Bay</td><td><span class="sel req">Title ▾</span><span class="auto">matched by name</span></td></tr>
+        <tr><td class="col">DESCRIPTION</td><td class="sample">Salt marsh reconnected and…</td><td><span class="sel req">Description ▾</span><span class="auto">matched by name</span></td></tr>
+        <tr><td class="col">HABITAT_TYPE</td><td class="sample">Tidal Marsh Restoration</td><td><span class="sel">Sub-collection ▾</span></td></tr>
+        <tr><td class="col">ISLAND</td><td class="sample">Sucia</td><td><span class="sel">Detail: “Island” ▾</span></td></tr>
+        <tr><td class="col">DATE</td><td class="sample">2020</td><td><span class="sel">Detail: “Completed” ▾</span></td></tr>
+        <tr><td class="col">HABITAT_TYPE_2</td><td class="sample">Beach Restoration</td><td><span class="sel">Detail: “Habitat” ▾</span></td></tr>
+        <tr><td class="col">HABITAT_TYPE_3</td><td class="sample">Wetland Restoration</td><td><span class="sel">Detail: “Habitat” (joined) ▾</span></td></tr>
+        <tr><td class="col">LINK</td><td class="sample">sanjuans.org/project/sucia-…</td><td><span class="sel">Detail: “Project page” ▾</span></td></tr>
+        <tr><td class="col">LINEARFEET_SHORELINE</td><td class="sample"><i>empty in all 17</i></td><td><span class="sel off">Leave out ▾</span></td></tr>
+        <tr><td class="col">ACRES_PROTECTED</td><td class="sample"><i>empty in all 17</i></td><td><span class="sel off">Leave out ▾</span></td></tr>
+        <tr><td class="col">SQFT_HABITATRESTORED</td><td class="sample"><i>empty in all 17</i></td><td><span class="sel off">Leave out ▾</span></td></tr>
+      </tbody>
+    </table>
+    <div class="check small"><i>✓</i><span>Tidy text: trim stray spaces (“Lopez ”, “Riparian Restoration ”) and title-case sub-collection names</span></div>
+    <div class="btns"><span class="ghost">Back</span><span class="btn">Next: check 17 entries</span></div>
+  </div>
+</div>
+
+<!-- 2 · Check and import -->
+<div class="frame" id="f2">
+  <div class="dimmer"></div>
+  <div class="legend">Preview: 17 points · <span style="color:#fbbf24">1 needs a look</span></div>
+  <div class="sheet">
+    <div class="head"><div class="title">Import entries <span>into Friends restoration projects</span></div><span class="x">×</span></div>
+    <div class="steps"><div class="step done">1 · File</div><div class="step done">2 · Match fields</div><div class="step on">3 · Check and import</div></div>
+    <div class="box small">
+      <b>What happens</b>
+      <div class="check" style="margin-top:6px"><i>✓</i><span>17 new entries, each with a title, description and 4 detail lines</span></div>
+      <div class="check"><i>✓</i><span>2 new sub-collections inside <b>Friends restoration projects</b>: Beach restoration (13), Tidal marsh restoration (4)</span></div>
+      <div class="check"><i>✓</i><span>Everything stays <b>hidden</b> until you press Publish</span></div>
+      <div class="check"><i>✓</i><span>All 17 can be undone in one step from the Trash</span></div>
+    </div>
+    <div class="warnbox small"><b>Same name twice: “Shoal Bay”.</b> Two points 220 m apart (a tidal marsh and a beach). Import both, or give one a clearer title first. <span class="link" style="color:#fde68a">Rename…</span></div>
+    <div class="rows small">
+      <div class="r muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em"><span>Title</span><span>Sub-collection</span><span></span></div>
+      <div class="r"><span>Mud Bay</span><span class="chip">Tidal marsh</span><span class="ok">Ready</span></div>
+      <div class="r"><span>Eastsound Waterfront Park</span><span class="chip">Beach</span><span class="ok">Ready</span></div>
+      <div class="r"><span>West Sound Beach</span><span class="chip">Beach</span><span class="ok">Ready</span></div>
+      <div class="r"><span>Neck Point Coves</span><span class="chip">Tidal marsh</span><span class="ok">Ready</span></div>
+      <div class="r"><span>Neck Point</span><span class="chip">Beach</span><span class="ok">Ready</span></div>
+      <div class="r"><span>Broken Point</span><span class="chip">Beach</span><span class="ok">Ready</span></div>
+      <div class="r"><span>Shoal Bay</span><span class="chip">Tidal marsh</span><span class="w">Same name</span></div>
+      <div class="r"><span>Shoal Bay</span><span class="chip">Beach</span><span class="w">Same name</span></div>
+      <div class="r muted"><span>…and 9 more</span><span></span><span></span></div>
+    </div>
+    <div class="small muted">No photos in this file, so all 17 will show “needs a photo” in the Entries list until someone adds one.</div>
+    <div class="btns"><span class="ghost">Back</span><span class="btn">Import 17 entries</span></div>
+  </div>
+</div>
+
+<!-- 3 · Collection source + what a visitor sees -->
+<div class="frame" id="f3">
+  <div class="panel">
+    <div class="ph">Collections</div>
+    <div class="coll">
+      <div class="cn"><span class="dot"></span>Friends restoration projects</div>
+      <div class="tools"><span class="tb">↑</span><span class="tb">↓</span><span class="tb on">Close</span><span class="tb">Publish</span><span class="tb">Remove</span><span class="tb">+ Add entry</span><span class="tb">Import a file…</span></div>
+      <div class="f">Name<span class="in">Friends restoration projects</span></div>
+      <div class="f">Description (shown under (i))<span class="in" style="color:#cbd5e1">Shoreline and habitat restoration projects completed or under way by Friends of the San Juans.</span></div>
+      <fieldset><legend>Source <span class="newtag">NEW</span></legend>
+        <div class="f">Who the data comes from<span class="in">Friends of the San Juans, restoration projects</span></div>
+        <div class="f">Link<span class="in">https://sanjuans.org/</span></div>
+        <div class="f" style="margin-bottom:4px">Logo</div>
+        <div class="radio">○ None</div>
+        <div class="radio">◉ <img src="../../public/hpa/friends-logo.png" alt=""> Friends of the San Juans</div>
+        <div class="small muted" style="margin-bottom:6px">Shown at the foot of every entry's popup. Sub-collections use this source unless they set their own.</div>
+      </fieldset>
+      <div class="f">Inside<span class="in">Nothing (top level)</span></div>
+      <div class="f">Marker<span class="in">● Circle · teal · leaf icon</span></div>
+      <div class="tools"><span class="tb" style="background:#0284c7;border-color:#0284c7;font-weight:600">Save</span><span class="tb">Cancel</span></div>
+    </div>
+  </div>
+  <div id="popup" class="popwrap"></div>
+  <div class="callout" id="co">Source and logo come from the collection; the Details lines come from the imported columns, and an editor can change them on any entry.</div>
+</div>
+
+<script>
+// The 17 points of Friends_RestorationProjects (EPSG:4326), from the geodatabase in Friends' zip
+const P = [[-122.90283,48.75363,"Mud Bay","Tidal Marsh Restoration"],[-122.91019,48.69405,"Eastsound Waterfront Park","Beach Restoration"],[-122.98097,48.61085,"West Sound Beach","Beach Restoration"],[-123.0089,48.58423,"Neck Point Coves","Tidal Marsh Restoration"],[-123.0116,48.58159,"Neck Point","Beach Restoration"],[-122.96797,48.59112,"Broken Point","Beach Restoration"],[-122.94492,48.58042,"Smuggler's Cove Road","Beach Restoration"],[-122.93314,48.57348,"Blind Bay","Beach Restoration"],[-122.81936,48.55462,"Thatcher Bay","Beach Restoration"],[-122.88408,48.571,"Upright Head","Beach Restoration"],[-122.87258,48.55314,"Shoal Bay","Tidal Marsh Restoration"],[-122.87555,48.55294,"Shoal Bay","Beach Restoration"],[-122.92006,48.51757,"Fisherman Bay","Tidal Marsh Restoration"],[-122.86846,48.43289,"Barlow Bay","Beach Restoration"],[-122.87853,48.43686,"Salmon Point","Beach Restoration"],[-122.97506,48.52711,"Turn Point","Beach Restoration"],[-123.0007,48.5353,"Brown Island","Beach Restoration"]]
+// Web Mercator, 512-px tiles, same view as the screenshot (/shoreline default: center -123.0, 48.605, zoom 9.8, 1400×900)
+const Z = 9.8, C = [-123.0, 48.605], W = 1400, H = 900, ws = 512 * 2 ** Z
+const mx = (lon) => (lon + 180) / 360 * ws
+const my = (lat) => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * ws }
+const px = (lon, lat) => [W / 2 + mx(lon) - mx(C[0]), H / 2 + my(lat) - my(C[1])]
+function pins(frame, cls) {
+  for (const [lon, lat, name, hab] of P) {
+    const [x, y] = px(lon, lat), d = document.createElement('div')
+    d.className = 'pin ' + cls(name, hab); d.style.left = x + 'px'; d.style.top = y + 'px'; d.title = name
+    document.getElementById(frame).appendChild(d)
+  }
+}
+pins('f1', (n, h) => h.startsWith('Tidal') ? 'marsh' : '')
+pins('f2', (n, h) => n === 'Shoal Bay' ? 'warn' : h.startsWith('Tidal') ? 'marsh' : '')
+pins('f3', (n) => 'real' + (n === 'Broken Point' ? ' sel' : ''))
+</script>
+<script src="collections-import-popup.js"></script>
+<script>
+const pop = document.getElementById('popup'); pop.innerHTML = POPUP_HTML.replace('/hpa/friends-logo.png', '../../public/hpa/friends-logo.png')
+const [bx, by] = px(-122.96797, 48.59112)
+requestAnimationFrame(() => { pop.style.left = (bx - pop.offsetWidth / 2) + 'px'; pop.style.top = (by - 22 - pop.offsetHeight) + 'px'
+  const co = document.getElementById('co'); co.style.left = (bx + pop.offsetWidth / 2 + 14) + 'px'; co.style.top = (by - 22 - pop.offsetHeight + 120) + 'px' })
+</script>
+</body>
+</html>

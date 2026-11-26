@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decatur Forest Story</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f4ee; --ink:#1d2622; --muted:#5b6660; --accent:#1f5e46; --warn:#b4532a; --water:#1b6f8f;
+  --card:#ffffff; --rule:#d9d4c7;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --bg:#141a17; --ink:#eef0ea; --muted:#a8b2ab; --accent:#6fc39a; --warn:#e48a5c; --water:#6cc0e0; --card:#1d2420; --rule:#2e3732; }
+}
+:root[data-theme="dark"]{ --bg:#141a17; --ink:#eef0ea; --muted:#a8b2ab; --accent:#6fc39a; --warn:#e48a5c; --water:#6cc0e0; --card:#1d2420; --rule:#2e3732; }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif}
+.slide{min-height:100vh;padding:56px 64px 80px;display:flex;flex-direction:column;justify-content:center;position:relative;border-bottom:1px solid var(--rule);page-break-after:always}
+.kicker{font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:14px;color:var(--accent);margin:0 0 10px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;margin:0 0 18px;line-height:1.08}
+h1{font-size:clamp(38px,5.6vw,72px)} h2{font-size:clamp(28px,3.8vw,48px)}
+p.lede{font-size:clamp(18px,2vw,24px);max-width:62ch;line-height:1.45;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:40px;align-items:center}
+.map{width:100%;border-radius:10px;display:block;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.plan{background:#fff;padding:8px}
+.big{font-family:"Source Serif 4",serif;font-size:clamp(46px,6.5vw,92px);font-weight:700;line-height:1;margin:0}
+.big.water{color:var(--water)} .big.warn{color:var(--warn)} .big.green{color:var(--accent)}
+.unit{font-size:20px;color:var(--muted);margin:6px 0 22px}
+ul.facts{list-style:none;padding:0;margin:0;font-size:19px;line-height:1.45}
+ul.facts li{padding:10px 0;border-top:1px solid var(--rule)}
+.src{font-size:13px;color:var(--muted);margin-top:22px;max-width:115ch;line-height:1.5}
+.cite{font-size:13px;color:var(--muted)}
+table.t{border-collapse:collapse;font-size:19px;margin:8px 0}
+table.t th,table.t td{text-align:left;padding:10px 18px 10px 0;border-bottom:1px solid var(--rule)}
+table.t td.n{font-variant-numeric:tabular-nums;font-weight:600}
+.badge{position:absolute;right:28px;bottom:24px;width:78px;height:78px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:22px;height:5px;vertical-align:middle;margin-right:6px;border-radius:2px}
+.draft{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:var(--warn);color:#fff;padding:6px 14px;border-radius:20px;font-size:13px;z-index:9}
+/* hero */
+.hero{color:#fff;background:#0d1410 center/cover no-repeat;justify-content:flex-end}
+.hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,rgba(0,0,0,.35) 45%,rgba(0,0,0,.82) 100%)}
+.hero>*{position:relative}
+.hero>.badge{position:absolute}
+.hero .kicker{color:#cde8d8}
+.hero .cap{font-size:13px;color:#d8ddd9;margin-top:14px}
+/* contradictions */
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:2px solid var(--ink);max-width:1150px}
+.vs div{padding:14px 18px 14px 0;border-bottom:1px solid var(--rule);font-size:18px;line-height:1.4}
+.vs .h{font-weight:600;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.vs .q{font-family:"Source Serif 4",serif;font-size:21px}
+.vs .r{color:var(--warn)}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:820px){ .slide{padding:40px 16px 100px} .grid,.vs,.photos{grid-template-columns:1fr} .badge{width:60px;height:60px} }
+@media print{ .draft{display:none} .slide{min-height:auto;height:100vh} }
+</style>
+</head>
+<body>
+<div class="draft">DRAFT — outlines scaled from OPALCO site plan; verify before release</div>
+
+<!-- 1 HERO -->
+<section class="slide hero" style="background-image:url('img/photo_forest_1.jpg')">
+  <p class="kicker">Decatur Island · San Juan County</p>
+  <h1>OPALCO plans to clear-cut and grade<br>8 acres of Decatur forest for solar panels.</h1>
+  <p class="lede">Community solar is the right goal. This forest is the wrong place. Here's what would be lost.</p>
+  <p class="cap">Photo: the forest "that would be cleared and graded", from OPALCO's own permit application (San Juan County LANDUSE-25-0091, 2025).</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 2 THE PLAN -->
+<section class="slide">
+  <p class="kicker">The plan</p>
+  <div class="grid">
+    <img class="map plan" src="img/plan_areaA_C103.jpg" alt="OPALCO site plan sheet C1.03: rows of solar panels filling the cleared area, a long detention pond along Armitage Road, and a wetland buffer arc in one corner">
+    <div>
+      <h2>Cut the trees, scrape the soil, fence in 4,470 panels</h2>
+      <ul class="facts">
+        <li><b>8 acres</b> cleared in two areas, with no replanting of forest.</li>
+        <li>Soil cut <b>up to 3–4 feet deep</b> to make it flat. About <b>2,160 cubic yards</b> of earth moved.</li>
+        <li>A <b>7-foot fence</b> topped with barbed wire, and a detention pond along Armitage Road.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="src">OPALCO site plan sheet C1.03 (Cushing Terrell, Oct 2025), Area A shown; SEPA checklist (Dec 2025); WA DNR Forest Practices Application 2820092 ("Reforestation: not required … converting to non-forestland").</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 3 WHERE (region + island) -->
+<section class="slide">
+  <p class="kicker">Where</p>
+  <h2>Decatur Island, in the San Juans between Seattle and Vancouver</h2>
+  <div class="grid" style="grid-template-columns:1.39fr 1fr;align-items:start">
+    <img class="map" src="img/map_region.jpg" alt="Satellite map of the Salish Sea from Vancouver to Seattle, with Decatur Island boxed in the eastern San Juan Islands">
+    <img class="map" src="img/map_decatur_island.jpg" alt="Satellite map of Decatur Island with the proposed clearing boxed east of the island centre">
+  </div>
+  <p class="src">Maps: Salish Sea Explorer (salishsea.knauernever.com), Google hybrid basemap. Imagery and map data ©2026 Google. Clearing outlines as on the next slide; approximate.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 4 THE SITE -->
+<section class="slide">
+  <p class="kicker">The site</p>
+  <div class="grid">
+    <img class="map" src="img/map_site.jpg" alt="Satellite view: OPALCO's 18-acre project area in orange with the two clearing areas in red, next to the existing solar array">
+    <div>
+      <h2>In the middle of Decatur's forest, next to the existing array</h2>
+      <ul class="facts">
+        <li>OPALCO already runs a solar array and substation here, on land cleared years ago.</li>
+        <li>The expansion would take <b>~6 acres</b> (Area A) and <b>~2 acres</b> (Area B) of standing forest.</li>
+      </ul>
+      <div class="legend"><span><i style="background:#ff3c3c"></i>array areas to be cleared</span><span><i style="background:#ff9600"></i>OPALCO project area (18 ac)</span></div>
+    </div>
+  </div>
+  <p class="src">Outlines: OPALCO site plan sheet C030 (Dec 2025) scaled onto San Juan County parcel lines and the 2025 boundary-adjustment survey (LANDUSE-25-0054); approximate. Imagery © Mapbox © Maxar.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 4 STANDING -->
+<section class="slide">
+  <p class="kicker">What's there now</p>
+  <div class="grid">
+    <div class="photos"><img class="map" src="img/photo_forest_1.jpg" alt="Forest interior: fir and cedar trunks over salal"><img class="map" src="img/photo_forest_2.jpg" alt="Forest interior with sword fern and alder"></div>
+    <div>
+      <h2>A living forest with nine wetlands, not an empty lot</h2>
+      <ul class="facts">
+        <li><b>89–99.7% tree cover.</b> <span class="cite">ESA WorldCover 10 m</span></li>
+        <li>Douglas-fir, grand fir, western hemlock, western redcedar, red alder, salal, sword fern. <span class="cite">OPALCO SEPA checklist</span></li>
+        <li><b>Nine wetlands</b> (1.2 acres), one rated Category II. <span class="cite">ESA delineation, Feb 2025</span></li>
+        <li>"Several large snags", standing dead trees used by bats and woodpeckers. <span class="cite">OPALCO SEPA checklist</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="src">Photos from OPALCO's permit application (LANDUSE-25-0091, p. 4 of checklist contents).</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 5 WATER -->
+<section class="slide">
+  <p class="kicker">Water</p>
+  <h2>Today this forest soaks up every storm. Cleared, it sheds the water.</h2>
+  <p class="lede">In 30 years of simulated island weather, the forested slope produced <b>no runoff at all</b>. Cleared and graded, it runs off in about one year in three.</p>
+  <table class="t">
+    <tr><th>Runoff from the 8 acres in a typical big winter storm</th><th></th></tr>
+    <tr><td>Forest today</td><td class="n">~24,000 gallons</td></tr>
+    <tr><td>Reseeded after construction</td><td class="n">~49,000 gallons (2×)</td></tr>
+    <tr><td>Bare and graded during construction</td><td class="n">~131,000 gallons (5×)</td></tr>
+  </table>
+  <p class="src">2-year, 24-hour storm (1.43 in, NOAA Atlas 2 nearest cell). USDA NRCS TR-55 curve numbers on SSURGO soils (Whidbey–Hoypus; a dense layer about 3 ft down perches water). Runoff frequency: USFS Disturbed WEPP 2.0, 30-year climate. Modelled projections, not measurements.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 6 SHORELINE -->
+<section class="slide">
+  <p class="kicker">From forest to shoreline</p>
+  <div class="grid">
+    <img class="map" src="img/map_drain.jpg" alt="Map showing flow paths from the clearing, west and south about 2 km to Decatur's southwest shore and Friends-mapped spawning habitat">
+    <div>
+      <h2>That water heads for beaches where the fish that feed salmon spawn</h2>
+      <ul class="facts">
+        <li>OPALCO's plans send stormwater into the <b>roadside ditches</b> on Armitage Road and Decatur Head Drive.</li>
+        <li>Downhill, about <b>2 km</b>, is Decatur's southwest shore. Friends has mapped <b>forage-fish spawning shoreline</b> there, including a lagoon, beside an <b>eelgrass meadow</b>.</li>
+        <li>Forage fish feed salmon. Salmon feed Southern Resident orcas.</li>
+      </ul>
+      <div class="legend"><span><i style="background:#00dcff"></i>flow path (lidar)</span><span><i style="background:#ffd600"></i>potential spawning shore</span><span><i style="background:#50dc78"></i>eelgrass edge</span></div>
+    </div>
+  </div>
+  <p class="src">Drainage design: OPALCO site plan and narrative (Cushing Terrell, 2025); county staff report (Feb 2026). Flow paths: 2019 WA DNR/NOAA San Juan lidar, WhiteboxTools routing; the ditch-to-shore link has not been checked on the ground. Shoreline: Friends of the San Juans with WDFW (2020), DNR and UW (2004).</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 7 CONTRADICTIONS -->
+<section class="slide">
+  <p class="kicker">In their own words</p>
+  <h2>OPALCO's paperwork contradicts itself</h2>
+  <div class="vs">
+    <div class="h">What the application says</div><div class="h">What the record shows</div>
+    <div class="q">"There would be no increase in runoff."</div><div class="r">The county's own staff found OPALCO's flow-control exemption <b>"not applicable"</b>, and said the pond must be modelled at nearly five times the area.</div>
+    <div class="q">Wetlands "would not be affected."</div><div class="r">The plans route Area B's stormwater <b>"into wetland area"</b>.</div>
+    <div class="q">"No off-site discharges to ground or surface water would occur."</div><div class="r">The detention pond <b>outflows into a county roadside ditch</b>.</div>
+    <div class="q">"Zero acres would be converted to … nonforest use."</div><div class="r">The state forestry filing is a <b>conversion to non-forest use</b>, with no replanting.</div>
+  </div>
+  <p class="src">OPALCO SEPA checklist (June and Dec 2025) pp. 10–13; OPALCO CUP application (2025) PDF p. 38; OPALCO site narrative (Dec 2025) p. 2; San Juan County CUP staff report (12 Feb 2026) p. 51; WA DNR FPA 2820092 Q2, Q20.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 8 CARBON + SOIL -->
+<section class="slide">
+  <p class="kicker">Carbon and soil</p>
+  <h2>Clearing it puts ~1,000 tonnes of stored carbon at risk, and scrapes away the living soil</h2>
+  <ul class="facts" style="max-width:78ch">
+    <li><b>~1,000 t CO₂</b> held in the trees and roots (range ≈ 440–1,620 t), about a year of exhaust from <b>~220 cars</b>. <span class="cite">EarthAtlas /carbon; EPA 4.6 t CO₂ per car per year</span></li>
+    <li><b>~1,900 t CO₂-equivalent</b> more in the top foot of soil, which grading 3–4 feet deep disturbs. <span class="cite">OpenLandMap soil carbon</span></li>
+    <li>Every teaspoon of that soil holds about <b>17 metres of fungal threads</b> linking the forest's roots. <span class="cite">SPUN hyphal-density model, 1 km cell (modelled)</span></li>
+  </ul>
+  <p class="src">Carbon computed on Google Earth Engine (ESA CCI Biomass v6, IPCC 0.47 carbon fraction, 0.24 root-to-shoot; OpenLandMap SOC 0–30 cm) over the 8.55-acre array areas, scaled to the 8.09 acres cleared. SPUN data CC BY 4.0.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 9 WILDLIFE -->
+<section class="slide">
+  <p class="kicker">Who lives here</p>
+  <h2>The county itself says this forest is bat habitat</h2>
+  <ul class="facts" style="max-width:78ch">
+    <li><b>Townsend's big-eared bat:</b> the permit bars removing large dead trees without a bat survey (Condition 8). As of September, the county had declined to authorize tree removal pending that review.</li>
+    <li><b>Pileated woodpecker,</b> a big-tree and snag specialist, recorded within 1 km, among 43 species on iNaturalist nearby.</li>
+    <li><b>Nine wetlands</b> inside and beside the clearing.</li>
+  </ul>
+  <p class="src">San Juan County Hearing Examiner decision, 8 May 2026 (Condition 8); OPALCO letter to San Juan County, 15 Sept 2026; iNaturalist research-grade observations within 1 km.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 10 RIGHT GOAL WRONG PLACE -->
+<section class="slide">
+  <p class="kicker">The real question</p>
+  <h2>Right goal. Wrong place.</h2>
+  <p class="lede">Islanders need more local, clean power, and many OPALCO members back community solar. But it shouldn't come at the cost of standing forest, wetlands, and the soil and shoreline downhill. Already-cleared and built land should come first.</p>
+  <p class="src">OPALCO's Site Alternatives Report (Oct 2025) is in the county record. The Hearing Examiner found a fuller alternatives review was not required at this stage (Decision ¶82–85).</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 11 STATUS -->
+<section class="slide">
+  <p class="kicker">Where it stands · October 2026</p>
+  <h2>Approved, but key decisions are still open</h2>
+  <ul class="facts" style="max-width:82ch">
+    <li>The county Hearing Examiner approved the permit on <b>8 May 2026</b>, with 11 conditions.</li>
+    <li><b>Still to be decided:</b>
+      <ul style="margin:6px 0 0 18px;padding:0;line-height:1.6">
+        <li>revised stormwater plan and clearing permit</li>
+        <li>changes to the land's recorded open-space and native-growth protections</li>
+        <li>state Forest Practices permit</li>
+        <li>bat study</li>
+        <li>fire plan</li>
+      </ul>
+    </li>
+    <li>Follow the record: San Juan County permit portal, parcel 152232005000.</li>
+  </ul>
+  <p class="src">San Juan County SmartGov records LANDUSE-25-0091 and LANDUSE-26-0123; WA DNR FPA 2820092.</p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<!-- 12 SOURCES -->
+<section class="slide">
+  <p class="kicker">Sources &amp; methods</p>
+  <h2>Every number, and where it came from</h2>
+  <p class="src" style="font-size:15px">
+  Project facts, plans and photos: San Juan County SmartGov public records (LANDUSE-25-0091, -25-0054, -26-0123; Hearing Examiner decision 8 May 2026; staff report 12 Feb 2026); WA DNR FPA 2820092. ·
+  Outlines: OPALCO site plan sheet C030 scaled onto county parcel lines and the boundary-adjustment survey calls; Area A 6.2 ac (6.36 filed), Area B 2.3 ac (2.19 filed). ·
+  Carbon: EarthAtlas /carbon on Google Earth Engine (ESA CCI Biomass v6; OpenLandMap SOC; ESA WorldCover). ·
+  Fungi: SPUN hyphal density (CC BY 4.0). ·
+  Runoff: USDA NRCS TR-55; NRCS SSURGO WA055; NOAA Atlas 2 Vol 9; USFS Disturbed WEPP 2.0 (Anacortes climate, 25.5 in/yr). ·
+  Drainage: NOAA Digital Coast 2019 San Juan lidar; WhiteboxTools. ·
+  Shoreline: Friends of the San Juans shoreline habitat map. ·
+  Wildlife: iNaturalist. ·
+  Car equivalence: US EPA. ·
+  Imagery © Mapbox © Maxar. Analysis: EarthAtlas.org.
+  </p>
+  <img class="badge" src="img/friends-badge.png" alt="Friends of the San Juans">
+</section>
+
+<script>
+document.addEventListener('keydown',e=>{
+  const s=[...document.querySelectorAll('.slide')]; const y=scrollY+5;
+  let i=s.findIndex(el=>el.offsetTop+el.offsetHeight>y);
+  if(['ArrowDown','PageDown',' ','ArrowRight'].includes(e.key)){e.preventDefault(); s[Math.min(i+1,s.length-1)].scrollIntoView({behavior:'smooth'})}
+  if(['ArrowUp','PageUp','ArrowLeft'].includes(e.key)){e.preventDefault(); s[Math.max(i-1,0)].scrollIntoView({behavior:'smooth'})}
+});
+</script>
+</body>
+</html>

@@ -61,7 +61,7 @@ jobs:
         with: { node-version: '22', cache: npm }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/setup-python@v5
-        with: { python-version: '3.9', cache: pip, cache-dependency-path: scripts/bake-spills/requirements.txt }
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: scripts/bake-spills/requirements.txt }
       - name: Tools (the bake's Python libraries, ogr2ogr, zstd)
         run: |
           pip install --quiet -r scripts/bake-spills/requirements.txt

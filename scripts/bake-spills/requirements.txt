@@ -1,4 +1,4 @@
-# The /spills bake's Python libraries, at the versions the bake was developed and run with (Josh's Mac venv, Python 3.9).
+# The /spills bake's Python libraries, at the versions the bake was developed and run with (Josh's Mac venv, Python 3.9). The workflow runs them on Python 3.12: GitHub's runners no longer offer 3.9, and a one-state bake gives the same numbers on both.
 shapely==2.0.7
 pyproj==3.6.1
 numpy==2.0.2

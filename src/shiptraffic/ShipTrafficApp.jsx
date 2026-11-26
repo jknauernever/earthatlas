@@ -33,6 +33,9 @@ import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../component
 import trackSource from '../ships/trackSource.json'
 import { AISSTREAM_URL, WSF_URL, LIVE_AIS_CREDIT_HTML, OPENWATERS_SOURCE_ENTRY } from '../ships/liveSources.js'
 import { RecordedFeeds } from '../ships/RecordedAisCredit.jsx'
+import WhaleTimeBar from '../whalewatch/WhaleTimeBar.jsx'
+import { useRecentWhales, drawRecentWhales, RECENT_HOURS } from '../whalewatch/recentWhales.js'
+import { useIsMobile } from '../hooks/useMediaQuery'
 import WhaleReports from '../components/WhaleReports.jsx'
 import { fetchWhales, whaleCredit, whaleName, whaleSourceLabel, whalePhoto, whaleLinkLabel, WHALE_SOURCES } from '../lib/whales.js'
 import { locationRadiusM, whalesIn, groupSightings, nearPoints, APPROX_M } from '../../lib/whales/precision.js'
@@ -64,6 +67,13 @@ const usSrc = (ym) => `st-us-${ym}`
 const gfwSrc = (ym) => `st-gfw-${ym}`
 const salSrc = (ym) => `st-sal-${ym}`
 const aisSrc = (ym) => `st-ais-${ym}`
+// Past 48 hours (Josh 2026-11-17): the recorder's lines cut into clock hours (api/ship-tracks op=recent), one hour drawn at a time.
+const RECENT_SRC = 'st-recent'
+const RECENT_LAYER = 'st-recent-line'
+const RECENT_REFRESH_MS = 5 * 60 * 1000
+const RECENT_TICK_MS = 700      // playback: one step per tick
+const RECENT_SPEEDS = [[1, '1 h'], [3, '3 h']]
+const fmtClockDay = (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver', timeZoneName: 'short' })
 const shipLayers = (ym) => [`${usSrc(ym)}-line`, `${salSrc(ym)}-line`, `${aisSrc(ym)}-line`, `${gfwSrc(ym)}-obs`, `${gfwSrc(ym)}-est`]
 const SHIP_WIDTH = ['interpolate', ['linear'], ['zoom'], 6, 0.35, 10, 0.8, 14, 1.5]
 const NOAA_ATTR = 'Ship tracks: <a href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener">MarineCadastre AIS</a> (NOAA / BOEM / USCG)'
@@ -106,6 +116,8 @@ function readUrlState() {
   const [a, b] = (sp.get('tm') || '').split('_')
   const ok = (m) => /^\d{4}-\d{2}$/.test(m || '')
   return {
+    recent: sp.get('tm') === '48h',
+    at: num('at'),
     tm: ok(a) ? [a, ok(b) ? b : a].sort() : null,
     ly: sp.get('ly'),
     tk: sp.get('tk'),
@@ -198,6 +210,11 @@ export default function ShipTrafficApp() {
 
   // ─── Picks (URL state) ──────────────────────────────────────────────────
   const [sel, setSel] = useState(initial.tm) // [fromYm, toYm]; null = the latest month
+  const [recent, setRecent] = useState(!!initial.recent) // past 48 hours instead of months
+  const [hourT, setHourT] = useState(initial.recent && Number.isFinite(initial.at) ? Math.floor(initial.at / 3600) * 3600 : null) // hour shown (start, epoch s); null = newest
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const isMobile = useIsMobile()
   const [visible, setVisible] = useState(() => {
     const ly = initial.ly
     return ly ? { ships: ly.includes('s'), whales: ly.includes('w'), overlap: ly.includes('o') } : { ships: true, whales: true, overlap: true }
@@ -232,6 +249,8 @@ export default function ShipTrafficApp() {
   const groupsAtRef = useRef(new Map()) // dot key → the whale groups it holds (lib/whales/precision.js groupSightings)
   const overlapRef = useRef(null)
   if (import.meta.env.DEV && typeof window !== 'undefined') window.__st = { mapRef, whalesRef, overlapRef } // dev-only QA handle
+  const recentRef = useRef(false)
+  recentRef.current = recent
   const closeCacheRef = useRef(new Map()) // month → Promise<closepasses json|null>
   useEffect(() => {
     if (!MAPBOX_TOKEN || !containerRef.current || mapRef.current) return
@@ -336,7 +355,7 @@ export default function ShipTrafficApp() {
           paint: { 'line-color': SHIP_COLOR, 'line-width': SHIP_WIDTH, 'line-opacity': opacity * 0.65, 'line-dasharray': [2, 2] } }, below)
         addedRef.current.add(ym)
       }
-      const vis = visible.ships ? 'visible' : 'none'
+      const vis = visible.ships && !recent ? 'visible' : 'none'
       for (const l of [`${usSrc(ym)}-line`, `${salSrc(ym)}-line`, `${aisSrc(ym)}-line`]) {
         if (!map.getLayer(l)) continue
         map.setFilter(l, kindFilter)
@@ -350,7 +369,68 @@ export default function ShipTrafficApp() {
         map.setPaintProperty(l, 'line-opacity', est ? opacity * 0.65 : opacity)
       }
     }
-  }, [mapReady, usIdx, gfwIdx, aisIdx, salishMonths, shipMonths, kinds, visible.ships])
+  }, [mapReady, usIdx, gfwIdx, aisIdx, salishMonths, shipMonths, kinds, visible.ships, recent])
+
+  // ─── Past 48 hours: ship lines hour by hour + whale reports before the hour shown ─────
+  const [recentFc, setRecentFc] = useState(null) // { start, end, through, features } (h = hour start, epoch s)
+  const [recentErr, setRecentErr] = useState(null)
+  useEffect(() => {
+    if (!recent) return undefined
+    let stop = false
+    const load = () => fetch(`/api/ship-tracks?op=recent${DEV}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((j) => { if (!stop) { setRecentFc(j); setRecentErr(null) } })
+      .catch(() => { if (!stop) setRecentErr('Ship tracks for the past 48 hours could not be loaded.') })
+    load()
+    const id = setInterval(load, RECENT_REFRESH_MS)
+    return () => { stop = true; clearInterval(id) }
+  }, [recent])
+  const recentEnd = recentFc?.end ?? null
+  const shownHour = hourT == null ? recentEnd : hourT
+  useEffect(() => {
+    if (!playing || recentEnd == null) return undefined
+    const id = setInterval(() => setHourT((cur) => {
+      const n = (cur ?? recentEnd) + speed * 3600
+      if (n >= recentEnd) { setPlaying(false); return null }
+      return n
+    }), RECENT_TICK_MS)
+    return () => clearInterval(id)
+  }, [playing, speed, recentEnd])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !map.style?._loaded) return
+    if (!map.getSource(RECENT_SRC)) {
+      if (!recent) return
+      map.addSource(RECENT_SRC, { type: 'geojson', data: EMPTY_FC, attribution: AIS_ATTR })
+      map.addLayer({ id: RECENT_LAYER, type: 'line', source: RECENT_SRC, layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': SHIP_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 10, 1.6, 14, 2.6], 'line-blur': 0.4, 'line-opacity': 0.9 } },
+      map.getLayer(OVERLAP_LAYER) ? OVERLAP_LAYER : undefined)
+      // Mouseover: which ship, which hour, and the source (every layer gets mouseover info).
+      const tip = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: '260px' })
+      map.on('mousemove', RECENT_LAYER, (e) => {
+        const f = e.features?.[0]
+        if (!f) return
+        map.getCanvas().style.cursor = 'pointer'
+        const { kind, mmsi, h } = f.properties
+        const hour = (s) => new Date(s * 1000).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/Vancouver' })
+        const day = new Date(h * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Vancouver' })
+        tip.setLngLat(e.lngLat).setHTML(`<div class="${styles.popup}"><div class="${styles.popupSpecies}">${escapeHtml(KIND_LABELS[kind] || 'Ship')} · MMSI ${escapeHtml(mmsi)}</div>`
+          + `<div class="${styles.popupMuted}">${escapeHtml(day)}, ${escapeHtml(hour(h))} – ${escapeHtml(hour(h + 3600))} (Pacific)</div>`
+          + `<div class="${styles.popupSrc}">Live AIS recorded by EarthAtlas from ${LIVE_AIS_CREDIT_HTML}</div></div>`).addTo(map)
+      })
+      map.on('mouseleave', RECENT_LAYER, () => { map.getCanvas().style.cursor = ''; tip.remove() })
+    }
+    if (map.__stRecentData !== recentFc) { map.getSource(RECENT_SRC).setData(recentFc ? { type: 'FeatureCollection', features: recentFc.features } : EMPTY_FC); map.__stRecentData = recentFc }
+    const kindFilter = kinds.length ? ['in', ['get', 'kind'], ['literal', kinds]] : true
+    map.setFilter(RECENT_LAYER, ['all', ['==', ['get', 'h'], shownHour ?? -1], kindFilter])
+    map.setLayoutProperty(RECENT_LAYER, 'visibility', recent && visible.ships ? 'visible' : 'none')
+  }, [mapReady, recent, recentFc, shownHour, kinds, visible.ships])
+  const recentWhales = useRecentWhales(recent && visible.whales, hourT == null ? null : hourT + 3600)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !map.style?._loaded) return
+    if (!recent && !map.getSource('ww-whales')) return
+    drawRecentWhales(map, recentWhales.groups, !(recent && visible.whales), '', recentWhales.paths, recentWhales.endMs ?? Date.now(), hourT == null)
+  }, [mapReady, recent, recentWhales, visible.whales, hourT])
 
   // ─── Whale reports (our database) for the view + picked dates ──────────────
   const [whales, setWhales] = useState(null) // { sightings, sources, updated, truncated } for the current view
@@ -358,7 +438,7 @@ export default function ShipTrafficApp() {
   const viewBoundsRef = useRef(null)
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !mapReady || !span || !visible.whales) return
+    if (!map || !mapReady || !span || !visible.whales || recent) return
     const b = map.getBounds()
     const bounds = { minLat: Math.max(-90, b.getSouth()), maxLat: Math.min(90, b.getNorth()), minLng: Math.max(-180, b.getWest()), maxLng: Math.min(180, b.getEast()) }
     viewBoundsRef.current = bounds
@@ -368,7 +448,7 @@ export default function ShipTrafficApp() {
       .then((j) => setWhales(j))
       .catch((e) => { if (e.name !== 'AbortError') setWhalesErr('Whale reports could not be loaded.') })
     return () => ctl.abort()
-  }, [mapReady, span, visible.whales, mapView.lat, mapView.lng, mapView.zoom])
+  }, [mapReady, span, visible.whales, recent, mapView.lat, mapView.lng, mapView.zoom])
 
   const whalesInView = useMemo(() => {
     const b = mapRef.current?.getBounds()
@@ -411,11 +491,12 @@ export default function ShipTrafficApp() {
           kind: st.idx.every((i) => list[i].kind === 'acoustic') ? 'acoustic' : 'sighting' },
         geometry: { type: 'Point', coordinates: [st.at.lng, st.at.lat] } })),
     })
-    for (const l of [WHALE_LAYER, WHALE_COUNT_LAYER]) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', visible.whales ? 'visible' : 'none')
+    const monthWhales = visible.whales && !recent
+    for (const l of [WHALE_LAYER, WHALE_COUNT_LAYER]) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', monthWhales ? 'visible' : 'none')
     // Reports of the same animals joined in time order (lib/whales/paths.js, Josh 2026-10-26), under the dots: the dots
     // stay the place to click for a group; a click on a line lists the path's reports.
-    drawWhalePaths(map, visible.whales ? chainSightings(list) : [], { prefix: 'st', color: WHALE_COLOR, points: false, labelMinZoom: 11, beforeId: WHALE_LAYER })
-  }, [whales, visible.whales, mapReady])
+    drawWhalePaths(map, monthWhales ? chainSightings(list) : [], { prefix: 'st', color: WHALE_COLOR, points: false, labelMinZoom: 11, beforeId: WHALE_LAYER })
+  }, [whales, visible.whales, recent, mapReady])
 
   // ─── Overlap: the picked months' baked grids ───────────────────────────────
   const gridCacheRef = useRef(new Map())
@@ -456,8 +537,8 @@ export default function ShipTrafficApp() {
     const shapes = overlap ? riskShapesInView(overlap.cells, overlap.cell, { w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth() }, waterCells) : null
     map.getSource(OVERLAP_SRC)?.setData(shapes ? shapes.fill : EMPTY_FC)
     map.getSource(OVERLAP_EDGE_SRC)?.setData(shapes ? shapes.edges : EMPTY_FC)
-    for (const id of [OVERLAP_LAYER, OVERLAP_EDGE_LAYER]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible.overlap ? 'visible' : 'none')
-  }, [overlap, visible.overlap, mapReady, mapView, waterCells])
+    for (const id of [OVERLAP_LAYER, OVERLAP_EDGE_LAYER]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible.overlap && !recent ? 'visible' : 'none')
+  }, [overlap, visible.overlap, recent, mapReady, mapView, waterCells])
 
   // ─── Clicks: a whale report (with its close passes), else an overlap square ─
   const closePassesFor = useCallback((w) => {
@@ -508,7 +589,7 @@ export default function ShipTrafficApp() {
         return
       }
       const ov = overlapRef.current
-      if (!ov || !visible.overlap) return
+      if (!ov || !visible.overlap || recentRef.current) return
       const { lngStep, latStep } = ov.cell || {}
       const c = ov.cells.find((x) => Math.abs(e.lngLat.lng - x.lng) <= lngStep / 2 && Math.abs(e.lngLat.lat - x.lat) <= latStep / 2)
       if (!c) return
@@ -528,7 +609,8 @@ export default function ShipTrafficApp() {
   useEffect(() => {
     if (!months.length) return
     const sp = new URLSearchParams()
-    if (sel) sp.set('tm', sel[0] === sel[1] ? sel[0] : `${sel[0]}_${sel[1]}`)
+    if (recent) { sp.set('tm', '48h'); if (hourT != null) sp.set('at', String(hourT)) }
+    else if (sel) sp.set('tm', sel[0] === sel[1] ? sel[0] : `${sel[0]}_${sel[1]}`)
     const ly = [visible.ships && 's', visible.whales && 'w', visible.overlap && 'o'].filter(Boolean).join('')
     if (ly !== 'swo') sp.set('ly', ly || '-')
     if (kinds.length) sp.set('tk', kinds.join(','))
@@ -539,7 +621,7 @@ export default function ShipTrafficApp() {
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [months.length, sel, visible, kinds, basemap, photos.photo, mapView, mapReady])
+  }, [months.length, sel, recent, hourT, visible, kinds, basemap, photos.photo, mapView, mapReady])
 
   // ─── Basemap ─────────────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -595,6 +677,12 @@ export default function ShipTrafficApp() {
       <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
+      {recent && recentFc?.start != null && (
+        <WhaleTimeBar start={recentFc.start} end={recentFc.end} t={hourT} playing={playing} onPlaying={setPlaying} speed={speed} onSpeed={setSpeed}
+          onT={(v) => { if (v == null) return setHourT(null); const h = Math.floor(v / 3600) * 3600; setHourT(h >= recentFc.end ? null : Math.max(recentFc.start, h)) }}
+          shifted={!isMobile} speeds={RECENT_SPEEDS} playFrom={47}
+          liveText={`Newest hour · ships through ${fmtClockDay(recentFc.through)}`} startTitle="Back to the start (48 hours ago)" liveTitle="The newest hour on record" />
+      )}
       <MapSheet title="Ship traffic × whales" className={styles.panel}>
         <div className={styles.panelHead}><span className={styles.panelTitle}>Ship traffic × whales</span></div>
         <div className={styles.panelBody}>
@@ -602,14 +690,18 @@ export default function ShipTrafficApp() {
             <>
               <div className={shipsStyles.panelWhen}>
                 <TrackMonths months={months} range={range} styles={shipsStyles} cap={MONTH_CAP}
-                  onRange={([a, b]) => { const s = [months[a], months[b]]; setSel(a === months.length - 1 && b === a ? null : s) }} />
+                  inactive={recent} label={recent ? 'Past 48 hours, hour by hour' : null}
+                  lead={<button type="button" className={recent ? shipsStyles.chipTrack : shipsStyles.chip}
+                    onClick={() => { setRecent(true); setHourT(null); setPlaying(false) }} title="Ship tracks and whale reports hour by hour, the last 48 hours">Past 48 h</button>}
+                  onRange={([a, b]) => { setRecent(false); setPlaying(false); const s = [months[a], months[b]]; setSel(a === months.length - 1 && b === a ? null : s) }} />
                 <div className={styles.freshness}>
-                  {shipsThrough ? `Ships through ${fmtDay(shipsThrough)}` : `Ships: ${fmtMonth(pickedMonths[0])}${pickedMonths.length > 1 ? ` – ${fmtMonth(pickedLast)}` : ''}`}
+                  {recent ? (recentFc?.through ? `Ships through ${fmtClockDay(recentFc.through)}` : 'Loading the past 48 hours…') : shipsThrough ? `Ships through ${fmtDay(shipsThrough)}` : `Ships: ${fmtMonth(pickedMonths[0])}${pickedMonths.length > 1 ? ` – ${fmtMonth(pickedLast)}` : ''}`}
                   {minsAgo != null && ` · whale reports updated ${minsAgo < 90 ? `${minsAgo} min` : `${Math.round(minsAgo / 60)} h`} ago`}
                 </div>
               </div>
 
               <DatasetRow storageKey="shiptraffic.ships" name="Ship traffic" sub={kinds.length ? kinds.map((k) => KIND_LABELS[k]).join(', ') : 'every kind'}
+                status={recent && recentErr ? <div className={styles.statusError}>{recentErr}</div> : null}
                 hue={SHIP_COLOR} icon={<ShipIcon />} on={visible.ships} onToggle={() => setVisible((v) => ({ ...v, ships: !v.ships }))}
                 controls={<div>
                   <div className={shipsStyles.fieldLabel}>Kind of ship</div>
@@ -618,15 +710,18 @@ export default function ShipTrafficApp() {
                     {TRACK_KINDS.map(([k, label]) => kindChip(k, label))}
                   </div>
                 </div>}
-                legend={<LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 18, height: 2, background: SHIP_COLOR }} />}>Brighter = busier; dashed = estimated path</LegendSwatchRow>}
+                legend={<LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 18, height: 2, background: SHIP_COLOR }} />}>{recent ? 'Where each ship went in the hour shown (live AIS recorded by EarthAtlas). Hover a line for the ship.' : 'Brighter = busier; dashed = estimated path'}</LegendSwatchRow>}
                 info={<>Ship tracks from AIS: <a className={shipsStyles.sourceLink} href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener noreferrer">NOAA MarineCadastre</a> for US waters (public domain, months late), <a className={shipsStyles.sourceLink} href="https://globalfishingwatch.org" target="_blank" rel="noopener noreferrer">Powered by Global Fishing Watch</a> hourly positions elsewhere and for recent months (CC BY-NC 4.0, through October 30, 2026), and since October 18, 2026 EarthAtlas’s own recording of live AIS around the Salish Sea from <RecordedFeeds className={shipsStyles.sourceLink} /> and <a className={shipsStyles.sourceLink} href={WSF_URL} target="_blank" rel="noopener noreferrer">Washington State Ferries</a>, rebuilt daily. The same tracks as <a className={shipsStyles.sourceLink} href="/ships">/ships</a>.</>}
               />
 
-              <DatasetRow storageKey="shiptraffic.whales" name="Whale reports" sub={whales ? `${whalesInView.length.toLocaleString()} in view` : 'loading…'}
+              <DatasetRow storageKey="shiptraffic.whales" name="Whale reports" sub={recent ? (recentWhales.endMs != null ? `${recentWhales.groups.length + recentWhales.paths.length} in the ${RECENT_HOURS} h to the hour shown` : 'loading…') : whales ? `${whalesInView.length.toLocaleString()} in view` : 'loading…'}
                 hue={WHALE_COLOR} icon={<WhaleIcon />} on={visible.whales} onToggle={() => setVisible((v) => ({ ...v, whales: !v.whales }))}
-                status={whalesErr ? <div className={styles.statusError}>{whalesErr}</div> : (!whales ? <Loading>Loading whale reports…</Loading> : whales.truncated ? <div className={styles.statusNote}>Showing the newest 2,000 — zoom in or pick fewer months for all.</div> : null)}
-                controls={whalesInView.length ? <WhaleReports reports={whalesInView} tone="dark" bare onSelect={(w) => { mapRef.current?.easeTo({ center: [w.lng, w.lat], zoom: Math.max(mapRef.current.getZoom(), 11) }); showWhalePopup(w) }} /> : <div className={styles.statusNote}>No whale reports in view for these months.</div>}
-                legend={<>
+                status={recent ? null : whalesErr ? <div className={styles.statusError}>{whalesErr}</div> : (!whales ? <Loading>Loading whale reports…</Loading> : whales.truncated ? <div className={styles.statusNote}>Showing the newest 2,000 — zoom in or pick fewer months for all.</div> : null)}
+                controls={recent ? null : whalesInView.length ? <WhaleReports reports={whalesInView} tone="dark" bare onSelect={(w) => { mapRef.current?.easeTo({ center: [w.lng, w.lat], zoom: Math.max(mapRef.current.getZoom(), 11) }); showWhalePopup(w) }} /> : <div className={styles.statusNote}>No whale reports in view for these months.</div>}
+                legend={recent ? <>
+                  <LegendSwatchRow swatch={<span className={styles.dotSeen} />}>Whales reported in the {RECENT_HOURS} hours up to the hour shown: size = whales seen, fainter = older. Click for every report and its source.</LegendSwatchRow>
+                  <LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 18, height: 2, background: WHALE_COLOR }} />}>Line = reports of the same animals over the 12 hours before, joined in time order</LegendSwatchRow>
+                </> : <>
                   <LegendSwatchRow swatch={<span className={styles.dotSeen} />}>Seen{reportSources.length ? ` · ${reportSources.slice(0, 3).join(', ')}${reportSources.length > 3 ? '…' : ''}` : ''}</LegendSwatchRow>
                   <LegendSwatchRow swatch={<span className={styles.dotBig}>12</span>}>Dot size and number = whales seen there</LegendSwatchRow>
                   <LegendSwatchRow swatch={<span className={styles.dotHeard} />}>Heard on a hydrophone (Orcasound)</LegendSwatchRow>
@@ -635,7 +730,7 @@ export default function ShipTrafficApp() {
                 info={<>Every whale, dolphin and porpoise report we know about, each shown once: Whale Alert (with Orca Network and other channels), SalishSea.io, Orcasound, HappyWhale, iNaturalist and OBIS, refreshed hourly. Click a report for its source and the ships that passed within 1 km. The ⌄ list shows every report in view.</>}
               />
 
-              <DatasetRow storageKey="shiptraffic.overlap" name="Risk areas" sub={overlapMonths ? `${overlapMonths} month${overlapMonths === 1 ? '' : 's'}` : (overlapIdx ? 'not baked for these months yet' : 'loading…')}
+              <DatasetRow storageKey="shiptraffic.overlap" name="Risk areas" sub={recent ? 'shown for months' : overlapMonths ? `${overlapMonths} month${overlapMonths === 1 ? '' : 's'}` : (overlapIdx ? 'not baked for these months yet' : 'loading…')}
                 hue={OVERLAP_COLOR} icon={<OverlapIcon />} on={visible.overlap} onToggle={() => setVisible((v) => ({ ...v, overlap: !v.overlap }))}
                 legend={<LegendSwatchRow swatch={<span className={styles.overlapRamp} />}>{RISK_WHALES}+ whales and {RISK_SHIPS}+ ships{kinds.length ? ' of the picked kinds' : ''} a month in the same ~1 km. Ships here are likely to meet whales: slow down or go around.</LegendSwatchRow>}
                 info={<>A ~1 km square is a risk area when, per month on average, at least {RISK_WHALES} whales were seen in it and at least {RISK_SHIPS} ships crossed it. Whales, not reports: one group reported by several people counts once, in every square within 1 km of where it was reported; whales placed only roughly count across the ~10 km area they could be in. Click anywhere on the water for that square's numbers. Recomputed daily.</>}
@@ -679,7 +774,7 @@ function whalePopupHTML(w, cp) {
     : !cp ? `<div class="${styles.popupMuted}">Passing ships aren't computed for this month yet.</div>`
     : ships.length
     ? `<div class="${styles.popupK}">${ships.length} ship${ships.length === 1 ? '' : 's'} passed ${rule}</div>${shipRows}${ships.length > 8 ? `<div class="${styles.popupMuted}">and ${ships.length - 8} more</div>` : ''}`
-      + `<div class="${styles.popupSrc}">Ships: <a href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener">NOAA MarineCadastre</a> · <a href="https://globalfishingwatch.org" target="_blank" rel="noopener">Powered by Global Fishing Watch</a></div>`
+      + `<div class="${styles.popupSrc}">Ships: <a href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener">NOAA MarineCadastre</a> · <a href="https://globalfishingwatch.org" target="_blank" rel="noopener">Powered by Global Fishing Watch</a> · live AIS recorded by EarthAtlas from ${LIVE_AIS_CREDIT_HTML}</div>`
     : `<div class="${styles.popupMuted}">No AIS ship tracks passed ${rule}.</div>`
   const photo = whalePhoto(w)
   const photoBlock = photo

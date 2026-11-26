@@ -201,7 +201,7 @@ select:focus, input:focus  { border-color: var(--moss); box-shadow: 0 0 0 3px rg
    The avatar owns the top-right corner on every site while someone is signed in; everything that stacks down the
    right edge (Mapbox +/−, zoom badge, share, basemap, phone search icon) adds this inset to its top. */
 :root { --ea-avatar-inset: 0px; }
-html.ea-signed-in { --ea-avatar-inset: 46px; }
+html.ea-signed-in { --ea-avatar-inset: 54px; }
 
 /* ─── Mapbox controls on touch/phone ───
    Keep the control groups clear of the notch and the home indicator, and drop

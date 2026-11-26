@@ -232,6 +232,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/terms" element={<Suspense fallback={null}><TermsPage /></Suspense>} />
           <Route path="/contact" element={<Suspense fallback={null}><ContactPage /></Suspense>} />
           <Route path="/admin/users" element={<Suspense fallback={null}><AdminUsersPage /></Suspense>} />
+          <Route path="/admin/users/:id" element={<Suspense fallback={null}><AdminUsersPage /></Suspense>} />
           <Route path="/account" element={<Suspense fallback={null}><AccountPage /></Suspense>} />
           <Route path="/account/signin" element={<Suspense fallback={null}><SignInPage /></Suspense>} />
           <Route path="/account/signup" element={<Suspense fallback={null}><SignUpPage /></Suspense>} />

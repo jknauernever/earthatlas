@@ -3,6 +3,7 @@
  * details (environments, bake versions, vendors, costs, unreleased work). Add entries newest first when a
  * change goes live; update COUNTS (with its date) only from verified production numbers.
  */
+import { AISSTREAM_URL, OPENWATERS_LICENSE_URL, WSF_URL } from './liveSources.js'
 
 const S = {
   marinecadastre: { name: 'MarineCadastre AIS', href: 'https://hub.marinecadastre.gov/pages/vesseltraffic' },
@@ -14,25 +15,38 @@ const S = {
   osm: { name: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' },
   gem: { name: 'Global Energy Monitor', href: 'https://globalenergymonitor.org' },
   mep: { name: 'MEP Alliance', href: 'https://www.mepalliance.org/list-of-scrubber-fitted-ships' },
+  aisstream: { name: 'aisstream.io', href: AISSTREAM_URL },
+  openwaters: { name: 'Open Waters AIS (ODbL, incl. AISHub contributors)', href: OPENWATERS_LICENSE_URL },
+  wsf: { name: 'Washington State Ferries', href: WSF_URL },
 }
 
 // The numbers come from lib/ships/changelogCounts.js. Production refreshes them daily into Blob (api/cron/ships-counts.js,
 // .github/workflows/ships-counts.yml); the page reads that file (COUNTS_URL) and falls back to COUNTS_FALLBACK, the last
-// numbers checked by hand (`zsh scripts/ships/prod.sh counts`, 2026-10-08).
+// production numbers copied here (the production counts file of 2026-11-19).
 export const COUNTS_URL = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/ships/changelog-counts.json'
 export const COUNTS_FALLBACK = {
-  asOf: '2026-10-08', ships: 49339, scrubberShips: 594, terminals: 103, berths: 152, anchorages: 810, portVisits: 141344,
-  incidents: 9228, ports: 8961,
-  terminalVisits: { counted: 35522, estimated: 2797, terminalsWithVisits: 96, from: '2025-01', to: '2026-10' },
-  terminalEmissions: { stays: 14243, co2eTonnes: 677263, terminals: 71, from: '2024-01', to: '2026-07' },
-  anchorageStays: { counted: 25049, estimated: 6023, anchoragesWithStays: 114, from: '2025-01', to: '2026-10' },
-  shipTracks: { minute: 4104779, hourly: 126603, total: 4231382 },
+  asOf: '2026-11-19', ships: 47728, scrubberShips: 594, terminals: 103, berths: 154, anchorages: 810, portVisits: 145092,
+  incidents: 9228, ports: 9270,
+  terminalVisits: { counted: 39356, estimated: 1897, recorded: 3663, terminalsWithVisits: 96, from: '2025-01', to: '2026-11' },
+  terminalEmissions: { stays: 14823, co2eTonnes: 704207, terminals: 71, from: '2024-01', to: '2026-08' },
+  anchorageStays: { counted: 27739, estimated: 4167, recorded: 2690, anchoragesWithStays: 114, from: '2025-01', to: '2026-11' },
+  shipTracks: { minute: 4102889, hourly: 132849, total: 4235738 },
 }
 
 const fmt = (n) => Number(n).toLocaleString('en-US')
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fmtYm = (ym) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`
 const span = (x) => `${fmtYm(x.from)} – ${fmtYm(x.to)}`
+
+// Counted stops by where the per-minute AIS came from: NOAA's published months, and the months counted from EarthAtlas's
+// recording of live AIS (x.recorded, part of x.counted; lib/ships/recordedStops.js). Then the hourly estimates.
+const stopSplit = (x) => {
+  const rec = Number(x.recorded) || 0
+  return (rec
+    ? `${fmt(x.counted - rec)} counted from NOAA’s minute-by-minute AIS, ${fmt(rec)} counted from live AIS recorded by EarthAtlas, `
+    : `${fmt(x.counted)} counted from minute-by-minute AIS, `) + `${fmt(x.estimated)} estimated from hourly positions`
+}
+const stopSources = (x) => (Number(x.recorded) > 0 ? [S.marinecadastre, S.aisstream, S.openwaters, S.wsf, S.gfw] : [S.marinecadastre, S.gfw])
 
 /** A counts object (COUNTS_FALLBACK's shape) → the cards. { label, value, detail?, sources: [S.x | plain string] } */
 export function buildCounts(n) {
@@ -41,14 +55,16 @@ export function buildCounts(n) {
     { label: 'Ships', value: fmt(n.ships), sources: [S.gfw, 'US Coast Guard', 'Transport Canada', 'FCC', S.marinecadastre, 'Wikidata', 'Wikimedia Commons'] },
     { label: 'Ports', value: fmt(n.ports), detail: 'worldwide', sources: [S.wpi, S.ct, S.gfw, 'Fisheries and Oceans Canada'] },
     { label: 'Terminals', value: fmt(n.terminals), detail: `${fmt(n.berths)} berths`, sources: [S.bcports, 'US Army Corps of Engineers', 'WA Dept. of Ecology', S.osm, S.gem, S.gisis] },
-    { label: 'Terminal visits', value: fmt(tv.counted + tv.estimated), detail: `by the kinds of ship each terminal serves, at ${fmt(tv.terminalsWithVisits)} terminals, ${span(tv)}: ${fmt(tv.counted)} counted from minute-by-minute AIS, ${fmt(tv.estimated)} estimated from hourly positions`, sources: [S.marinecadastre, S.gfw] },
+    { label: 'Terminal visits', value: fmt(tv.counted + tv.estimated), detail: `by the kinds of ship each terminal serves, at ${fmt(tv.terminalsWithVisits)} terminals, ${span(tv)}: ${stopSplit(tv)}`, sources: stopSources(tv) },
     { label: 'Port visits', value: fmt(n.portVisits), detail: 'at ports worldwide', sources: [S.gfw] },
     { label: 'Ship emissions at terminals', value: `${fmt(te.co2eTonnes)} t`, detail: `CO₂e while stopped at the berths, from ${fmt(te.stays)} stops by the kinds of ship each terminal serves, at ${fmt(te.terminals)} terminals, ${span(te)}`, sources: [S.ct] },
     { label: 'Incidents', value: fmt(n.incidents), sources: ['US Coast Guard', 'NOAA IncidentNews', 'WA Dept. of Ecology'] },
     { label: 'Ships with scrubbers', value: fmt(n.scrubberShips), sources: [S.gisis, S.mep] },
     { label: 'Official anchorages', value: fmt(n.anchorages), sources: [S.marinecadastre, 'eCFR', 'Fisheries and Oceans Canada'] },
-    { label: 'Ship tracks', value: fmt(st.total), detail: `one ship’s path in one month, 2015 to now: ${fmt(st.minute)} at minute-by-minute detail, ${fmt(st.hourly)} at hourly detail`, sources: [S.marinecadastre, S.gfw] },
-    { label: 'Anchorage stays', value: fmt(as.counted + as.estimated), detail: `at ${fmt(as.anchoragesWithStays)} anchorages, ${span(as)}: ${fmt(as.counted)} counted from minute-by-minute AIS, ${fmt(as.estimated)} estimated from hourly positions`, sources: [S.marinecadastre, S.gfw] },
+    { label: 'Ship tracks', value: fmt(st.total), detail: `one ship’s path in one month, 2015 to now: ${Number(st.recorded) > 0
+      ? `${fmt(st.minute - st.recorded)} at minute-by-minute detail from NOAA, ${fmt(st.recorded)} at minute-by-minute detail from live AIS recorded by EarthAtlas`
+      : `${fmt(st.minute)} at minute-by-minute detail`}, ${fmt(st.hourly)} at hourly detail`, sources: stopSources(st) },
+    { label: 'Anchorage stays', value: fmt(as.counted + as.estimated), detail: `at ${fmt(as.anchoragesWithStays)} anchorages, ${span(as)}: ${stopSplit(as)}`, sources: stopSources(as) },
   ]
 }
 
@@ -64,10 +80,15 @@ export function validCounts(n) {
 export const COUNTS_AS_OF = COUNTS_FALLBACK.asOf
 export const COUNTS = buildCounts(COUNTS_FALLBACK)
 
-export const COVERAGE_NOTE = 'Detailed ship tracks cover the Salish Sea for Jul 2025 – Jun 2026; US-wide tracks cover 2015 onward; hourly lines (Global Fishing Watch) cover British Columbia and Alaska from Jan 2025 and the Salish Sea and US West Coast from Jul 2026, updated daily.'
+// Checked 2026-11-20 against the published track indexes (salish-v6 2025-01..2026-06, us-v2 2015-01..2026-06, gfw-v1 fetched
+// through 2026-10-30, ais-v1 from 2026-10-18).
+export const COVERAGE_NOTE = 'Minute-by-minute ship tracks (NOAA) cover US waters for Jan 2015 – Jun 2026, with the most detail in the Salish Sea for Jan 2025 – Jun 2026; live AIS recorded by EarthAtlas covers the Salish Sea from October 18, 2026, updated daily; hourly lines (Global Fishing Watch) cover British Columbia and Alaska from Jan 2025 and the Salish Sea and US West Coast from Jul 2026, through October 30, 2026.'
 
 // Newest first. { date, area, text }
 export const ENTRIES = [
+  // Numbers: production counts file, as of 2026-11-19 (ships/changelog-counts.json: counted, recorded, estimated); tracks from the
+  // published track indexes 2026-11-20 (us-v2 4,102,889; ais-v1 2026-10 5,024 + 2026-11 5,390 through Nov 19; gfw-v1 132,849).
+  { date: '2026-11-20', area: 'Changelog', text: 'The numbers at the top of this page now say how much comes from the live AIS EarthAtlas records in the Salish Sea, and credit its sources. Until now, terminal visits and anchorage stays counted from it were included in “counted from minute-by-minute AIS” without being named, and its ship tracks were on the map but not in the “Ship tracks” number. As of November 19: 41,253 terminal visits, January 2025 to November 2026: 35,693 counted from NOAA’s minute-by-minute AIS, 3,663 counted from recorded live AIS (the months NOAA hasn’t published yet), and 1,897 estimated from hourly positions. Anchorage stays: 31,906 in all: 25,049 from NOAA, 2,690 from recorded live AIS, 4,167 estimated. Ship tracks: 4,246,152, up from 4,235,738: 4,102,889 minute by minute from NOAA, 10,414 recorded live (5,024 ships in October from the 18th, 5,390 in November through the 19th), and 132,849 hourly. The visit and stay counts themselves have not changed. The coverage note under the numbers now gives each source’s dates: NOAA through June 2026, recorded live AIS from October 18, 2026, and hourly lines through October 30, 2026.' },
   // Numbers: production 2026-11-10, Jan 2025–Jun 2026, report recomputed read-only with bm3 on be5 events (lib/ships/bunkerMatch.js, oilTransfers.js).
   // Numbers: production 2026-11-13, track-grid recount after the over-land backfill of all 138 US months (grid.json + month files).
   { date: '2026-11-12', area: 'Ship tracks', text: 'US ship tracks no longer run across land. Some NOAA positions come from boats on trailers, transponders left on in trucks, or GPS fixes that drift, and they drew “ship tracks” over highways, farmland and deserts, or straight lines across the country. Every month from January 2015 to June 2026 has been redrawn: a position more than 2 km from any sea, river, lake, marsh or navigable waterway is no longer drawn, and a line is cut where it crosses land. Rivers, ports and shipyards are unchanged. On the general report’s map, 620 fewer squares have tracks (those had only tracks over land), and 185 ships whose every position was over land no longer appear. The positions themselves are kept. Water is mapped from JRC Global Surface Water, ESA WorldCover, the University of Maryland’s Global Forest Change land mask and the U.S. Army Corps of Engineers’ Navigable Waterway Network.' },

@@ -17,6 +17,7 @@
 //                                                      (MVT; scripts/ships/bake-srkw/, trackSource.srkw)
 //   /api/ship-tracks?r=gfw&t=<YYYY-MM>&z=&x=&y= | &mmsi=   GFW hourly-position lines (scripts/ships/bake-gfw/, index
 //                                                      trackSource.gfw.index; months/places NOAA doesn't cover)
+//   /api/ship-tracks?op=recent                         the recorder's last 48 hours, cut into hour pieces (/shiptraffic time bar)
 //   /api/ship-tracks?op=gfwindex                       the GFW months (local bake in dev, else the Blob index)
 //   add &r=us for the US-wide tracks (MarineCadastre monthly track files, baked
 //   in GitHub Actions by scripts/ships/bake-us/; file URLs come from the Blob
@@ -33,6 +34,7 @@ import { resolve } from 'node:path'
 import { PMTiles } from 'pmtiles'
 import manifest from '../src/ships/trackSource.json' with { type: 'json' }
 import { decodeMvt } from '../lib/ships/mvt.js'
+import { waterRuns } from '../lib/ships/salishLand.js'
 
 // Local dev: a re-bake replaces the file (os.replace), so remember which file we
 // opened and reopen when it changes, as api/_trace-store.js does.
@@ -317,6 +319,58 @@ export async function aisIndexNow() {
   }
   return aisIndex
 }
+// ─── op=recent: the recorder's last 48 hours, hour by hour (/shiptraffic time bar, Josh 2026-11-17) ───
+// Reads the whole day packs (minute positions, ts per vertex; ~1.5 MB a day) that cover the window and cuts every line into
+// one piece per clock hour, each piece starting at the vertex before the hour so consecutive hours join up. The day packs
+// skip the land rules, so lines first get the month tracks' (lib/ships/salishLand.js: nothing 500 m+ inland, no straight
+// line across land). Pieces are simplified to ~15 m. Property h = the hour's start (epoch s); the page filters on it.
+export const RECENT_HOURS_BACK = 48
+const recentCache = { key: null, at: 0, body: null }
+export async function recentTracks() {
+  const days = (await aisIndexNow()).days || {}
+  const names = Object.keys(days).sort()
+  if (!names.length) return { through: null, start: null, end: null, features: [] }
+  const last = days[names[names.length - 1]]
+  const throughS = Math.floor(Date.parse(last.through || last.built) / 1000)
+  // The newest hour with at least 30 minutes recorded (today's pack is rebuilt a few minutes into each hour).
+  const endH = Math.floor((throughS - 30 * 60) / 3600) * 3600
+  const startH = endH - (RECENT_HOURS_BACK - 1) * 3600
+  const want = names.filter((d) => Date.parse(`${d}T00:00:00Z`) / 1000 + 86400 > startH && days[d].pack)
+  const key = want.map((d) => `${d}:${days[d].built}`).join('|')
+  if (recentCache.key === key && recentCache.body) return recentCache.body
+  const features = []
+  await mapLimit(want, 3, async (d) => {
+    const r = await fetch(days[d].pack)
+    if (!r.ok) throw new Error(`day pack ${d}: HTTP ${r.status}`)
+    const b = Buffer.from(await r.arrayBuffer())
+    if (b.toString('ascii', 0, 4) !== 'SHTP') throw new Error(`day pack ${d}: not a pack`)
+    const n = b.readUInt32LE(4), ds = 8 + (n + 1) * 4
+    for (let i = 0; i < n; i++) {
+      const a = b.readUInt32LE(8 + i * 4), e = b.readUInt32LE(12 + i * 4)
+      if (e <= a) continue
+      for (const line of zlib.gunzipSync(b.subarray(ds + a, ds + e)).toString('utf8').split('\n')) {
+        if (!line) continue
+        const t = JSON.parse(line)
+        if (!Array.isArray(t.ts) || t.ts.length !== t.c.length || t.t1 < startH || t.t0 >= endH + 3600) continue
+        for (const { c, ts } of waterRuns(t.c, t.ts)) {
+          let h = null, piece = null
+          const flush = () => { if (piece && piece.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: simplify(piece, 0.00015) }, properties: { h, kind: t.kind || 'unknown', mmsi: t.mmsi } }) }
+          for (let k = 0; k < c.length; k++) {
+            const hk = Math.floor(ts[k] / 3600) * 3600
+            if (hk < startH || hk > endH) { flush(); piece = null; h = null; continue }
+            if (hk !== h) { flush(); piece = h != null ? [c[k - 1]] : []; h = hk }   // join to the previous hour's last vertex
+            piece.push(c[k])
+          }
+          flush()
+        }
+      }
+    }
+  })
+  const body = { through: new Date(throughS * 1000).toISOString(), start: startH, end: endH, features }
+  Object.assign(recentCache, { key, at: Date.now(), body })
+  return body
+}
+
 // The aisstream recorder's MONTHS for the /ships map (scripts/ships/bake-ais, region ais-v1, rebuilt daily by
 // .github/workflows/ships-aisstream-month.yml): PMTiles + pack per month, the months NOAA hasn't published. A rebuilt month
 // keeps its URL, so caches key on its build time. In dev a local bake (build/ais-v1/track_tiles) wins over Blob.
@@ -578,6 +632,19 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600')
     return res.end(JSON.stringify({ version: idx.version, updated: idx.updated || null, fallback: !!idx.fallback,
       months: Object.fromEntries(Object.entries(idx.months || {}).map(([m, e]) => [m, { built: e.built || null }])) }))
+  }
+  if (searchParams.get('op') === 'recent') {   // the recorder's last 48 hours, hour pieces (see recentTracks)
+    let r
+    try { r = await recentTracks() } catch (e) { console.error('[ship-tracks] recent', e?.message); res.statusCode = 502; return res.end('recent tracks read failed') }
+    const body = JSON.stringify({ type: 'FeatureCollection', ...r })
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/geo+json')
+    // Today's day pack is rebuilt hourly: 5 minutes at the edge, then served stale while the next copy is made.
+    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=1800')
+    res.setHeader('Vary', 'Accept-Encoding')
+    if (!/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return res.end(body)
+    res.setHeader('Content-Encoding', 'gzip')
+    return res.end(zlib.gzipSync(body))
   }
   if (searchParams.get('op') === 'aisindex') {   // the aisstream recorder's months for the map (see aisMonthsNow)
     let idx

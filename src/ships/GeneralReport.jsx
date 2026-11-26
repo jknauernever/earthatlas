@@ -196,7 +196,7 @@ function Headline({ d }) {
   return (
     <div className={c.tiles}>
       <Tile value={fmt(n.ships)} label="ships" sub={`${fmt(d.fleet?.known?.imo)} with an IMO number`} src={<><Src k="gfw" />, <Src k="uscg" />, <Src k="tc" /> and others</>} />
-      <Tile value={short(n.shipTracks.total)} label="ship tracks" sub="one ship’s path in one month, 2015 to now" src={<><Src k="noaa">NOAA AIS</Src>, <Src k="gfw" /></>} />
+      <Tile value={short(n.shipTracks.total)} label="ship tracks" sub="one ship’s path in one month, 2015 to now" src={<><Src k="noaa">NOAA AIS</Src>, <Src k="gfw" />{n.shipTracks.recorded > 0 && <>, <LiveSrc /></>}</>} />
       <Tile value={fmt(n.portVisits)} label="port visits" sub={`at ${fmt(d.ports?.ports)} ports in ${fmt(d.ports?.countries?.length)} countries`} src={<Src k="gfwPorts" />} />
       <Tile value={fmt(n.ports)} label="ports" sub="worldwide" src={<><Src k="wpi" />, <Src k="gfw" /></>} />
       <Tile value={fmt(n.terminals)} label="terminals" sub={`${fmt(n.berths)} berths · ${fmt(tv.counted + tv.estimated)} visits`} src={<><Src k="bcports" />, <Src k="usace" /></>} />

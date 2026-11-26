@@ -455,14 +455,14 @@ export default function ProfilePage() {
   const errParam = params.get('error')
 
   if (isPending || !data || !accounts) {
-    return <main className={s.page}><div className={`${s.card} ${s.wide}`}><p className={s.text}>Loading…</p></div></main>
+    return <main className={`${s.page} ${s.pageTop}`}><div className={`${s.card} ${s.wide}`}><p className={s.text}>Loading…</p></div></main>
   }
   const user = data.user
   const hasPassword = accounts.some((x) => x.providerId === 'credential')
   const googleAccount = accounts.find((x) => x.providerId === 'google')
   const otherMethods = (hasPassword ? 1 : 0) + passkeys.length
   return (
-    <main className={s.page}>
+    <main className={`${s.page} ${s.pageTop}`}>
       <div className={`${s.card} ${s.wide}`}>
         <div className={s.topRow}>
           <a href="/" className={s.brand}>EarthAtlas</a>

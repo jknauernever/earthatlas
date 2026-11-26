@@ -288,8 +288,11 @@ export function addShorelineLayers(map, data, cfg) {
 
 /** Take every /shoreline layer, source and pin image off `map` (before re-adding them with new admin settings). */
 export function removeShorelineLayers(map) {
-  const mine = (id) => /^(sl-|fhab-)/.test(id)
-  for (const l of [...(map.getStyle()?.layers || [])].reverse()) if (mine(l.id)) map.removeLayer(l.id)
+  const mine = (id) => /^(sl-|fhab(-|$))/.test(id)   // the habitat overlay's source is plain `fhab` (its layers are fhab-…)
+  // The map's own layer order, not only getStyle().layers: the style listing leaves out custom layers (the kelp / fish
+  // overlays), which then stayed on the map and refused to be added again
+  const ids = map.style?._order || (map.getStyle()?.layers || []).map((l) => l.id)
+  for (const id of [...ids].reverse()) if (mine(id) && map.getLayer(id)) map.removeLayer(id)
   for (const id of Object.keys(map.getStyle()?.sources || {})) if (mine(id)) map.removeSource(id)
   for (const id of map.listImages?.() || []) if (/^(sl-pin-|fhab-pin-)/.test(id)) map.removeImage(id)
 }

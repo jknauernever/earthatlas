@@ -12,7 +12,7 @@
  * default, shared zoom badge / share / place search / basemap menu, style.load readiness, MapSheet on phones, the
  * shared left panel and sources rollup.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { ensureWebGLSupport } from '../utils/webglSupport'
@@ -31,7 +31,6 @@ import SiteBrand from '../components/SiteBrand.jsx'
 import { BRANDS } from '../lib/brand.js'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendTurndown, LegendSwatchRow, LegendFlow, LegendToggleRow, SourcesFooter } from '../components/panel/index.js'
-import { NavAdminBar, NodeTools, RemovedList } from '../components/panel/NavAdmin.jsx'
 import { useSiteContent, resolveTree } from '../lib/siteContent.js'
 import { SITE, SHORELINE_TREE, GLYPHS, STYLE_LABELS, layerConfig, pinSpecOf } from './shorelineTree.js'
 import { pinDataUri } from '../friends/habitatOverlay.js'
@@ -48,6 +47,15 @@ import {
 } from './shorelineLayers.js'
 import { SHORELINE_SOURCES, SHORELINE_SOURCES_INTRO } from './shorelineSources.js'
 import WelcomeBox from './WelcomeBox.jsx'
+import { CollectionRow } from '../collections/CollectionRows.jsx'
+import EditMapBar from '../collections/EditMapBar.jsx'
+// All editing lives in one dialog (collections, entries, the importer, the panel's datasets); loaded when opened
+const EditDialog = lazy(() => import('../collections/EditDialog.jsx'))
+import { useCollectionEditing } from '../collections/useCollectionEditing.js'
+import {
+  useCollections, addCollectionLayers, raiseCollectionLayers, collectionHit, expandCluster, collectionTipHtml, openEntryPopup,
+  readCollectionUrl, writeCollectionUrl, COLLECTION_LAYERS, mixPanelRows,
+} from '../collections/collections.js'
 import { fetchParcelDetail, loadFriendsProjects, buildPropertyPopupHtml, mountPropertyPopup, parcelBbox } from './propertyPopup.js'
 import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
@@ -71,6 +79,7 @@ const FISH_MODES = new Set(FISH_COLOR_MODES.map((m) => m.id))
 // ─── Shareable URL state ────────────────────────────────────────────────────
 //   bm, ph   basemap, photos       lat,lng,z   camera
 //   off      layers turned off (ALL_IDS, comma)   fc   fish Color by (default chinook)
+//   coff     collections turned off (ids, comma)  entry   the open collection entry (src/collections/collections.js)
 function readUrlState() {
   const sp = new URLSearchParams(window.location.search)
   const num = (k) => { const v = sp.get(k); const n = v == null ? NaN : Number(v); return Number.isFinite(n) ? n : null }
@@ -78,6 +87,7 @@ function readUrlState() {
     bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'),
     off: new Set((sp.get('off') || '').split(',').filter((id) => ALL_IDS.includes(id))),
     fc: FISH_MODES.has(sp.get('fc')) ? sp.get('fc') : DEFAULT_FISH_MODE,
+    col: readCollectionUrl(sp),
   }
 }
 function writeUrlQuery(qs) {
@@ -159,7 +169,8 @@ export default function ShorelineApp() {
   fishModeRef.current = fishMode
   // Admin-edited panel (order, names, text, colors, icons, zooms, removed, popup images): src/lib/siteContent.js
   const sc = useSiteContent(SITE)
-  const [editing, setEditing] = useState(false)
+  // The "Edit this map" dialog (src/collections/EditDialog.jsx): null, or { entryId? } while it is open
+  const [editOpen, setEditOpen] = useState(null)
   const tree = useMemo(() => resolveTree(SHORELINE_TREE, sc.content), [sc.content])
   const cfg = useMemo(() => layerConfig(tree), [tree])
   const cfgKey = JSON.stringify(cfg)
@@ -168,6 +179,23 @@ export default function ShorelineApp() {
   const effOff = useMemo(() => new Set([...off, ...cfg.removed]), [off, cfg])
   const effOffKey = [...effOff].sort().join(',')
   useEffect(() => { preloadFriendsContent() }, [])
+  // Collections (docs/COLLECTIONS_PLAN.md): published collections + entries for this subsite, pins on top of the map
+  // Editing them happens in the "Edit this map" dialog; while it is open the tree also carries hidden collections
+  const colEditing = !!editOpen
+  const ed = useCollectionEditing(SITE, { active: colEditing })
+  const col = useCollections(SITE, { glyphs: GLYPHS, manage: colEditing ? ed.manage : null })
+  const canEditRef = useRef(false)
+  canEditRef.current = ed.standing?.state === 'ok'
+  const wasColEditing = useRef(false)
+  useEffect(() => {
+    if (wasColEditing.current && !colEditing) col.refresh()
+    wasColEditing.current = colEditing
+  }, [colEditing]) // eslint-disable-line react-hooks/exhaustive-deps
+  const colTreeRef = useRef(col.tree)
+  colTreeRef.current = col.tree
+  const [colOff, setColOff] = useState(initial.col.off)
+  const [openEntry, setOpenEntry] = useState(initial.col.entry)
+  const entryLinkRef = useRef(null)
 
   // ─── Popups (SSE FeaturePopup): a pin opens its card; a line or area with others within reach offers "What's here" ───
   const openFeature = (hit, lngLat) => {
@@ -181,6 +209,22 @@ export default function ShorelineApp() {
     const popup = new mapboxgl.Popup({ maxWidth: '360px', offset: 10 }).setLngLat(lngLat).setHTML(html()).addTo(map)
     preloadFriendsContent().then(() => { if (popup.isOpen()) popup.setHTML(html()) })
     popupRef.current = keepPopupOnMap(popup)
+  }
+  // A collection entry's card; its id goes in the URL while it's open
+  const openCollectionEntry = (entryId, { fly = false } = {}) => {
+    const map = mapRef.current, t = colTreeRef.current, entry = t.entries.get(entryId)
+    if (!map || !entry) return false
+    popupRef.current?.remove()
+    if (fly) map.jumpTo({ center: [entry.lon, entry.lat], zoom: Math.max(map.getZoom(), 14) })
+    const u = new URL(window.location.href)
+    u.searchParams.set('entry', String(entryId)); u.searchParams.delete('coff')
+    // People who edit here get "Edit" on the card: it opens the dialog on this entry (the server decides what they may change)
+    const canEdit = canEditRef.current
+    const popup = openEntryPopup(map, t, entry, { permalink: u.pathname + '?' + u.searchParams.toString(), onClose: () => { if (popupRef.current === popup) setOpenEntry(null) },
+      onEdit: canEdit ? () => { popup.remove(); setEditOpen({ entryId }) } : undefined })
+    popupRef.current = popup
+    setOpenEntry(entryId)
+    return true
   }
   // The property report (SSE handleParcelClick): one detail shard, the parcel outlined on the map
   const openParcel = (fid, lngLat) => {
@@ -214,6 +258,10 @@ export default function ShorelineApp() {
   }
   clickRef.current = (e) => {
     const map = mapRef.current
+    // Collections sit on top: a pin opens its entry, a cluster zooms in
+    const ch = collectionHit(map, e.point)
+    if (ch?.cluster) { popupRef.current?.remove(); return expandCluster(map, ch.cluster) }
+    if (ch?.entryId) return openCollectionEntry(ch.entryId)
     const hits = hitsAt(map, e.point, fishModeRef.current)
     popupRef.current?.remove()
     if (!hits.length) return
@@ -265,8 +313,10 @@ export default function ShorelineApp() {
     map.on('click', (e) => clickRef.current?.(e))
     // Hover card (SSE's hover label): "Layer · title", or the fish line's species and levels
     const offTip = installHoverTip(map, {
-      layers: [...CLICK_LAYERS, 'sl-parcels-fill'],
+      layers: [...COLLECTION_LAYERS, ...CLICK_LAYERS, 'sl-parcels-fill'],
       html: (feats) => {
+        const cf = feats.find((x) => COLLECTION_LAYERS.includes(x.layer.id))
+        if (cf) return collectionTipHtml(colTreeRef.current, cf, styles.tip)
         const f = feats.find((x) => rowOfLayer(x.layer.id))
         if (!f) {
           // Nothing else here: the property under the pointer (its report opens on click)
@@ -295,8 +345,26 @@ export default function ShorelineApp() {
     ctlRef.current = addShorelineLayers(map, data, cfg)
     ctlRef.current.setFishMode(fishMode)
     ctlRef.current.setVisible(effOff)
+    raiseCollectionLayers(map)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, styleLoads, data, sc.ready, cfgKey])
+
+  // Collection pins: after every style load, and whenever collections are turned on/off
+  const colOffKey = [...colOff].sort().join(',')
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || !col.ready) return
+    addCollectionLayers(map, col.tree, colOff)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, styleLoads, col.ready, col.tree, colOffKey])
+  // A shared link with ?entry= opens that entry once its collection has loaded (and goes to it unless the link sets the view)
+  const entryOpenedRef = useRef(false)
+  useEffect(() => {
+    if (entryOpenedRef.current || !mapReady || !col.ready || !initial.col.entry) return
+    entryOpenedRef.current = true
+    if (!openCollectionEntry(initial.col.entry, { fly: !initialCamera })) setOpenEntry(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, col.ready])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { ctlRef.current?.setVisible(effOff) }, [effOffKey])
   useEffect(() => { ctlRef.current?.setFishMode(fishMode) }, [fishMode])
@@ -318,10 +386,11 @@ export default function ShorelineApp() {
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
     if (off.size) sp.set('off', ALL_IDS.filter((id) => off.has(id)).join(','))
     if (fishMode !== DEFAULT_FISH_MODE) sp.set('fc', fishMode)
+    writeCollectionUrl(sp, { off: colOff, entry: openEntry })
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, off, fishMode, mapReady])
+  }, [basemap, photos.photo, mapView, off, fishMode, mapReady, colOff, openEntry])
 
   useEffect(() => {
     const prev = document.title
@@ -353,18 +422,11 @@ export default function ShorelineApp() {
     return first ? line(first.style.line, 3) : box(rgba(n.style.color, 0.4), n.style.color)
   }
   const info = (n) => <>{n.info} {n.source && ext(n.source[0], n.source[1])}</>
-  // Admin tools under a row while editing: the row's own, then each item / legend class inside it
-  const adminFor = (n, siblings) => editing && (
-    <>
-      <NodeTools node={n} siblings={siblings} sc={sc} kit={kit} />
-      {n.children?.map((c) => (
-        <div key={c.id} className={styles.adminChild}>
-          <span className={styles.adminChildName}>{c.kind === 'class' ? line(c.style.line, 3) : itemSwatch(c)} {c.name}</span>
-          <NodeTools node={c} siblings={n.children} sc={sc} kit={kit} compact />
-        </div>
-      ))}
-    </>
-  )
+  // The panel's datasets as rows for the dialog's "Map panel" section: each row, then each item / legend class inside it
+  const panelNodes = () => tree.roots.map((n) => ({
+    node: n, siblings: tree.roots, label: <>{rowIcon(n)} {n.name}</>,
+    children: n.children?.map((c) => ({ node: c, siblings: n.children, label: <>{c.kind === 'class' ? line(c.style.line, 3) : itemSwatch(c)} {c.name}</> })),
+  }))
   const legendOf = (n) => {
     if (n.id === 'fish') return <LegendFlow>{n.children.map((c) => <LegendSwatchRow key={c.id} swatch={line(c.style.line, 3)}>{c.name}</LegendSwatchRow>)}</LegendFlow>
     if (n.id === 'geology') return <LegendFlow>{n.children.map((c) => <LegendSwatchRow key={c.id} swatch={line(c.style.line, 3)}>{c.name}</LegendSwatchRow>)}</LegendFlow>
@@ -401,17 +463,27 @@ export default function ShorelineApp() {
 
       <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
       <ImageryLine photos={photos} mapRef={mapRef} />
-      <WelcomeBox defaultDismissed={!!initialCamera} />
+      {editOpen && (
+        <Suspense fallback={null}>
+          <EditDialog site={SITE} siteName="Salish Sea Explorer: Shoreline Ecosystems" sc={sc} ed={ed} tree={col.tree} glyphs={GLYPHS} kit={kit}
+            panelNodes={panelNodes()} panelTree={tree} open={editOpen} searchPlaceholder="Search an address in San Juan County…"
+            start={mapRef.current ? { center: mapRef.current.getCenter().toArray(), zoom: mapRef.current.getZoom() } : undefined}
+            onClose={() => setEditOpen(null)} />
+        </Suspense>
+      )}
+      <WelcomeBox defaultDismissed={!!initialCamera || !!initial.col.entry} />
 
       <MapSheet title="On the map" summary="San Juan County shorelines" className={`${p.panel} ${styles.panel}`} desktopCollapse="side">
         <div className={p.panelBody}>
           <div className={p.title}>On the map</div>
           <a className={styles.friends} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">Shoreline data from Friends of the San Juans</a>
 
-          <NavAdminBar sc={sc} editing={editing} setEditing={setEditing} />
+          <EditMapBar sc={sc} ed={ed} onOpen={() => { popupRef.current?.remove(); setEditOpen({}) }} />
 
           <div className={p.section}>
-            {tree.roots.map((n) => {
+            {mixPanelRows(tree.roots, col.tree.roots.filter((c) => !c.hidden)).map(({ id, node: n, collection }) => {
+              if (collection) return <CollectionRow key={id} c={collection} off={colOff} look="list" storagePrefix="shoreline.col"
+                onToggle={(cid) => setColOff((s) => { const x = new Set(s); x.has(cid) ? x.delete(cid) : x.add(cid); return x })} />
               const ids = leafIds(n).filter(Boolean)
               const group = ids.length > 1
               return (
@@ -422,10 +494,9 @@ export default function ShorelineApp() {
                     <select value={fishMode} onChange={(e) => setFishMode(e.target.value)}>
                       {FISH_COLOR_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                     </select></label>}
-                  legend={legendOf(n)} info={info(n)} admin={adminFor(n, tree.roots)} />
+                  legend={legendOf(n)} info={info(n)} />
               )
             })}
-            {editing && <RemovedList tree={tree} sc={sc} />}
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 

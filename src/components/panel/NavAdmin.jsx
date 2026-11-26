@@ -5,44 +5,12 @@ import s from './NavAdmin.module.css'
  * Admin editing for a map page's left panel (docs/SITE_CONTENT_ADMIN.md; data: src/lib/siteContent.js).
  * Shown only to admins: visitors never see any of it.
  *
- *   <NavAdminBar sc editing setEditing />          top of the panel: unlock / Edit panel / Done
- *   <NodeTools node siblings sc kit />             under a row while editing: ↑ ↓ Edit Remove, and the edit form
- *   <RemovedList tree sc />                        bottom of the panel while editing: removed items, each with Restore
+ * Used inside the "Edit this map" dialog's Map panel section (src/collections/EditDialog.jsx):
+ *   <NodeTools node siblings sc kit />             under a dataset's name: ↑ ↓ Edit Remove, and the edit form
+ *   <RemovedList tree sc />                        at the foot: removed items, each with Restore
  *
  * kit (from the page): { glyphs: { id: { label, spec } }, styleLabels, pinUri(spec) }
  */
-
-export function NavAdminBar({ sc, editing, setEditing }) {
-  const [code, setCode] = useState('')
-  const [asking, setAsking] = useState(false)
-  const [err, setErr] = useState(null)
-  const [busy, setBusy] = useState(false)
-  if (!sc.admin) return null
-  if (sc.admin.state === 'needs-2fa') return <div className={s.bar}>Turn on two-step verification on your account page to edit this panel.</div>
-  if (sc.admin.state === 'locked') {
-    if (!asking) return <div className={s.bar}><button type="button" className={s.btn} onClick={() => setAsking(true)}>Edit this panel</button></div>
-    const go = async (e) => {
-      e.preventDefault(); setBusy(true); setErr(null)
-      try { await sc.unlock(code); setEditing(true) } catch (x) { setErr(x.message); setCode('') } finally { setBusy(false) }
-    }
-    return (
-      <form className={`${s.bar} ph-no-capture`} onSubmit={go}>
-        <label className={s.field}>Authenticator code
-          <input className={s.input} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} autoFocus
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-        </label>
-        <button className={s.btn} disabled={busy || code.length !== 6}>Open editing</button>
-        {err && <div className={s.err}>{err}</div>}
-      </form>
-    )
-  }
-  return (
-    <div className={s.bar}>
-      <button type="button" className={`${s.btn} ${editing ? s.btnOn : ''}`} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit panel'}</button>
-      {editing && <span className={s.hint}>Changes reach visitors within about a minute.</span>}
-    </div>
-  )
-}
 
 function useBusy() {
   const [busy, setBusy] = useState(false), [err, setErr] = useState(null)
@@ -56,8 +24,9 @@ const Arrow = ({ up }) => (
   </svg>
 )
 
-/** ↑ ↓ Edit Remove for one node, and its edit form. siblings: the shown nodes at its level, in order. */
-export function NodeTools({ node, siblings, sc, kit, compact = false }) {
+/** ↑ ↓ Edit Remove for one node, and its edit form. siblings: the shown nodes at its level, in order.
+ *  arrows={false}: the list around it does the reordering (drag handles in the "Edit this map" dialog). */
+export function NodeTools({ node, siblings, sc, kit, compact = false, arrows = true }) {
   const [open, setOpen] = useState(false)
   const b = useBusy()
   const i = siblings.indexOf(node)
@@ -73,8 +42,10 @@ export function NodeTools({ node, siblings, sc, kit, compact = false }) {
   return (
     <div className={`${s.tools} ${compact ? s.toolsCompact : ''}`}>
       <div className={s.toolRow}>
-        <button type="button" className={s.icon} disabled={b.busy || i <= 0} onClick={() => move(-1)} title="Move up" aria-label={`Move ${node.name} up`}><Arrow up /></button>
-        <button type="button" className={s.icon} disabled={b.busy || i < 0 || i >= siblings.length - 1} onClick={() => move(1)} title="Move down" aria-label={`Move ${node.name} down`}><Arrow /></button>
+        {arrows && <>
+          <button type="button" className={s.icon} disabled={b.busy || i <= 0} onClick={() => move(-1)} title="Move up" aria-label={`Move ${node.name} up`}><Arrow up /></button>
+          <button type="button" className={s.icon} disabled={b.busy || i < 0 || i >= siblings.length - 1} onClick={() => move(1)} title="Move down" aria-label={`Move ${node.name} down`}><Arrow /></button>
+        </>}
         <button type="button" className={`${s.small} ${open ? s.btnOn : ''}`} onClick={() => setOpen(!open)}>{open ? 'Close' : 'Edit'}</button>
         {!isClass && <button type="button" className={s.small} disabled={b.busy} onClick={remove}>Remove</button>}
         {node.edited && <span className={s.tag}>edited</span>}

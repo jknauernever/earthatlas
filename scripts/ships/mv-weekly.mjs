@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Weekly Metro Vancouver air-permit check (Josh 2026-10-08: "weekly refresh"; run by scripts/ships/mv-weekly.sh from launchd).
+ * Weekly Metro Vancouver air-permit check (Josh 2026-10-08: "weekly refresh"). Run by .github/workflows/ships-mv-weekly.yml on a
+ * macOS runner (Josh 2026-11-26: no recurring job may depend on a Mac of his; until then scripts/ships/mv-weekly.sh ran it from
+ * launchd). The cache it compares against is restored from Blob first (scripts/ships/mv-state.mjs).
+ *   --out <dir>   where the report goes (default: the cache's mv-weekly/).   --limit <n>   only the first n documents and n searches (a test).
  * Metro Vancouver replaces permit files in place and renews permits under new file names (Chemtrade GVA0010 → GVA1281), so once a week:
  *   1. re-read every Metro Vancouver document our data names (permit PDFs, application pages, notices);
  *   2. re-read Metro Vancouver's public list of current permits and its site search for our companies;
@@ -17,7 +20,10 @@ import { mvDoc, CACHE, counter } from './mv-fetch.mjs'
 import { mvIndex, mvSearch } from './mv-index.mjs'
 import { mvCacheName, mvPageText, oneLine } from '../../lib/ships/metroVancouver.js'
 
-const OUT = path.join(CACHE, 'mv-weekly')
+const argv = process.argv.slice(2)
+const opt = (n) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined }
+const OUT = opt('out') ? path.resolve(opt('out')) : path.join(CACHE, 'mv-weekly')
+const LIMIT = /^\d+$/.test(opt('limit') || '') ? Number(opt('limit')) : Infinity
 const data = JSON.parse(await readFile('lib/ships/data/salish-facilities.json', 'utf8'))
 const mvFacilities = data.facilities.filter((f) => f.bc?.mv?.jurisdiction === 'in')
 const fileOf = (u) => decodeURI(String(u)).split('/').pop()
@@ -44,7 +50,7 @@ const comparable = (d) => (/html/i.test(d?.content_type || '') ? oneLine(mvPageT
 
 try {
   // 1. Every document our data names.
-  for (const [url, fac] of named) {
+  for (const [url, fac] of [...named].slice(0, LIMIT)) {
     let old = null
     try { old = JSON.parse(await readFile(path.join(CACHE, `${mvCacheName(url)}.json`), 'utf8')) } catch {}
     try {
@@ -58,7 +64,7 @@ try {
   }
   // 2. Metro Vancouver's own list and its site search.
   const index = await mvIndex({ refresh: true })
-  const searches = await mvSearch([...terms], { refresh: true })
+  const searches = await mvSearch([...terms].slice(0, LIMIT), { refresh: true })
   const known = new Set([...named.keys()].map(fileOf))
   const seen = new Map()   // file → where it was seen
   for (const r of index.rows) seen.set(r.file, `list of current permits (${r.holder ?? 'no holder listed'})`)
@@ -80,11 +86,12 @@ try {
   process.exit(2)
 }
 
-result.requests = counter.requests + terms.size
+result.requests = counter.requests + Math.min(terms.size, LIMIT)
+result.limited = LIMIT !== Infinity
 result.flagged = result.gone.length + result.newFiles.length + result.fetchErrors.length
 const day = now.slice(0, 10)
 const lines = [`# Metro Vancouver air permits — weekly check ${day}`, '',
-  `${result.unchanged.length} unchanged · ${result.changed.length} changed in place · ${result.gone.length} gone · ${result.newFiles.length} new to check · ${result.fetchErrors.length} not readable · ${counter.requests} documents + ${terms.size} searches read`, '']
+  `${result.unchanged.length} unchanged · ${result.changed.length} changed in place · ${result.gone.length} gone · ${result.newFiles.length} new to check · ${result.fetchErrors.length} not readable · ${counter.requests} documents + ${Math.min(terms.size, LIMIT)} searches read`, '']
 if (result.changed.length) lines.push('## Changed in place (stored automatically; check the dates and wording in salish-facilities.json still match)', ...result.changed.map((x) => `- ${x.fac}: ${x.file}`), '')
 if (result.gone.length) lines.push('## Gone (Metro Vancouver now answers “page not found”; look for the replacement)', ...result.gone.map((x) => `- ${x.fac}: ${x.file}`), '')
 if (result.newFiles.length) lines.push('## New files to check (holder + address before accepting)', ...result.newFiles.map((x) => `- ${x.fac ? `${x.fac} (same permit number): ` : ''}${x.file} — seen in ${x.where}`), '')

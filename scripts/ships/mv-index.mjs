@@ -24,7 +24,7 @@ export const INDEX_URL = `${MV_PROGRAM}/current-permits-and-approvals`
 export const searchUrl = (term) => `https://metrovancouver.org/Search/Pages/results.aspx?k=${encodeURIComponent(term)}`
 const SEARCH_CACHE = 'scripts/ships/facilities/cache/mv-search'
 const UA = 'EarthAtlas-ships/1.0 (+https://earthatlas.org/ships)'
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'   // CHROME_PATH: the GitHub runner's Chrome
 const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 export async function mvIndex({ refresh = false } = {}) {

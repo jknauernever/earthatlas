@@ -1,0 +1,129 @@
+# Weekly Metro Vancouver air-permit check (Josh 2026-10-08). Moved here from a launchd job on Josh's Mac
+# (scripts/ships/mv-weekly.sh) on 2026-11-26: no recurring job may depend on a Mac of his.
+#
+# Metro Vancouver replaces permit files in place and renews permits under new file names, so once a week this re-reads
+# every document our data names, Metro Vancouver's public list of current permits, and its site search for our companies
+# (scripts/ships/mv-weekly.mjs; about 25 documents + 36 searches, 2 s apart), and sorts what it finds:
+#   unchanged
+#   CHANGED IN PLACE (same address, new content)  → stored as a new evidence version, here, automatically
+#   GONE / NEW                                    → nothing changes; a person checks (the issue below)
+#
+# Runs on a macOS runner: a permit PDF is read with pdftotext and, when it is a scan, with macOS's own OCR
+# (scripts/ships/ocr-pdf.swift), the reader every stored document was read with.
+#
+# The check's cache of documents lives on Blob as one bundle (ships/bake-inputs/mv-docs/current.json.gz; text only, Metro
+# Vancouver's public documents; lib/ships/mvRefresh.js). When something changed in place: a dated bundle is uploaded with
+# a one-file upload token, api/cron/ships-mv-permits.js (CRON_SECRET) stores it (no database credentials in GitHub), and
+# only then is "current" replaced. If the store fails, "current" is untouched and next week finds the change again.
+#
+# The report goes to ONE open issue, "Metro Vancouver air permits: files to check" (label mv-permits, assigned to Josh).
+# Josh is emailed when it opens and when its list changes; the same list next week updates it quietly; nothing to check
+# closes it. A file stored automatically is listed there too, so its dates and wording in salish-facilities.json get a look.
+#
+# A run that cannot read Metro Vancouver at all fails (exit 2); data-watchdog.yml and failure-triage.yml take it from there.
+# Test: limit = 2 reads two documents and two searches; it stores nothing and never touches the issue.
+name: ships-mv-weekly
+
+on:
+  schedule:
+    - cron: '41 17 * * 5'   # Fridays 17:41 UTC
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Only the first N documents and N searches (a test: nothing is stored, the issue is not touched)'
+        required: false
+        default: ''
+
+concurrency:
+  group: ships-mv-weekly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      SHIPS_TOKEN_URL: https://earthatlas.org/api/cron/ships-upload-token
+      APPLY_URL: https://earthatlas.org/api/cron/ships-mv-permits
+      BLOB: https://fxj3imydg9misw9w.public.blob.vercel-storage.com
+      STATE: ships/bake-inputs/mv-docs
+      LIMIT: ${{ inputs.limit || '' }}
+      TITLE: 'Metro Vancouver air permits: files to check'
+      JOSH: jknauernever
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Tools (pdftotext; headless Chrome driver, not a repo dependency)
+        run: |
+          command -v pdftotext >/dev/null || brew install --quiet poppler
+          chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          [ -x "$chrome" ] || { echo "no Chrome on this runner"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          npm init -y >/dev/null && npm install --no-audit --no-fund --ignore-scripts puppeteer-core@23.11.1 >/dev/null
+          echo "PUPPETEER_DIR=$RUNNER_TEMP/tools" >> "$GITHUB_ENV"
+
+      - name: Restore the document cache
+        run: |
+          [[ -z "$LIMIT" || "$LIMIT" =~ ^[0-9]{1,3}$ ]] || { echo "limit must be a number"; exit 2; }
+          curl -sSf -m 120 --retry 3 -o "$RUNNER_TEMP/current.json.gz" "$BLOB/$STATE/current.json.gz?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          node scripts/ships/mv-state.mjs unpack "$RUNNER_TEMP/current.json.gz"
+
+      - name: Check
+        run: node scripts/ships/mv-weekly.mjs --out "$RUNNER_TEMP/mv" ${LIMIT:+--limit $LIMIT}
+
+      - name: Store what changed in place
+        if: env.LIMIT == ''
+        run: |
+          changed=$(node -e 'console.log(require(process.argv[1]).changed.length)' "$RUNNER_TEMP/mv/last.json")
+          if [ "$changed" = 0 ]; then echo "nothing changed in place"; exit 0; fi
+          new="$RUNNER_TEMP/new.json.gz"
+          node scripts/ships/mv-state.mjs pack "$new" --base "$RUNNER_TEMP/current.json.gz" --changed "$RUNNER_TEMP/mv/last.json"
+          dated="$STATE/$(date -u +%F)-${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}.json.gz"
+          node scripts/ships/track-grid-put.mjs "$dated" "$new" application/gzip
+          body=$(DATED="$dated" python3 -c "import json,os; print(json.dumps({'pathname': os.environ['DATED']}))")
+          ok=''
+          for i in 1 2 3; do
+            code=$(curl -sS -m 310 -o out.json -w '%{http_code}' -X POST -H "Authorization: Bearer $CRON_SECRET" \
+              -H 'Content-Type: application/json' -d "$body" "$APPLY_URL") || code=000
+            head -c 2000 out.json 2>/dev/null; echo
+            if [ "$code" = 200 ]; then ok=1; break; fi
+            echo "store: HTTP $code (try $i)"; sleep 60
+          done
+          [ -n "$ok" ] || { echo "storing the changed documents failed 3 times; the cache is unchanged, so next week's check finds them again"; exit 1; }
+          node scripts/ships/track-grid-put.mjs "$STATE/current.json.gz" "$new" application/gzip
+          echo "stored $changed changed document(s)"
+
+      - name: Report on the issue
+        if: env.LIMIT == ''
+        run: |
+          cd "$RUNNER_TEMP/mv"
+          report=$(find . -maxdepth 1 -name '*.md' | sort | tail -1)
+          count=$(node -e 'const r=require(process.argv[1]); console.log(r.flagged + r.changed.length)' "$PWD/last.json")
+          # What is on the list, whatever the date: the same list next week is not news.
+          fp=$(node -e 'const r=require(process.argv[1]); const k=(a,t)=>a.map((x)=>t+":"+(x.fac||"")+":"+x.file); console.log(require("crypto").createHash("sha1").update([...k(r.changed,"changed"),...k(r.gone,"gone"),...k(r.newFiles,"new"),...k(r.fetchErrors,"error")].sort().join("\n")).digest("hex").slice(0,16))' "$PWD/last.json")
+          gh label create mv-permits --color 0E7490 --description "Weekly Metro Vancouver air-permit check" 2>/dev/null || true
+          num=$(gh issue list --label mv-permits --state open --limit 20 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ "$count" = 0 ]; then
+            echo "nothing to check"
+            [ -n "$num" ] && gh issue close "$num" --comment "Nothing left to check as of $(date -u +%F): every document we name is unchanged and Metro Vancouver lists no new file for our permits or companies."
+            exit 0
+          fi
+          { cat "$report"; echo; echo "Gone or new: find the replacement, check holder and address, then edit \`lib/ships/data/salish-facilities.json\`. Changed in place: already stored; check the dates and wording in that file still match. This issue closes by itself when a weekly check finds nothing."; echo; echo "<!-- mv:$fp -->"; } > body.md
+          if [ -z "$num" ]; then
+            gh issue create --title "$TITLE" --label mv-permits --assignee "$JOSH" --body-file body.md
+          elif gh issue view "$num" --json body --jq .body | grep -q "<!-- mv:$fp -->"; then
+            gh issue edit "$num" --body-file body.md >/dev/null   # same list, new date: no email
+            echo "same list as last week (#$num)"
+          else
+            gh issue edit "$num" --body-file body.md >/dev/null
+            gh issue comment "$num" --body "@$JOSH the list changed in the check of $(date -u +%F): $count to look at (see the top of this issue)."
+          fi

@@ -44,6 +44,9 @@ const GRID_JSON = 'ships/track-grid/grid.json'
 // The weekly FCC licence lookup rows (.github/workflows/ships-fcc-weekly.yml), staged for api/cron/ships-fcc-lookup.js to
 // apply: one file per run, a few MB.
 const FCC_STAGE = /^ships\/bake-inputs\/fcc-lookup\/\d{4}-\d{2}-\d{2}-[0-9a-z]{1,20}\.json\.gz$/
+// The weekly Metro Vancouver check's document cache (.github/workflows/ships-mv-weekly.yml, lib/ships/mvRefresh.js): a dated
+// bundle per run that stored something, and "current", rewritten after a successful store.
+const MV_BUNDLE = /^ships\/bake-inputs\/mv-docs\/(current|\d{4}-\d{2}-\d{2}-[0-9a-z]{1,20})\.json\.gz$/
 
 export default async function handler(req, res) {
   const secret = process.env.CRON_SECRET
@@ -56,15 +59,15 @@ export default async function handler(req, res) {
     const { pathname } = JSON.parse(Buffer.concat(chunks).toString() || '{}')
     const isLive = AIS_LIVE.test(pathname || '')
     const isIndex = INDEX.test(pathname || '') || pathname === CT_POINTER || ST_INDEX.test(pathname || '') || AIS_SMALL.test(pathname || '') || pathname === GRID_JSON
-    if (!isIndex && !MONTH_FILE.test(pathname || '') && !CT_FILE.test(pathname || '') && !ST_FILE.test(pathname || '') && !AIS_DAY.test(pathname || '') && !AIS_PACK.test(pathname || '') && !GRID_FILE.test(pathname || '') && !FCC_STAGE.test(pathname || '') && !isLive) throw new Error(`path not allowed: ${pathname}`)
+    if (!isIndex && !MONTH_FILE.test(pathname || '') && !CT_FILE.test(pathname || '') && !ST_FILE.test(pathname || '') && !AIS_DAY.test(pathname || '') && !AIS_PACK.test(pathname || '') && !GRID_FILE.test(pathname || '') && !FCC_STAGE.test(pathname || '') && !MV_BUNDLE.test(pathname || '') && !isLive) throw new Error(`path not allowed: ${pathname}`)
     const token = await generateClientTokenFromReadWriteToken({
       token: process.env.BLOB_READ_WRITE_TOKEN,
       pathname,
       addRandomSuffix: false,
       allowOverwrite: true, // a re-bake of the same month replaces its own files
-      maximumSizeInBytes: FCC_STAGE.test(pathname) ? 64 * 1024 ** 2 : pathname === GRID_JSON ? 4 * 1024 ** 2 : isIndex ? 256 * 1024 : isLive ? 8 * 1024 ** 2 : 5 * 1024 ** 3,
+      maximumSizeInBytes: FCC_STAGE.test(pathname) || MV_BUNDLE.test(pathname) ? 64 * 1024 ** 2 : pathname === GRID_JSON ? 4 * 1024 ** 2 : isIndex ? 256 * 1024 : isLive ? 8 * 1024 ** 2 : 5 * 1024 ** 3,
       // The index must turn over quickly; a month's files change only on a re-bake.
-      cacheControlMaxAge: isIndex || isLive || /\/all\.parquet$/.test(pathname) ? 60 : 60 * 60 * 24 * 30,   // 60 s is Blob's minimum
+      cacheControlMaxAge: isIndex || isLive || /\/all\.parquet$/.test(pathname) || /\/mv-docs\/current\.json\.gz$/.test(pathname) ? 60 : 60 * 60 * 24 * 30,   // 60 s is Blob's minimum
       validUntil: Date.now() + 2 * 60 * 60 * 1000,
     })
     res.setHeader('content-type', 'application/json')

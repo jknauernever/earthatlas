@@ -26,6 +26,7 @@
  * Env (server only): FLY_API_TOKEN (a deploy token for that one app: `fly tokens create deploy -a earthatlas-aisstream`),
  *   PUSHOVER_APP_TOKEN + PUSHOVER_USER_KEY, GH_DISPATCH_TOKEN (the one api/cron/gh-dispatch.js uses; starts the triage).
  *   Each part works without the others; a missing one is reported, not an error.
+ *   A changed env value needs a real deployment: a dashboard Redeploy of the live commit is canceled by scripts/vercel-ignore-build.sh.
  */
 const LIVE = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/ships/live/salish-v6.json'
 const FLY_APP = 'earthatlas-aisstream'

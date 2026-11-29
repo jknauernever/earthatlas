@@ -28,7 +28,7 @@
  * Uploads retry on every daily check, so days recorded before the endpoint allowed this prefix upload later.
  *
  * Env: AISSTREAM_API_KEY, WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN (each source starts only with its key), DATA_DIR (./data), CRON_SECRET, UPLOAD_TOKEN_URL, BLOB_PREFIX,
- *      ROTATE_SECONDS (3600; a smaller value only for local tests), RAW_KEEP_DAYS (30), PYTHON (python3)
+ *      ROTATE_SECONDS (3600; a smaller value only for local tests), RAW_KEEP_DAYS (7), DISK_HIGH_PCT (85), DISK_TARGET_PCT (70), PYTHON (python3)
  * Run:  AISSTREAM_API_KEY=… node recorder.mjs
  */
 import fs from 'node:fs'
@@ -46,7 +46,9 @@ const CRON_SECRET = process.env.CRON_SECRET || ''
 const TOKEN_URL = process.env.UPLOAD_TOKEN_URL || 'https://earthatlas.org/api/cron/ships-upload-token'
 const BLOB_PREFIX = process.env.BLOB_PREFIX || 'ships/bake-inputs/salish-v6/aisstream'
 const ROTATE_S = Number(process.env.ROTATE_SECONDS || 3600)
-const RAW_KEEP_DAYS = Number(process.env.RAW_KEEP_DAYS || 30)
+const RAW_KEEP_DAYS = Number(process.env.RAW_KEEP_DAYS || 7)   // was 30: with two AIS feeds that filled the 1 GB volume (outage 2026-11-25 → 11-29)
+const DISK_HIGH = Number(process.env.DISK_HIGH_PCT || 85), DISK_TARGET = Number(process.env.DISK_TARGET_PCT || 70)
+const STARTED_AT = new Date().toISOString()
 const PYTHON = process.env.PYTHON || 'python3'
 const TRACKS_PREFIX = process.env.TRACKS_PREFIX || 'ships/tracks/aisstream-v1'
 const LIVE_PATH = process.env.LIVE_PATH || 'ships/live/salish-v6.json'
@@ -58,6 +60,58 @@ const FLUSH_MS = 5_000
 const log = (...a) => console.log(new Date().toISOString(), ...a)
 fs.mkdirSync(path.join(DATA, 'raw'), { recursive: true })
 fs.mkdirSync(path.join(DATA, 'points'), { recursive: true })
+
+// ── Disk guard ────────────────────────────────────────────────────────────────
+// A full volume once stopped the recorder for 3.5 days (2026-11-25: every start died on ENOSPC). Three rules since then:
+//   1. no write to the volume may crash the process (guard() below); the live snapshot is uploaded even when the disk is full;
+//   2. above DISK_HIGH % used, the oldest days that are already safe on Blob are deleted until DISK_TARGET % is reached;
+//   3. disk use is in status.json and the live snapshot, so the watchdog and api/cron/aisstream-guard.js can alert early.
+// Only uploaded data is ever deleted here: raw hours of a day whose Parquet is uploaded, then uploaded Parquets whose raw
+// hours are already gone. Days not yet uploaded are never touched.
+function disk() {
+  try {
+    const s = fs.statfsSync(DATA)
+    const totalMb = Math.round((s.blocks * s.bsize) / 1048576), freeMb = Math.round((s.bavail * s.bsize) / 1048576)
+    return { totalMb, freeMb, usedPct: totalMb ? Math.round((1 - freeMb / totalMb) * 100) : null }
+  } catch { return { totalMb: null, freeMb: null, usedPct: null } }
+}
+function prune(why) {
+  const pointsDir = path.join(DATA, 'points'), rawDir = path.join(DATA, 'raw')
+  const recent = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10)   // today and yesterday are still being built
+  const safe = (day) => day < recent && fs.existsSync(path.join(pointsDir, `${day}.uploaded`))
+  const over = () => { const u = disk().usedPct; return u != null && u > DISK_TARGET }
+  const dropped = []
+  try {
+    for (const day of fs.readdirSync(rawDir).sort()) {
+      if (!over()) break
+      if (safe(day)) { fs.rmSync(path.join(rawDir, day), { recursive: true, force: true }); dropped.push(`raw/${day}`) }
+    }
+    for (const f of fs.readdirSync(pointsDir).filter((f) => f.endsWith('.parquet')).sort()) {
+      if (!over()) break
+      const day = f.slice(0, 10)
+      if (safe(day) && !fs.existsSync(path.join(rawDir, day))) { fs.rmSync(path.join(pointsDir, f), { force: true }); dropped.push(`points/${f}`) }
+    }
+  } catch (e) { log('prune error', e.message.slice(0, 200)) }
+  const d = disk()
+  log('disk prune', why, `dropped ${dropped.length}`, dropped.slice(0, 6).join(' '), dropped.length > 6 ? '…' : '', `now ${d.usedPct}% used, ${d.freeMb} MB free`)
+  return dropped.length
+}
+let lastWriteError = '', lastPruneAt = 0
+/** Run a write to the volume; a failure is logged (once per distinct message) and, when the disk is full, pruned — never thrown. */
+function guard(name, fn) {
+  try { return fn() } catch (e) {
+    const msg = `${name}: ${e.code || ''} ${e.message}`.slice(0, 200)
+    if (msg !== lastWriteError) log('write failed', msg)
+    lastWriteError = msg
+    if (e.code === 'ENOSPC' && Date.now() - lastPruneAt > 60_000) { lastPruneAt = Date.now(); prune('after ENOSPC') }
+  }
+}
+function diskCheck() {
+  const d = disk()
+  if (d.usedPct != null && d.usedPct >= DISK_HIGH && Date.now() - lastPruneAt > 60_000) { lastPruneAt = Date.now(); prune(`${d.usedPct}% used`) }
+}
+diskCheck()   // before anything below writes: a volume that filled up while the machine was down frees itself here
+setInterval(diskCheck, 60_000)
 
 // ── Identity (latest static data per MMSI) ────────────────────────────────────
 const IDENTITY_FILE = path.join(DATA, 'identity.json')
@@ -105,12 +159,19 @@ function writeCoverage(c = cur) {
   fs.mkdirSync(hourDir(c.day), { recursive: true })
   fs.writeFileSync(path.join(hourDir(c.day), `${c.hh}.coverage.json`), JSON.stringify(c.coverage))
 }
+const MAX_BUFFERED_ROWS = 400_000   // ~1 h of rows held in memory if the disk can't be written; beyond that the oldest are dropped
 function flush() {
   if (!cur) return
-  fs.mkdirSync(hourDir(cur.day), { recursive: true })
-  if (cur.rows.length) fs.appendFileSync(path.join(hourDir(cur.day), `${cur.hh}.ndjson`), cur.rows.join('\n') + '\n')
-  cur.rows = []
-  writeCoverage()
+  const c = cur
+  guard('flush', () => {
+    fs.mkdirSync(hourDir(c.day), { recursive: true })
+    // Rows are cleared only after the append succeeded, so a failed write keeps them for the next flush. (A write cut short
+    // by a full disk can leave half a line behind; compact.py skips lines that aren't valid JSON.)
+    if (c.rows.length) fs.appendFileSync(path.join(hourDir(c.day), `${c.hh}.ndjson`), c.rows.join('\n') + '\n')
+    c.rows = []
+    writeCoverage(c)
+  })
+  if (c.rows.length > MAX_BUFFERED_ROWS) { log('dropping', c.rows.length - MAX_BUFFERED_ROWS, 'unwritable rows'); c.rows.splice(0, c.rows.length - MAX_BUFFERED_ROWS) }
 }
 function closeHour(c) {
   // NDJSON → gzip, then drop the plain file. Safe to call on a leftover file after a crash.
@@ -125,7 +186,7 @@ function closeHour(c) {
 }
 function rollTo(day, hh) {
   if (cur && cur.day === day && cur.hh === hh) return
-  if (cur) { flush(); closeHour(cur); saveIdentity(); saveLatest(); saveSourceMmsis() }
+  if (cur) { const c = cur; flush(); guard('closeHour', () => closeHour(c)); guard('save', () => { saveIdentity(); saveLatest(); saveSourceMmsis() }) }
   // Resume an hour's coverage if we restarted inside it.
   let coverage = newCoverage()
   try { coverage = { ...coverage, ...JSON.parse(fs.readFileSync(path.join(hourDir(day), `${hh}.coverage.json`), 'utf8')) } } catch {}
@@ -136,7 +197,7 @@ for (const day of fs.readdirSync(path.join(DATA, 'raw'))) {
   for (const f of fs.readdirSync(hourDir(day))) if (f.endsWith('.ndjson')) {
     const now = slotKey(new Date())
     const hh = f.replace('.ndjson', '')
-    if (!(day === now.day && hh === now.hh)) closeHour({ day, hh })
+    if (!(day === now.day && hh === now.hh)) guard('closeHour at start', () => closeHour({ day, hh }))
   }
 }
 
@@ -240,7 +301,7 @@ setInterval(flush, FLUSH_MS)
 setInterval(() => {
   // Close the hour on the clock too, so a quiet stretch doesn't leave last hour's file open.
   const now = slotKey(new Date())
-  if (cur && (cur.day < now.day || (cur.day === now.day && cur.hh < now.hh))) { flush(); closeHour(cur); saveIdentity(); cur = null }
+  if (cur && (cur.day < now.day || (cur.day === now.day && cur.hh < now.hh))) { const c = cur; flush(); guard('closeHour', () => closeHour(c)); guard('save', saveIdentity); cur = null }
   // Forget vessel-minutes older than 5 minutes (the set would otherwise grow without bound).
   const keepFrom = new Date(Date.now() - 5 * 60_000).toISOString().slice(0, 16)   // 5 minutes covers any source's lag
   for (const k of seenMinute) if (k.slice(k.indexOf('|') + 1) < keepFrom) seenMinute.delete(k)
@@ -249,8 +310,8 @@ setInterval(() => {
 function status() {
   const s = { updated: new Date().toISOString(), sources: health,
     currentHour: cur ? { day: cur.day, hh: cur.hh, msgs: cur.coverage.msgs, rows: cur.coverage.rows, minutesReceiving: cur.coverage.minutesMsgs.filter(Boolean).length } : null,
-    identities: identity.size, box: BOX }
-  fs.writeFileSync(path.join(DATA, 'status.json'), JSON.stringify(s, null, 1))
+    identities: identity.size, box: BOX, startedAt: STARTED_AT, disk: disk() }
+  guard('status', () => fs.writeFileSync(path.join(DATA, 'status.json'), JSON.stringify(s, null, 1)))
   return s
 }
 setInterval(() => { const s = status(); log('status', JSON.stringify(s.currentHour), 'identities', s.identities) }, 10 * 60_000)
@@ -288,6 +349,7 @@ function liveSnapshot() {
   return { version: 'live-v2', source: 'aisstream.io + Open Waters AIS + Washington State Ferries', box: BOX,
     sourceUrls: { aisstream: 'https://aisstream.io', openwaters: 'https://openwaters.io/ais/#license', wsf: 'https://wsdot.wa.gov/travel/washington-state-ferries' },
     generated: new Date().toISOString(), lastMessageAt: ais.lastMessageAt || null, connected: !!ais.connected, sources: health,
+    startedAt: STARTED_AT, disk: disk(),   // read by data-watchdog.yml and api/cron/aisstream-guard.js
     fields: ['mmsi', 't', 'lon', 'lat', 'sog', 'cog', 'heading', 'status', 'cls', 'name', 'vessel_type', 'length', 'src'], ships, trails, extras: ext,
     // vessels by source fleet (every MMSI a non-AIS source has reported), whatever source has the newest position
     fleets: Object.fromEntries(Object.entries(sourceMmsis).map(([k, v]) => [k, [...v]])) }
@@ -298,8 +360,8 @@ async function publishLive() {
   liveBusy = true
   try {
     const body = JSON.stringify(liveSnapshot())
-    fs.writeFileSync(path.join(DATA, 'live.json.tmp'), body)
-    fs.renameSync(path.join(DATA, 'live.json.tmp'), path.join(DATA, 'live.json'))
+    // The local copy is a convenience; the upload below must go out even when the volume can't be written.
+    guard('live.json', () => { fs.writeFileSync(path.join(DATA, 'live.json.tmp'), body); fs.renameSync(path.join(DATA, 'live.json.tmp'), path.join(DATA, 'live.json')) })
     if (CRON_SECRET) {
       // One token per hour (tokens last 2 h), not one per upload.
       if (!liveToken || Date.now() - liveTokenAt > 60 * 60_000) { liveToken = await tokenFor(LIVE_PATH); liveTokenAt = Date.now() }
@@ -358,8 +420,12 @@ async function daily() {
       if (day >= today || fs.existsSync(path.join(pointsDir, `${day}.parquet`))) continue
       // Wait until the next day's first file is closed (it can hold this day's last rows).
       if (Date.now() - Date.parse(`${day}T00:00:00Z`) < (24 * 3600 + Math.max(ROTATE_S, 60) + 300) * 1000) continue
-      const out = await run(PYTHON, [path.join(HERE, 'compact.py'), DATA, day])
-      log('compacted', day, out.trim())
+      // One day that can't be compacted must not block the days after it (2026-11-29: a half-written line in one hour
+      // file failed every daily run, which would have stopped all later day files and the retention below).
+      try {
+        const out = await run(PYTHON, [path.join(HERE, 'compact.py'), DATA, day])
+        log('compacted', day, out.trim())
+      } catch (err) { log('compact failed', day, err.message.slice(0, 300)) }
     }
     // 1b. final track pack for every compacted day whose pack is missing, not final, or not uploaded yet (retries daily)
     let tIdx = {}
@@ -385,10 +451,11 @@ async function daily() {
       const idx = path.join(pointsDir, 'index.json')
       if (uploadedAny && fs.existsSync(idx)) await upload(`${BLOB_PREFIX}/index.json`, fs.readFileSync(idx), 'application/json').catch((e) => log('index upload failed', e.message.slice(0, 200)))
     }
-    // 3. raw retention: drop raw days older than RAW_KEEP_DAYS that already have a Parquet
+    // 3. raw retention: drop raw days older than RAW_KEEP_DAYS whose Parquet is built and (when uploads are on) uploaded
     const cutoff = new Date(Date.now() - RAW_KEEP_DAYS * 86400_000).toISOString().slice(0, 10)
     for (const day of fs.readdirSync(path.join(DATA, 'raw'))) {
-      if (day < cutoff && fs.existsSync(path.join(pointsDir, `${day}.parquet`))) fs.rmSync(hourDir(day), { recursive: true, force: true })
+      const done = fs.existsSync(path.join(pointsDir, `${day}.parquet`)) && (!CRON_SECRET || fs.existsSync(path.join(pointsDir, `${day}.uploaded`)))
+      if (day < cutoff && done) fs.rmSync(hourDir(day), { recursive: true, force: true })
     }
   } catch (e) { log('daily failed', e.message.slice(0, 300)) }
   dailyBusy = false

@@ -526,6 +526,10 @@
       "schedule": "7 * * * *"
     },
     {
+      "path": "/api/cron/aisstream-guard",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/gh-dispatch?wf=mrms",
       "schedule": "*/10 * * * *"
     },

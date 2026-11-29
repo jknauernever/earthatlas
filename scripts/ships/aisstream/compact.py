@@ -41,6 +41,8 @@ if files + nfiles:
     cols = "{" + ",".join(f"'{k}':'{v}'" for k, v in COLS.items()) + "}"
     # Rows recorded before the multi-source recorder (2026-10-18) carry no source: they are all aisstream.
     sel = ", ".join("coalesce(source, 'aisstream')::VARCHAR AS source" if k == "source" else f"{k}::{v} AS {k}" for k, v in COLS.items())
+    # ignore_errors: a write cut short by a full disk or a crash can leave half a line in an hour file (2026-11-25);
+    # that one line is skipped instead of failing the whole day.
     parts = []
     for bk in range(NB):
         part = f"{out}.part{bk}"
@@ -48,7 +50,7 @@ if files + nfiles:
           COPY (
             SELECT {sel} FROM (
               SELECT *, row_number() OVER (PARTITION BY mmsi, base_date_time ORDER BY base_date_time) AS rn
-              FROM read_ndjson({src}, columns={cols}, compression='gzip')
+              FROM read_ndjson({src}, columns={cols}, compression='gzip', ignore_errors=true)
               WHERE base_date_time >= '{day} 00:00:00' AND base_date_time < '{nxt} 00:00:00' AND mmsi % {NB} = {bk}
             ) WHERE rn = 1
             ORDER BY mmsi, base_date_time

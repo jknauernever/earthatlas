@@ -31,6 +31,35 @@ kind of failure turns up, with how it was settled. Verdicts:
 | ships-mv-weekly `could not run: Navigation timeout` / `no document could be read` | transient | Metro Vancouver's site search or site was slow or down for that run (2026-10-30 on the Mac job, fine four hours later). needs_josh if every document answers 403 on several runs: the runner's address is being refused, and the check has to run somewhere else. |
 | Same workflow failing the same way 3+ runs in a row | needs_josh | Even if each one looks transient. Exception: every one of them is the same upstream outage message (or PROBE says so) → still upstream_outage; the 48 h rule escalates it once. |
 
+## Live AIS recorder
+
+`.github/workflows/recorder-triage.yml` reads this section. It is not a GitHub workflow that failed but a service that
+stopped: the Fly.io app `earthatlas-aisstream` (one machine, 256 MB, volume `aisdata` mounted at `/data`), running
+`scripts/ships/aisstream/recorder.mjs`. It holds live connections to aisstream.io and Open Waters, polls Washington State
+Ferries, writes hourly files to the volume, builds a day file after midnight UTC, and uploads a live snapshot to Blob
+every 60 seconds. "Down" means that snapshot is 10+ minutes old.
+
+Who does what when it stops:
+
+- `api/cron/aisstream-guard.js` (Vercel cron, every 5 minutes) restarts the machine at 10 minutes and every 15 after,
+  sends the phone alerts, and starts the triage at 20 minutes.
+- The recorder itself deletes old days that are already on Blob when its disk passes 85%, and no write to the disk can
+  crash it (since 2026-11-29).
+- Triage may ask for one thing, `action: restart` (start a stopped machine, restart a running one). Everything else is
+  written as the next step for Josh: growing the volume (`fly volumes extend <id> -s <GB> -a earthatlas-aisstream`, then
+  a restart), a redeploy (`cd scripts/ships/aisstream && fly deploy --remote-only --ha=false`), setting a secret, a code fix.
+
+| Evidence in recorder.json | Cause | Action | Notes |
+|---|---|---|---|
+| Log `ENOSPC: no space left on device`; machine events are `exit_code=1` a few seconds after each start | disk_full | none | 2026-11-25: the 1 GB volume filled, every start died in `closeHour`, Fly gave up after a day and left the machine `stopped`. Lost 3.5 days. Fix was growing the volume to 3 GB. A restart cannot help until space is freed. |
+| Log `Malformed JSON in file … .ndjson.gz` from `compact.py`, recorder otherwise running | not an outage | none | A half-written last line after a crash (2026-11-29). `compact.py` skips such lines now; the live snapshot is unaffected. |
+| Machine `stopped`, last event `exit` with `requested_stop=true` or no crash loop before it | machine_stopped | restart | Stopped by a person, a deploy or a host move and never started again. |
+| Events show `oom_killed=true` | out_of_memory | restart once; none if it repeats | `compact.py` / `daypack.py` ran out of memory on full days in 2026-10 (fixed by working in MMSI groups). Repeats mean a code or size change is needed. |
+| Machine `started`, log shows the process alive but `live publish failed` with 401/403 or `upload token` errors | uploads_failing | none | `CRON_SECRET` on Fly no longer matches Vercel, or the upload endpoint changed. Recording to the volume continues, so no data is lost yet. |
+| Machine `started`, sources reconnecting in a loop, snapshot still being published | upstream_down | none | aisstream.io or Open Waters outage. The snapshot stays fresh, so this normally never reaches triage. |
+| Exit code 1 at start with a JS `SyntaxError` / `ReferenceError` / missing module right after a new image | bad_deploy | none | Next step: redeploy the previous good commit. |
+| Nothing readable (`fly.errors` has 401/403) | unknown | none | The Fly token in Vercel (`FLY_API_TOKEN`) is missing, revoked or expired. Say so. |
+
 ## Ignore
 
 - `Node.js 20 is deprecated` warnings: not the cause of any failure.

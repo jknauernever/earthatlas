@@ -5,6 +5,7 @@
 #      and closes it with a note when that workflow's latest run succeeds again;
 #   2. opens an issue when published data goes stale (GFW tracks, the /ships changelog numbers);
 #   3. opens an issue when the aisstream recorder stops (live snapshot 20+ minutes old), closed when it records again.
+#      Also one when its disk is 70 %+ full. The fast path (restart + phone alert within 10 min) is api/cron/aisstream-guard.js.
 # Issues carry the label "data-alert" so Claude sessions can list them too: gh issue list --label data-alert
 #
 # Failed-run issues (1) open UNASSIGNED and hand each new failure to failure-triage.yml (Josh 2026-11-04: one email per
@@ -43,7 +44,7 @@ jobs:
           import datetime as dt, glob, json, os, subprocess, urllib.request
 
           ASSIGNEE = 'jknauernever'
-          SKIP = {'data-watchdog.yml', 'gisis-monthly-reminder.yml', 'failure-triage.yml'}
+          SKIP = {'data-watchdog.yml', 'gisis-monthly-reminder.yml', 'failure-triage.yml', 'recorder-triage.yml'}   # the triages report their own failures
           BAD = {'failure', 'timed_out', 'startup_failure'}
           now = dt.datetime.now(dt.timezone.utc)
 
@@ -234,4 +235,16 @@ jobs:
                                 'Closes itself when the snapshot is fresh again.'], f'stale-{gen.isoformat()}')
               else:
                   resolve(title, f'Recording again: live snapshot {live["generated"]}.')
+
+              # 3b. The recorder's disk. A full volume stopped it for 3.5 days (2026-11-25). The recorder now deletes old
+              #     uploaded days on its own at 85 %, so 70 %+ here means that is not keeping up and the volume needs growing.
+              dtitle = 'Disk filling up: aisstream recorder (live AIS)'
+              disk = live.get('disk') or {}
+              if (disk.get('usedPct') or 0) >= 70:
+                  alert(dtitle, [f'The recorder volume is **{disk["usedPct"]}% full** ({disk.get("freeMb")} MB free of {disk.get("totalMb")} MB).',
+                                 'It deletes old days that are already on Blob at 85%. If this keeps rising, grow the volume: '
+                                 '`fly volumes extend <volume id> -s <GB> -a earthatlas-aisstream`, then restart the machine. '
+                                 'Closes itself when use is back under 70%.'], f'disk-{now.date()}')
+              elif disk.get('usedPct') is not None:
+                  resolve(dtitle, f'Disk back to {disk["usedPct"]}% used.')
           EOF

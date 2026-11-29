@@ -139,6 +139,18 @@ const fmtDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { m
 // A track belongs to a boat only if its MMSI is one the boat held and it starts inside that MMSI's window (as /ships).
 const inOwnWindow = (f, periods) => periods.some(({ mmsi, from, to }) =>
   f.properties.mmsi === mmsi && (from == null || f.properties.t0 >= from) && (to == null || f.properties.t0 <= to))
+// A fleet boat's MMSI periods end on the day its identity was last seen in a registry or position source, which can be
+// months back; that date is "last confirmed", not "stopped using it". Tracks broadcast since then under the boat's
+// CURRENT MMSI are still its own, so the newest period of that MMSI is left open-ended, unless the record shows the boat
+// moving to another MMSI afterwards. (2026-11-28: with only the past week loaded, 29 of 52 boats had every period ending
+// before the week began, and their tracks were all thrown away: Emerald Clipper, Catalina Adventure and others drew nothing.)
+const openCurrentPeriod = (periods, currentMmsi) => {
+  const mine = periods.filter((p) => String(p.mmsi) === String(currentMmsi))
+  if (!mine.length || mine.some((p) => p.to == null)) return periods
+  const last = mine.reduce((a, b) => (b.to > a.to ? b : a))
+  if (periods.some((p) => String(p.mmsi) !== String(currentMmsi) && p.from != null && p.from > last.to)) return periods
+  return periods.map((p) => (p === last ? { ...p, to: null } : p))
+}
 const periodsOf = (v) => {
   const secs = (x) => (x ? Math.floor(new Date(x).getTime() / 1000) : null)
   return v.assertions.filter((a) => a.attribute === 'mmsi' && /^\d{9}$/.test(a.value_norm) && a.period_kind !== 'unknown')
@@ -235,8 +247,10 @@ export default function WhaleWatchApp() {
       const newest = all[all.length - 1] || null
       const from = new Date(Date.now() - DAYS_SHOWN * 86400e3).toISOString().slice(0, 10)   // a day: api/ship-tracks op=all reads nothing older
       // Changes whenever either bake adds or rebuilds a month, so a cached response is never stale.
-      const aisDays = Object.keys(a.days || {}).sort(), aisLast = aisDays[aisDays.length - 1]
-      const key = [from, (newest && g.months?.[newest]?.built) || '', s.updated || '', aisLast ? a.days[aisLast].built : '', trackSource.version, trackSource.us?.rules || ''].join('.')
+      // The newest build time among the days shown, not just the last day's: a gap filled in later (Nov 25–28 were, on
+      // 2026-11-28) rebuilds older days only, and the cached empty answers stayed up until today's next hourly rebuild.
+      const aisBuilt = Object.keys(a.days || {}).filter((d) => d >= from).map((d) => a.days[d].built || '').sort().pop() || ''
+      const key = [from, (newest && g.months?.[newest]?.built) || '', s.updated || '', aisBuilt, trackSource.version, trackSource.us?.rules || ''].join('.')
       setWin({ from, newest, through: g.fetched_through || null, key })
     })
   }, [])
@@ -279,7 +293,7 @@ export default function WhaleWatchApp() {
   // The open card's boat goes first (Josh 2026-10-23: its Trips tab waited behind the other 44): queued boats sit in
   // queueRef, and opening a card pulls its boat out of the queue and loads it at once.
   const queueRef = useRef([])
-  const loadQueued = (m) => loadBoat(m.vessel_id, m.mmsiPeriods).finally(() => setPending((n) => n - 1))
+  const loadQueued = (m) => loadBoat(m.vessel_id, openCurrentPeriod(m.mmsiPeriods, m.mmsi)).finally(() => setPending((n) => n - 1))
   useEffect(() => {
     if (!win || !fleet) return
     const todo = fleet.members.filter((m) => !loadedRef.current.has(m.vessel_id))

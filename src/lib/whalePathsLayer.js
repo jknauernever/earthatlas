@@ -11,7 +11,7 @@ import { whalesIn } from '../../lib/whales/precision.js'
 
 const esc = (x) => String(x ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]))
 const plural = (name, n) => (n === 1 ? name : /s$/i.test(name) ? name : `${name}s`)
-const fmtTime = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver' })
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' })
 const fmtAgo = (min) => (min < 1 ? 'just now' : min < 60 ? `${Math.round(min)} min ago` : min < 48 * 60 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`)
 
 /** One label per path: species (and named animals), then how often and how long it was followed. */

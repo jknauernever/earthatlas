@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import styles from './TransportBar.module.css'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
 
 const fmtUTC = (ms) => {
   const d = new Date(ms)
@@ -15,29 +15,15 @@ const fmtRunShort = (ms) => {
 }
 
 /**
- * Video-style transport for a ReplayController: rewind / step / play-pause /
- * step / jump-to-now, a scrubber across the replay window, and a large,
- * unambiguous readout of the date & time on screen (UTC + viewer's local)
- * with the frame's provenance underneath.
+ * The time bar for a ReplayController: the shared EarthAtlas bar (components/timebar/TimeBar.jsx) fed with the replay's
+ * clock: the date & time on screen (UTC + viewer's local), the frame's provenance as the label's tooltip.
  */
 export default function TransportBar({ controller, radarShownMs, sourceName, sourceUrl, shifted, range, onRange, mini }) {
   const [, force] = useState(0)
   useEffect(() => controller.subscribe(() => force((n) => n + 1)), [controller])
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.target && /input|textarea|select/i.test(e.target.tagName)) return
-      if (e.key === ' ') { e.preventDefault(); controller.toggle() }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); controller.stepFrames(e.shiftKey ? -8 : -1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); controller.stepFrames(e.shiftKey ? 8 : 1) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [controller])
 
   const c = controller
   const meta = c.tape.metaAt(c.t)
-  const span = c.end_ms - c.windowStart
-  const pct = span > 0 ? ((c.t - c.windowStart) / span) * 100 : 100
   const live = c.atLive
   const daily = c.daily
   // The readout names the FRAME on screen (nearest), not the interpolated
@@ -81,68 +67,30 @@ export default function TransportBar({ controller, radarShownMs, sourceName, sou
   // states first, else the frame's own note (a partial day's "so far today").
   const status = c.buffering ? 'loading…' : c.holding && c.playing ? 'restarting ↻' : [meta.note, radarNote].filter(Boolean).join(' · ')
 
-  if (mini) {
-    // Compact pill (phones, while a popup is open): date + play/pause only.
-    return (
-      <div className={`${styles.bar} ${styles.mini}`} role="region" aria-label="Replay controls">
-        <span className={styles.badge + (live ? ` ${styles.badgeLive}` : '')}>{live ? (meta.liveBadge || 'NOW') : 'REPLAY'}</span>
-        <span className={styles.miniDate}>{meta.monthLabel ? fmtMonth(shownMs) : daily || meta.dayLabel ? fmtDate(shownMs) : fmtUTC(shownMs)}</span>
-        <button type="button" className={`${styles.btn} ${styles.play}`} onClick={() => c.toggle()} aria-label={c.playing ? 'Pause' : 'Play'}>{c.playing ? '❚❚' : '▶'}</button>
-      </div>
-    )
-  }
-
   const monthly = !!meta.monthLabel
   const fineMin = c.fineStepMs && c.fineStepMs < c.stepMs ? Math.round(c.fineStepMs / 6e4) : null
   const stepTitle = monthly ? 'one month' : c.weekly ? 'one week' : daily || meta.dayLabel ? 'one day' : fineMin ? `${fineMin} minutes` : c.stepMs < 3.6e6 ? `${Math.round(c.stepMs / 6e4)} minutes` : `${stepH} hours`
   // A monthly tape steps one frame (= one month); every other dated tape steps days.
-  const step = (dir) => (monthly ? c.stepFrames(dir) : daily || meta.dayLabel ? c.stepDays(c.weekly ? 7 * dir : dir) : c.stepFrames(dir))
+  const step = (dir, big) => (monthly ? c.stepFrames(dir) : daily || meta.dayLabel ? c.stepDays(c.weekly ? 7 * dir : dir) : c.stepFrames(big ? 8 * dir : dir))
   // Its last frame is the latest PUBLISHED month, not the present moment.
-  const liveWord = meta.liveBadge || 'NOW'
+  const liveWord = meta.liveBadge ? 'Latest' : 'Now'
+  const spanDays = Math.min(31, Math.max(1, Math.round((c.end_ms - c.start_ms) / 8.64e7)))
+  // The shared EarthAtlas bar (components/timebar): this file only works out what the replay's clock should say.
   return (
-    <div className={`${styles.bar} ${shifted ? styles.shifted : ''}`} role="region" aria-label="Replay controls">
-      {/* Line 1: the time on screen (fixed height). Line 2: the controls —
-          separated so the controls never shift as the date text changes. */}
-      <div className={styles.when}>
-        <span className={styles.badge + (live ? ` ${styles.badgeLive}` : '')} title={`${sourceName} · ${c.playing && !live ? steady : `${kind}${runLabel}`}`}>{live ? liveWord : 'REPLAY'}</span>
-        <span className={styles.utc}>{meta.monthLabel ? fmtMonth(shownMs) : daily || meta.dayLabel ? fmtDate(shownMs) : fmtUTC(shownMs)}</span>
-        {!daily && !meta.dayLabel && <span className={styles.local}>({fmtLocal(shownMs)})</span>}
-        <span className={styles.status}>{status}</span>
-      </div>
-      <div className={styles.row}>
-        <button type="button" className={styles.btn} onClick={() => c.toStart()} title="Back to start of window" aria-label="Back to start">⏮</button>
-        <button type="button" className={styles.btn} onClick={() => step(-1)} title={`Back ${stepTitle} (←)`} aria-label="Back one step">◀︎</button>
-        <button type="button" className={`${styles.btn} ${styles.play}`} onClick={() => c.toggle()} title={c.playing ? 'Pause (space)' : 'Play (space)'} aria-label={c.playing ? 'Pause' : 'Play'}>
-          {c.playing ? '❚❚' : '▶'}
-        </button>
-        <button type="button" className={styles.btn} onClick={() => step(1)} title={`Forward ${stepTitle} (→)`} aria-label="Forward one step">▶︎</button>
-        <button type="button" className={`${styles.btn} ${live ? styles.btnLiveOn : ''}`} onClick={() => c.toLive()} title={meta.liveBadge ? 'Jump to the latest month' : 'Jump to now'} aria-label={meta.liveBadge ? 'Jump to latest' : 'Jump to now'}>{meta.liveBadge ? 'Latest ⏭' : 'Now ⏭'}</button>
-        <input
-          className={styles.scrub}
-          type="range"
-          min={c.windowStart}
-          max={c.end_ms}
-          step={60000}
-          value={Math.round(c.t)}
-          onChange={(e) => { c.pause(); c.seek(Number(e.target.value)) }}
-          aria-label="Scrub through time"
-          style={{ '--pct': `${pct}%` }}
-        />
-        {onRange && (
-          <div className={styles.window} role="group" aria-label="Replay span">
-            {[['short', `${Math.min(31, Math.max(1, Math.round((c.end_ms - c.start_ms) / 8.64e7)))} d`], ['year', '1 y']].map(([k, label]) => (
-              <button key={k} type="button" className={`${styles.win} ${range === k ? styles.winOn : ''}`} onClick={() => onRange(k)}>{label}</button>
-            ))}
-          </div>
-        )}
-        {!onRange && windowOptions.length > 1 && (
-          <div className={styles.window} role="group" aria-label="Replay window">
-            {windowOptions.map((d) => (
-              <button key={d} type="button" className={`${styles.win} ${c.windowDays === d ? styles.winOn : ''}`} onClick={() => c.setWindowDays(d)}>{d} d</button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <TimeBar shifted={shifted} mini={mini} timeZone="UTC"
+      label={meta.monthLabel ? fmtMonth(shownMs) : daily || meta.dayLabel ? fmtDate(shownMs) : fmtUTC(shownMs)}
+      labelTitle={`${sourceName} · ${c.playing && !live ? steady : `${kind}${runLabel}`}`}
+      sub={!daily && !meta.dayLabel ? `(${fmtLocal(shownMs)})` : null}
+      status={status}
+      live={live} liveLabel={liveWord} goLiveLabel={meta.liveBadge ? 'Go to latest' : 'Go to now'} onLive={() => c.toLive()}
+      endLabel={liveWord}
+      playing={c.playing} onToggle={() => c.toggle()} onStep={step} stepTitle={stepTitle}
+      min={c.windowStart} max={c.end_ms} step={60000} value={c.t} onSeek={(v) => { c.pause(); c.seek(v) }}
+      groups={[
+        speedGroup(c.speed, (x) => c.setSpeed(x)),
+        ...(onRange ? [{ caption: 'Range', value: range, onChange: onRange, options: [{ value: 'short', label: `${spanDays} d` }, { value: 'year', label: '1 y' }] }]
+          : windowOptions.length > 1 ? [{ caption: 'Range', value: c.windowDays, onChange: (d) => c.setWindowDays(d), options: windowOptions.map((d) => ({ value: d, label: `${d} d` })) }] : []),
+      ]}
+    />
   )
 }

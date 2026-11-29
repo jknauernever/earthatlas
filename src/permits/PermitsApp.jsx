@@ -38,6 +38,7 @@ import { processOf, statusShown } from './process.js'
 import { addFriendsHabitat, LAYERS_OF, CLICK_LAYERS } from '../friends/habitatOverlay.js'
 import { buildFriendsHabitatPopup, installPopupCardHandlers, preloadFriendsContent } from '../friends/habitatPopups.js'
 import q from '../quakes/QuakesApp.module.css'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
 import styles from './PermitsApp.module.css'
 import SiteBrand from '../components/SiteBrand.jsx'
 
@@ -614,6 +615,7 @@ export default function PermitsApp() {
 
   return (
     <div className={q.container}>
+      {yearBounds[1] > yearBounds[0] && <TimeSpan bounds={yearBounds} value={[y0, y1]} onChange={(v) => setSpan(v)} shown={timed.length} total={records.length} />}
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
@@ -653,9 +655,6 @@ export default function PermitsApp() {
               <button type="button" className={styles.qClear} onClick={() => setQf(null)}>Show all</button>
             </div>}
 
-            <div className={styles.section}>
-              <TimeSpan bounds={yearBounds} value={[y0, y1]} onChange={(v) => setSpan(v)} shown={timed.length} total={records.length} />
-            </div>
             <div className={styles.section}>
               <div className={styles.sectionTitle}>Permits, by Clean Water Act section</div>
               {LAYERS.map((l) => (
@@ -736,27 +735,38 @@ function applyWaters(map, off) {
   for (const [h, ids] of Object.entries(LAYERS_OF)) for (const l of ids) if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', vis(h))
 }
 
-// "Activity" span for the panel top (panel standard: the time control sits above the datasets). Two handles on one
-// track, plus quick spans; the count says how many records the span keeps.
+// The years shown: the shared EarthAtlas time bar over the map (components/timebar/TimeBar.jsx), in years. The band is
+// the years shown: drag it to move, drag a handle to widen or narrow; "Show" has quick picks; play steps a year. The
+// count says how many records the span keeps.
 function TimeSpan({ bounds, value, onChange, shown, total }) {
   const [lo, hi] = bounds, [a, b] = value
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
   const now = new Date().getFullYear()
   const quick = [['All', [lo, hi]], ['Since 2020', [2020, hi]], ['Last 3 years', [now - 2, hi]], ['This year', [now, hi]]]
-  const pct = (y) => ((y - lo) / Math.max(1, hi - lo)) * 100
   const isAll = a <= lo && b >= hi
+  const len = b - a
+  const to = (end) => { const e = Math.max(lo, Math.min(hi, end)); onChange([Math.max(lo, e - len), e]) }
+  useEffect(() => {
+    if (!playing) return undefined
+    const id = setInterval(() => { if (b >= hi) setPlaying(false); else to(b + 1) }, 900 / speed)
+    return () => clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, speed, a, b, hi])
+  const every = Math.max(1, Math.ceil((hi - lo) / 7))
   return (
-    <div className={styles.time}>
-      <div className={styles.sectionTitle}>Activity <span className={styles.timeLabel}>{isAll ? `All years (${lo}–${hi})` : a === b ? a : `${a}–${b}`} · {shown} of {total} records</span></div>
-      <div className={styles.timeTrack}>
-        <div className={styles.timeFill} style={{ left: `${pct(a)}%`, width: `${pct(b) - pct(a)}%` }} />
-        <input type="range" min={lo} max={hi} value={a} aria-label="From year" onChange={(e) => onChange([Math.min(+e.target.value, b), b])} />
-        <input type="range" min={lo} max={hi} value={b} aria-label="To year" onChange={(e) => onChange([a, Math.max(+e.target.value, a)])} />
-      </div>
-      <div className={styles.timeQuick}>
-        {quick.map(([label, v]) => (
-          <button key={label} type="button" className={a === v[0] && b === v[1] ? styles.timeChipOn : styles.timeChip} onClick={() => onChange(v)}>{label}</button>
-        ))}
-      </div>
-    </div>
+    <TimeBar shifted={typeof window !== 'undefined' && window.innerWidth > 768}
+      label={a === b ? String(a) : `${a}–${b}`} sub={`${shown} of ${total} records`}
+      playing={playing} onToggle={() => { if (!playing && b >= hi) onChange([lo, Math.min(hi, lo + (isAll ? 0 : len))]); setPlaying((v) => !v) }}
+      onStep={(dir) => { setPlaying(false); to(b + dir) }} stepTitle="one year"
+      min={lo} max={hi} step={1} range={[a, b]} onRange={(v) => { setPlaying(false); onChange(v) }}
+      formatHover={(v) => String(Math.round(v))}
+      ticks={Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).filter((y) => y === hi || ((y - lo) % every === 0 && hi - y >= every * 0.6)).map((y) => ({ pct: ((y - lo) / (hi - lo)) * 100, label: String(y) }))}
+      groups={[
+        { caption: 'Show', value: quick.find(([, v]) => a === v[0] && b === v[1])?.[0] ?? null, onChange: (name) => { setPlaying(false); onChange(quick.find(([n]) => n === name)[1]) },
+          options: quick.map(([name]) => ({ value: name, label: name })) },
+        speedGroup(speed, setSpeed),
+      ]}
+    />
   )
 }

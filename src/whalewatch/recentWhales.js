@@ -19,6 +19,7 @@ import { drawWhalePaths, raiseWhalePaths } from '../lib/whalePathsLayer.js'
 
 export const RECENT_HOURS = 3
 export const PATH_HOURS = 12
+const FETCH_HOURS = 168   // the longest window the time bar allows (WhaleTimeBar MAX_TRAIL_HOURS: the week)
 export const WHALE_COLOR = '#ec4899'   // the whale magenta used on /shiptraffic and /whales
 const REFRESH_MS = 5 * 60 * 1000
 const BOX = { minLng: -125.5, minLat: 46.8, maxLng: -121.8, maxLat: 50.6 }   // Salish Sea + approaches (PORT_BOX)
@@ -32,15 +33,16 @@ const tOf = (s) => Date.parse(s.observed_at)
 const agoAt = (min, live) => (live ? fmtAgoMin(min) : fmtAgoMin(min).replace(/ ago$/, ' before').replace(/^just now$/, 'at that time'))
 
 /**
- * Whale reports with an exact time before `endS` (epoch s; null = now, refreshed every 5 min): paths over the last
- * PATH_HOURS, and the reports of the last `hours` that are on no path, grouped. Fetched once per day range.
+ * Whale reports with an exact time in the `hours` before `endS` (epoch s; null = now, refreshed every 5 min): their paths,
+ * and the reports on no path, grouped. `hours` is the time bar's window (Josh 2026-11-28: one control for boats and whales).
+ * Fetched once per day range.
  */
 export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
   const [state, setState] = useState({ groups: [], paths: [], fetchedAt: null, error: null, endMs: null })
   const live = endS == null
   const day = (ms) => new Date(ms).toISOString().slice(0, 10)
   const endMs = live ? null : endS * 1000
-  const span = live ? 'live' : `${day(endMs - (PATH_HOURS + 24) * 3600e3)}|${day(endMs + 86400e3)}`
+  const span = live ? 'live' : `${day(endMs - (FETCH_HOURS + 24) * 3600e3)}|${day(endMs + 86400e3)}`
   const [rows, setRows] = useState({ span: null, sightings: [] })
   useEffect(() => {
     if (!enabled) return undefined
@@ -48,7 +50,7 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
     const ac = new AbortController()
     const load = async () => {
       const now = Date.now()
-      const [from, to] = live ? [day(now - (PATH_HOURS + 24) * 3600e3), day(now + 86400e3)] : span.split('|')
+      const [from, to] = live ? [day(now - (FETCH_HOURS + 24) * 3600e3), day(now + 86400e3)] : span.split('|')
       try {
         const d = await fetchWhales({ bounds: BOX, from, to, group: 'cetacean', limit: 2000, signal: ac.signal })
         if (!stop) setRows({ span, sightings: d.sightings || [], fetchedAt: now })
@@ -65,7 +67,7 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
     if (rows.span !== span) return
     const end = live ? rows.fetchedAt : endMs
     const exact = rows.sightings.filter((s) => s.time_precision === 'exact' && s.observed_at && tOf(s) <= end + 5 * 60e3)
-    const paths = chainSightings(exact.filter((s) => end - tOf(s) <= PATH_HOURS * 3600e3))
+    const paths = chainSightings(exact.filter((s) => end - tOf(s) <= hours * 3600e3))
     const onPath = new Set(paths.flatMap((p) => p.members.map((m) => m.id)))
     const recent = exact.filter((s) => end - tOf(s) <= hours * 3600e3 && !onPath.has(s.id))
     const groups = groupSightings(recent).map((g) => {
@@ -83,9 +85,9 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
 }
 
 /** The nearest recent whale group to a point: { km, group, ageMin } or null. */
-export function nearestWhale(groups, lng, lat, paths = []) {
+export function nearestWhale(groups, lng, lat, paths = [], hours = RECENT_HOURS) {
   let best = null
-  const pathGroups = paths.filter((p) => Date.now() - p.lastMs <= RECENT_HOURS * 3600e3)
+  const pathGroups = paths.filter((p) => Date.now() - p.lastMs <= hours * 3600e3)
     .map((p) => ({ members: p.members, whales: p.whales, species: p.species, newestMs: p.lastMs }))
   for (const g of [...groups, ...pathGroups]) {
     for (const m of g.members) {
@@ -99,8 +101,8 @@ export function nearestWhale(groups, lng, lat, paths = []) {
 
 /** One line for a live boat's hover: the nearest whale report in the last few hours, with its source. */
 export function nearestWhaleHTML(groups, lng, lat, hours = RECENT_HOURS, paths = []) {
-  const n = nearestWhale(groups, lng, lat, paths)
-  if (!n) return `<div style="padding:0 10px 6px;color:#4b5563;font-size:12px">No whale reports in the last ${hours} hours</div>`
+  const n = nearestWhale(groups, lng, lat, paths, hours)
+  if (!n) return `<div style="padding:0 10px 6px;color:#4b5563;font-size:12px">No whale reports in the last ${hours === 1 ? 'hour' : `${hours} hours`}</div>`
   const g = n.group
   const dist = n.km < 1 ? `${Math.round(n.km * 1000)} m` : `${n.km < 10 ? n.km.toFixed(1) : Math.round(n.km)} km`
   const srcs = [...new Set(g.members.map(whaleSourceLabel))].join(', ')
@@ -123,18 +125,18 @@ function groupPopupHTML(g, endMs, live) {
 }
 
 /** Draw (or update) the whale paths and the recent-whale dots on the map. `hidden` hides them (switched off). */
-export function drawRecentWhales(map, groups, hidden, hoverClass, paths = [], endMs = Date.now(), live = true) {
+export function drawRecentWhales(map, groups, hidden, hoverClass, paths = [], endMs = Date.now(), live = true, hours = RECENT_HOURS) {
   drawWhalePaths(map, hidden ? [] : paths, { prefix: 'ww', color: WHALE_COLOR, ago: live, fadeHours: PATH_HOURS, popupClass: hoverClass, now: endMs })
   raiseWhalePaths(map, 'ww')
   if (!map.getSource(SRC)) {
     map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({ id: DOT, type: 'circle', source: SRC, paint: {
-      // Size = whales seen (√, so 27 orcas isn't 27× one); fresher = more solid (age in minutes, 0 … RECENT_HOURS h).
+      // Size = whales seen (√, so 27 orcas isn't 27× one); fresher = more solid (f = age ÷ the window shown, 0 … 1).
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, ['+', 4, ['min', 7, ['*', 1.1, ['sqrt', ['get', 'w']]]]], 12, ['+', 7, ['min', 12, ['*', 1.8, ['sqrt', ['get', 'w']]]]]],
       'circle-color': WHALE_COLOR,
-      'circle-opacity': ['interpolate', ['linear'], ['get', 'age'], 0, 0.95, RECENT_HOURS * 60, 0.45],
+      'circle-opacity': ['interpolate', ['linear'], ['get', 'f'], 0, 0.95, 1, 0.45],
       'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5,
-      'circle-stroke-opacity': ['interpolate', ['linear'], ['get', 'age'], 0, 1, RECENT_HOURS * 60, 0.5],
+      'circle-stroke-opacity': ['interpolate', ['linear'], ['get', 'f'], 0, 1, 1, 0.5],
     } })
     map.addLayer({ id: LABEL, type: 'symbol', source: SRC, minzoom: 8.5, layout: {
       'text-field': ['get', 'label'], 'text-size': 11, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true,
@@ -156,7 +158,7 @@ export function drawRecentWhales(map, groups, hidden, hoverClass, paths = [], en
   const now = endMs
   map.getSource(SRC).setData({ type: 'FeatureCollection', features: hidden ? [] : groups.map((g, i) => {
     const age = Math.max(0, (now - g.newestMs) / 60000)
-    return { type: 'Feature', properties: { i, w: g.whales, age, label: `${g.whales} ${plural(g.species, g.whales)} · ${agoAt(age, live)}` },
+    return { type: 'Feature', properties: { i, w: g.whales, age, f: Math.min(1, age / (hours * 60)), label: `${g.whales} ${plural(g.species, g.whales)} · ${agoAt(age, live)}` },
       geometry: { type: 'Point', coordinates: [g.at.lng, g.at.lat] } }
   }) })
 }

@@ -1,60 +1,45 @@
 /**
- * /whalewatch time bar: hour by hour through the last 12 months, or LIVE (each boat's latest position on record).
- * Same look and controls as /inmotion's TransportBar (its stylesheet), driven by plain props instead of a replay tape.
+ * /whalewatch time bar: LIVE, or hour by hour through the past week. The shared EarthAtlas bar (components/timebar),
+ * driven by plain props. "Show" sets the hours shown: each boat's travel and the whale reports.
  */
-import { useEffect } from 'react'
-import styles from '../systems/TransportBar.module.css'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { timeLabel } from '../components/timebar/timeLabel.js'
 
 const H = 3600
-// The boats' own clock (Salish Sea: Pacific time), then UTC.
-const fmtPacific = (s) => new Date(s * 1000).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-  hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver', timeZoneName: 'short' })
-const fmtUTC = (s) => { const d = new Date(s * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:00 UTC` }
-const fmtDay = (s) => new Date(s * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Vancouver' })
-export const SPEEDS = [[1 / 6, '10 min'], [1, '1 h'], [6, '6 h'], [24, '1 d']]   // hours per step while playing (10 min: following a trip)
+// US Pacific time. Not America/Vancouver: British Columbia stopped changing clocks in 2026 and stays on daylight time, so in
+// winter Vancouver's clock is an hour ahead of Washington's (Josh 2026-11-28: the label read 11:08 PM PDT at 10:08 PM PST).
+const ZONE = 'America/Los_Angeles'
+const fmtUTC = (s) => `${String(new Date(s * 1000).getUTCHours()).padStart(2, '0')}:00 UTC`
+const fmtDay = (s) => new Date(s * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: ZONE })
+export const TRAIL_HOURS = [1, 3, 6, 12, 24]   // quick picks for the hours shown: travel behind each boat and whale reports (Josh 2026-11-28)
+export const MAX_TRAIL_HOURS = 168              // the handles can stretch it to the whole week
 
-export default function WhaleTimeBar({ start, end, t, onT, playing, onPlaying, speed, onSpeed, shifted, newestFix, liveStatus }) {
+export default function WhaleTimeBar({ start, end, t, onT, playing, onPlaying, speed, onSpeed, trailH, onTrailH, shifted, newestFix, liveStatus }) {
   const live = t == null
   const at = live ? end : t
   const clamp = (x) => Math.max(start, Math.min(end, x))
-  const step = (h) => { onPlaying(false); const n = clamp((live ? end : t) + h * H); onT(n >= end ? null : n) }
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.target && /input|textarea|select/i.test(e.target.tagName)) return
-      if (e.key === ' ') { e.preventDefault(); onPlaying(!playing) }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -24 : -1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? 24 : 1) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-  const pct = end > start ? ((at - start) / (end - start)) * 100 : 100
+  const seek = (s) => { onPlaying(false); const n = clamp(s); onT(n >= end ? null : n) }
   return (
-    <div className={`${styles.bar} ${shifted ? styles.shifted : ''}`} role="region" aria-label="Time controls">
-      <div className={styles.when}>
-        <span className={styles.badge + (live ? ` ${styles.badgeLive}` : '')}>{live ? 'LIVE' : 'REPLAY'}</span>
-        {live
-          ? <span className={styles.utc}>Latest position of each boat</span>
-          : <><span className={styles.utc}>{fmtPacific(at)}</span><span className={styles.local}>({fmtUTC(at)})</span></>}
-        <span className={styles.status}>{live && liveStatus ? liveStatus : live && newestFix ? `newest on record ${fmtDay(newestFix)}` : ''}</span>
-      </div>
-      <div className={styles.row}>
-        <button type="button" className={styles.btn} onClick={() => { onPlaying(false); onT(start) }} title="Back to the start (12 months ago)" aria-label="Back to start">⏮</button>
-        <button type="button" className={styles.btn} onClick={() => step(-1)} title="Back one hour (←; shift: one day)" aria-label="Back one hour">◀︎</button>
-        <button type="button" className={`${styles.btn} ${styles.play}`} title={playing ? 'Pause (space)' : 'Play (space)'} aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => { if (!playing && live) onT(clamp(end - 24 * H)); onPlaying(!playing) }}>{playing ? '❚❚' : '▶'}</button>
-        <button type="button" className={styles.btn} onClick={() => step(1)} title="Forward one hour (→; shift: one day)" aria-label="Forward one hour">▶︎</button>
-        <button type="button" className={`${styles.btn} ${live ? styles.btnLiveOn : ''}`} onClick={() => { onPlaying(false); onT(null) }}
-          title="Each boat’s latest position on record" aria-label="Jump to live">Live ⏭</button>
-        <input className={styles.scrub} type="range" min={start} max={end} step={600} value={at}
-          onChange={(e) => { onPlaying(false); const v = Number(e.target.value); onT(v >= end ? null : v) }}
-          aria-label="Scrub through time, hour by hour" style={{ '--pct': `${pct}%` }} />
-        <div className={styles.window} role="group" aria-label="Playback speed">
-          {SPEEDS.map(([h, label]) => (
-            <button key={h} type="button" className={`${styles.win} ${speed === h ? styles.winOn : ''}`} onClick={() => onSpeed(h)} title={`Play ${label} per step`}>{label}</button>
-          ))}
-        </div>
-      </div>
-    </div>
+    <TimeBar shifted={shifted} timeZone={ZONE}
+      // The label is only the time shown: the window's hours up to now (LIVE) or to the hour picked.
+      label={timeLabel({ at: live ? Math.floor(Date.now() / 60000) * 60 : at, hours: onTrailH ? trailH : 0, timeZone: ZONE })}
+      sub={live ? null : `(${fmtUTC(at)})`}
+      status={live && liveStatus ? liveStatus : live && newestFix ? `newest on record ${fmtDay(newestFix)}` : ''}
+      live={live} onLive={() => { onPlaying(false); onT(null) }}
+      playing={playing} onToggle={() => { if (!playing && live) onT(clamp(end - 24 * H)); onPlaying(!playing) }}
+      onStep={(dir, big) => seek(at + dir * (big ? 24 : 1) * H)} stepTitle="one hour"
+      min={start * 1000} max={end * 1000}
+      // The hours shown are a range on the timeline: drag the band to move it, a handle to show more or fewer hours
+      // (whole hours, at least one). Without onTrailH: a single moment.
+      {...(onTrailH
+        ? { step: H * 1000, minSpan: H * 1000, range: [(at - trailH * H) * 1000, at * 1000],
+            onRange: ([a, b]) => { onTrailH(Math.max(1, Math.round((b - a) / (H * 1000)))); seek(b / 1000) } }
+        : { step: 600000, value: at * 1000, onSeek: (ms) => seek(ms / 1000) })}
+      groups={[
+        ...(onTrailH ? [{ caption: 'Show', value: trailH, onChange: onTrailH,
+          options: TRAIL_HOURS.map((h) => ({ value: h, label: `${h} h`, title: `Show the last ${h === 1 ? 'hour' : `${h} hours`}: each boat’s travel and the whale reports` })) }] : []),
+        speedGroup(speed, onSpeed),
+      ]}
+    />
   )
 }

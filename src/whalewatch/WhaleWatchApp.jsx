@@ -1,6 +1,6 @@
 /**
- * EarthAtlas Whale Watch (/whalewatch, Josh 2026-10-17): the tracks of the Salish Sea's whale-watching boats over the last
- * 12 months, newest data included.
+ * EarthAtlas Whale Watch (/whalewatch, Josh 2026-10-17): the Salish Sea's whale-watching boats live and over the past week,
+ * no further back (Josh 2026-11-28: the site is about live data; long history is /ships').
  *
  * - The boats are the 'whalewatch' fleet in the /ships database (migration 034, lib/ships/fleets.js; list and how each boat
  *   was tied to its company in docs/WHALE_WATCH_FLEET.md). Adding a boat is a data step (scripts/ships/import-fleet.mjs),
@@ -39,9 +39,9 @@ import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../component
 import shipsStyles from '../ships/ShipsApp.module.css'
 import own from './WhaleWatchApp.module.css'
 import { keepPopupOnMap } from '../lib/popupFit.js'
-import WhaleTimeBar from './WhaleTimeBar.jsx'
+import WhaleTimeBar, { MAX_TRAIL_HOURS } from './WhaleTimeBar.jsx'
 import { buildTimeline, positionAt, latestPosition, trailAt, homePort, tripsOf } from './timeline.js'
-import { useRecentWhales, drawRecentWhales, nearestWhaleHTML, RECENT_HOURS, PATH_HOURS, WHALE_COLOR } from './recentWhales.js'
+import { useRecentWhales, drawRecentWhales, nearestWhaleHTML, WHALE_COLOR } from './recentWhales.js'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { liveSource, OPENWATERS_SOURCE_ENTRY, OPENWATERS_LICENSE_URL } from '../ships/liveSources.js'
 
@@ -51,7 +51,8 @@ const STYLE = 'mapbox://styles/mapbox/satellite-streets-v12'
 const DEFAULT_CENTER = [-123.05, 48.5], DEFAULT_ZOOM = 9
 const MOBILE_BOUNDS = [[-123.75, 48.05], [-122.45, 49.35]]
 const FLEET_KEY = 'whalewatch'
-const MONTHS_SHOWN = 12
+const DEFAULT_HOURS = 3   // the time bar's window when a link names none (whale dots were already 3 h)
+const DAYS_SHOWN = 7   // the past week and no more (Josh 2026-11-28)
 // Minute-by-minute tracks from the live-AIS recorder (daily packs, from 2026-10-18); its build time keys the track cache.
 const AIS_TRACKS_INDEX = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/ships/tracks/aisstream-v1/index.json'
 
@@ -67,19 +68,18 @@ const PICK_WIDTH = ['interpolate', ['linear'], ['zoom'], 7, 1.6, 10, 2.4, 14, 3.
 const SRC = 'ww-tracks', CASING = 'ww-casing', LINE = 'ww-line', EST = 'ww-est', PICK = 'ww-pick'
 const LINE_OPACITY = 0.7
 const TRAIL_SRC = 'ww-trail', TRAIL = 'ww-trail-line', BOAT_SRC = 'ww-boats', BOAT = 'ww-boat', BOAT_LABEL = 'ww-boat-label', BOAT_GROUP = 'ww-boat-group'
-const REPLAY_TRAIL_H = 1   // replay: the hour behind each moving boat
 const HOLD_S = 24 * 3600   // between tracks (tied up, or out of AIS range) a boat stays at its last fix this long
-const TICK_MS = 450        // playback: one step per tick
+const TICK_MS = 450        // playback at 1×: one hour per tick (2× and 4× tick faster)
 const PORT_BOX = [-125.5, 46.8, -121.8, 50.6]   // ports considered for home ports (Salish Sea + approaches)
 const NO_PORT = 'Home port not found'
 // Each trip says where its positions come from (prime directive: the source beside the value).
 const SOURCE_WORDS = { noaa: 'minute by minute (NOAA)', gfw: 'hourly, positions to about 1 km (Global Fishing Watch)', ais: 'minute by minute (live AIS: aisstream.io and Open Waters AIS)' }
-const fmtTripDay = (s) => new Date(s * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Vancouver' })
-const fmtTripTime = (s) => new Date(s * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver' })
+const fmtTripDay = (s) => new Date(s * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Los_Angeles' })
+const fmtTripTime = (s) => new Date(s * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' })
 const fmtDur = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` }
 const esc = (x) => String(x ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]))
 const fmtWhen = (s) => new Date(s * 1000).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-  hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver', timeZoneName: 'short' })
+  hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' })
 // The shared white popup card (src/index.css), body as /ships' track hover: name, company, time, speed and heading.
 function boatTipHTML(p) {
   const head = `<b>${esc(p.name || 'Unnamed boat')}</b>${p.company ? `<br><span style="color:#4b5563">${esc(p.company)}</span>` : ''}`
@@ -113,19 +113,19 @@ const LIVE_POLL_MS = 60_000
 const LIVE_RECENT_S = 3600        // "reporting now" in the panel count
 const LIVE_MOVING_S = 30 * 60     // a live boat counts as under way only if reported this recently at ≥ 1 kn
 const fmtAgo = (sec) => (sec < 90 ? 'just now' : sec < 3600 ? `${Math.round(sec / 60)} min ago` : sec < 48 * 3600 ? `${Math.round(sec / 3600)} h ago` : `${Math.round(sec / 86400)} days ago`)
-const fmtClock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Vancouver', timeZoneName: 'short' })
+const fmtClock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' })
 
 const BASIS_WORDS = { fcc_licensee: 'FCC radio license', tc_registered_owner: 'Transport Canada register', operator_website: 'Named by the operator', manual: 'Added by EarthAtlas' }
 const PWWA = 'https://pacificwhalewatchassociation.com/members'
 
 // URL (docs/MAP_TOOL_CONVENTIONS.md §1):  lat,lng,z camera · v open ship card (vessel id) · add found boats (vessel ids, comma)
-//   tk '1' = the 12 months of tracks on (default off: boats + trails) · hp hidden home ports (comma, as listed) · fl '0' = fleet off · t replay hour (YYYY-MM-DDTHH, UTC; absent = live)
+//   tk '1' = the week's tracks on (default off: boats + trails) · hp hidden home ports (comma, as listed) · fl '0' = fleet off · th hours shown: travel behind each boat and whale reports (3 default) · t replay hour (YYYY-MM-DDTHH, UTC; absent = live)
 function readUrlState() {
   const sp = new URLSearchParams(window.location.search)
   const num = (k) => { const v = sp.get(k); const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null }
   const list = (k) => (sp.get(k) || '').split(',').map((s) => s.trim()).filter(Boolean)
   return { lat: num('lat'), lng: num('lng'), z: num('z'), v: sp.get('v'), add: list('add').filter((s) => /^[0-9a-f-]{36}$/i.test(s)), hp: list('hp'), fl: sp.get('fl'), wh: sp.get('wh'),
-    tk: sp.get('tk'), ct: sp.get('ct'), tr: /^\d{9,10}$/.test(sp.get('tr') || '') ? Number(sp.get('tr')) : null,
+    tk: sp.get('tk'), th: Number.isInteger(num('th')) && num('th') >= 1 && num('th') <= MAX_TRAIL_HOURS ? num('th') : DEFAULT_HOURS, ct: sp.get('ct'), tr: /^\d{9,10}$/.test(sp.get('tr') || '') ? Number(sp.get('tr')) : null,
     t: /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(sp.get('t') || '') ? Date.parse(`${sp.get('t')}:00:00Z`) / 1000 : null }
 }
 function writeUrlQuery(qs) {
@@ -134,8 +134,6 @@ function writeUrlQuery(qs) {
   window.history.replaceState(window.history.state, '', url)
 }
 
-const monthAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
-const fmtMonth = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 const fmtDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 // A track belongs to a boat only if its MMSI is one the boat held and it starts inside that MMSI's window (as /ships).
 const inOwnWindow = (f, periods) => periods.some(({ mmsi, from, to }) =>
@@ -171,9 +169,12 @@ export default function WhaleWatchApp() {
   const [t, setT] = useState(initial.t)             // replay hour (epoch s); null = live
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
-  const [allTracks, setAllTracks] = useState(initial.tk === '1')   // the 12 months of every boat's tracks
+  const [trailH, setTrailH] = useState(initial.th)   // the time bar's window (1 / 3 / 6 / 12 / 24 h): travel behind each boat, and the whale reports shown
+  const trailHRef = useRef(trailH); trailHRef.current = trailH
+  const hoursWord = trailH === 1 ? 'last hour' : `last ${trailH} hours`
+  const [allTracks, setAllTracks] = useState(initial.tk === '1')   // the past week of every boat's tracks
   const [win, setWin] = useState(null)              // { from, newest, through, key }
-  const [tracks, setTracks] = useState({})          // vessel id → features (the last 12 months)
+  const [tracks, setTracks] = useState({})          // vessel id → features (the past week)
   const [pending, setPending] = useState(0)
   const [added, setAdded] = useState(() => initial.add.map((id) => ({ id, name: null, periods: null })))
   const [sel, setSel] = useState(initial.v)         // open ship card
@@ -184,7 +185,7 @@ export default function WhaleWatchApp() {
   const [kinds, setKinds] = useState([])
   const fitRef = useRef(false)                      // fit to the picked boat once its tracks are in
   const [liveSnap, setLiveSnap] = useState(null)    // aisstream recorder snapshot (LIVE_URL)
-  const recentWhales = useRecentWhales(whalesOn, t)
+  const recentWhales = useRecentWhales(whalesOn, t, trailH)
   const whaleGroupsRef = useRef([])
   const whalesOnRef = useRef(whalesOn); whalesOnRef.current = whalesOn
   const tRef = useRef(t); tRef.current = t
@@ -217,7 +218,7 @@ export default function WhaleWatchApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ─── The fleet and the 12-month window ───
+  // ─── The fleet and the 7-day window ───
   useEffect(() => {
     fetch(`/api/ships?op=fleet&key=${FLEET_KEY}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fleet ${r.status}`))))
       .then(setFleet).catch((e) => setFleetError(e.message))
@@ -230,12 +231,11 @@ export default function WhaleWatchApp() {
       fetch(`${AIS_TRACKS_INDEX}?t=${Math.floor(Date.now() / 60000)}`).then((r) => (r.ok ? r.json() : { days: {} })).catch(() => ({ days: {} })),
     ]).then(([g, s, a]) => {
       const all = [...Object.keys(g.months || {}), ...Object.keys(s.months || {})].sort()
-      const newest = all[all.length - 1]
-      if (!newest) return
-      const from = monthAdd(newest, -(MONTHS_SHOWN - 1))
+      const newest = all[all.length - 1] || null
+      const from = new Date(Date.now() - DAYS_SHOWN * 86400e3).toISOString().slice(0, 10)   // a day: api/ship-tracks op=all reads nothing older
       // Changes whenever either bake adds or rebuilds a month, so a cached response is never stale.
       const aisDays = Object.keys(a.days || {}).sort(), aisLast = aisDays[aisDays.length - 1]
-      const key = [from, g.months?.[newest]?.built || '', s.updated || '', aisLast ? a.days[aisLast].built : '', trackSource.version, trackSource.us?.rules || ''].join('.')
+      const key = [from, (newest && g.months?.[newest]?.built) || '', s.updated || '', aisLast ? a.days[aisLast].built : '', trackSource.version, trackSource.us?.rules || ''].join('.')
       setWin({ from, newest, through: g.fetched_through || null, key })
     })
   }, [])
@@ -357,29 +357,28 @@ export default function WhaleWatchApp() {
   const trips = useMemo(() => (sel && segsByVid[sel] ? tripsOf(segsByVid[sel]) : []), [sel, segsByVid])
   // No trip line until one is clicked in the Trips tab (Josh 2026-10-23: a white line on opening the card confused things).
   const shownTrip = trips.find((tr) => tr.t0 === tripT0) || null
-  // Lines: every shown boat's 12 months when that's on (muted), plus the picked boat's shown trip (white).
+  // Lines: every shown boat's week when that's on (muted), plus the picked boat's shown trip (white).
   const features = useMemo(() => [
     ...(allTracks ? shownIds.flatMap((id) => tracks[id] || []) : []),
     ...(shownTrip ? shownTrip.segs.map((sg) => ({ ...sg.f, properties: { ...sg.f.properties, pick: 1 } })) : []),
   ], [allTracks, shownIds, tracks, shownTrip])
 
   // ─── Time: the slider runs from the window's first hour to the newest fix on record (= LIVE) ───
-  const startS = win ? Date.parse(`${win.from}-01T00:00:00Z`) / 1000 : null
+  const startS = win ? Date.parse(`${win.from}T00:00:00Z`) / 1000 : null
+  useEffect(() => { if (startS != null && t != null && t < startS) setT(null) }, [startS, t])   // an old link to an hour before the week: live
   const latest = useMemo(() => Object.fromEntries(Object.entries(segsByVid).map(([vid, segs]) => [vid, latestPosition(segs)])), [segsByVid])
   // Each boat's newest position recorded by aisstream.io (minute by minute, since Oct 18, 2026): what LIVE draws.
   const latestAis = useMemo(() => Object.fromEntries(Object.entries(segsByVid).map(([vid, segs]) => [vid, latestPosition(segs.filter((sg) => sg.src === 'ais'))])), [segsByVid])
-  const endS = useMemo(() => {
-    let m = 0
-    for (const p of Object.values(latest)) if (p && p.at > m) m = p.at
-    return m ? Math.ceil(m / 3600) * 3600 : null
-  }, [latest])
+  // The timeline ends at now (the hour in progress), not at the newest recorded track: the site is about live data, and the
+  // live snapshot runs ahead of the recorded tracks (Josh 2026-11-28).
+  const endS = win ? Math.ceil(nowS / 3600) * 3600 : null
   useEffect(() => {
     if (!playing || endS == null) return
     const id = setInterval(() => setT((cur) => {
-      const n = (cur ?? endS) + speed * 3600
+      const n = (cur ?? endS) + 3600
       if (n >= endS) { setPlaying(false); return null }
       return n
-    }), TICK_MS)
+    }), TICK_MS / speed)
     return () => clearInterval(id)
   }, [playing, speed, endS])
   const boatsNow = useMemo(() => {
@@ -397,6 +396,10 @@ export default function WhaleWatchApp() {
             name: memberById.get(vid)?.name || added.find((x) => x.id === vid)?.name || '', company: memberById.get(vid)?.company || '' } })
         const tr = moving && (!sel || sel === vid) ? liveSnap?.trails?.[lv.mmsi] : null   // with a card open, only its own boat's trail
         if (tr?.length >= 2) trails.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: tr.map((q) => [q[0], q[1]]) }, properties: { vid, added: isAddedBoat ? 1 : 0, live: 1 } })
+        // More than the last hour: the rest comes from the recorder's minute-by-minute tracks (today's are rebuilt hourly).
+        if (trailH > 1 && segs?.length && (!sel || sel === vid)) {
+          for (const c of trailAt(segs.filter((sg) => sg.src === 'ais'), nowS, trailH)) trails.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { vid, added: isAddedBoat ? 1 : 0, live: 1 } })
+        }
         continue
       }
       if (!segs?.length) continue
@@ -413,14 +416,16 @@ export default function WhaleWatchApp() {
       // A trail only for a boat that moved in the hours before the time shown (Josh 2026-10-17: none for a boat that has sat for days).
       // Trails: in LIVE only live boats have one (above); in replay, a boat's last hour, only where it moved.
       // While a boat's card is open its picked trip (white) is the only line; other boats are dots (Josh 2026-10-17).
-      if (t == null || !p.moving || sel) continue
-      for (const c of trailAt(segs, t, REPLAY_TRAIL_H)) {
+      // Longer than an hour (the time bar's 3 / 6 / 12 / 24 h): every boat that travelled in those hours, live or replay.
+      if (sel && (trailH === 1 || sel !== vid)) continue
+      if (trailH === 1 && (t == null || !p.moving)) continue
+      for (const c of trailAt(t == null ? segs.filter((sg) => sg.src === 'ais') : segs, t ?? nowS, trailH)) {
         trails.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: { vid, added: isAdded ? 1 : 0 } })
       }
     }
     return { points, trails }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownIds, segsByVid, latest, latestAis, t, endS, memberIds, memberById, added, liveByMmsi, liveSnap, nowS, sel])
+  }, [shownIds, segsByVid, latest, latestAis, t, endS, memberIds, memberById, added, liveByMmsi, liveSnap, nowS, sel, trailH])
 
   // ─── Layers ───
   useEffect(() => {
@@ -504,7 +509,7 @@ export default function WhaleWatchApp() {
           if (!f) return
           const pr = f.properties   // (GeoJSON properties come back as plain values; null survives as null)
           const [lng, lat] = f.geometry.coordinates
-          const near = pr.live === 1 && whalesOnRef.current && tRef.current == null ? nearestWhaleHTML(whaleGroupsRef.current, lng, lat, RECENT_HOURS, whalePathsRef.current) : ''
+          const near = pr.live === 1 && whalesOnRef.current && tRef.current == null ? nearestWhaleHTML(whaleGroupsRef.current, lng, lat, trailHRef.current, whalePathsRef.current) : ''
           hover.setLngLat(f.geometry.coordinates).setHTML(boatTipHTML({ ...pr, moving: pr.moving === 1, exact: pr.exact === 1, live: pr.live === 1, kn: pr.kn == null ? null : Number(pr.kn) }) + near).addTo(map)
         })
         map.on('mouseleave', BOAT, () => { map.getCanvas().style.cursor = ''; hover.remove() })
@@ -548,8 +553,8 @@ export default function WhaleWatchApp() {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    drawRecentWhales(map, recentWhales.groups, !whalesOn, styles.hoverTip, recentWhales.paths, recentWhales.endMs ?? Date.now(), t == null)
-  }, [mapReady, styleVersion, recentWhales, whalesOn, t])
+    drawRecentWhales(map, recentWhales.groups, !whalesOn, styles.hoverTip, recentWhales.paths, recentWhales.endMs ?? Date.now(), t == null, trailH)
+  }, [mapReady, styleVersion, recentWhales, whalesOn, t, trailH])
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || !map.getLayer(PICK)) return
@@ -617,12 +622,13 @@ export default function WhaleWatchApp() {
     if (!fleetOn) sp.set('fl', '0')
     if (!whalesOn) sp.set('wh', '0')
     if (allTracks) sp.set('tk', '1')
+    if (trailH !== DEFAULT_HOURS) sp.set('th', String(trailH))
     writePhoto(sp, photos.photo)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(3)); sp.set('lng', mapView.lng.toFixed(3)); sp.set('z', mapView.zoom.toFixed(1)) }
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, tripT0, cardTab, added, hidden, fleetOn, whalesOn, allTracks, photos.photo, mapView, mapReady, playing ? null : t])
+  }, [sel, tripT0, cardTab, added, hidden, fleetOn, whalesOn, allTracks, trailH, photos.photo, mapView, mapReady, playing ? null : t])
 
   const pickShip = (r) => {
     setPickerOpen(false)
@@ -638,7 +644,7 @@ export default function WhaleWatchApp() {
   const tripsTab = sel ? { id: 'trips', label: trips.length ? `Trips · ${trips.length}` : 'Trips', content: (
     <div className={styles.wwTrips}>
                 {!segsByVid[sel] ? <div className={styles.wwMuted}>Loading its tracks…</div>
-                  : !trips.length ? <div className={styles.wwMuted}>No trips in these 12 months.</div>
+                  : !trips.length ? <div className={styles.wwMuted}>No trips in the past week.</div>
                   : (
                     <ul className={styles.wwTripList}>
                       {trips.map((tr) => (
@@ -709,8 +715,8 @@ export default function WhaleWatchApp() {
       <ImageryLine photos={photos} mapRef={mapRef} raise={72} />   {/* above the time bar */}
 
       {startS != null && endS != null && (
-        <WhaleTimeBar start={startS} end={endS} t={t} onT={setT} playing={playing} onPlaying={setPlaying} speed={speed} onSpeed={setSpeed}
-          shifted={!isMobile} newestFix={endS}
+        <WhaleTimeBar start={startS} end={endS} t={t} onT={setT} playing={playing} onPlaying={setPlaying} speed={speed} onSpeed={setSpeed} trailH={trailH} onTrailH={setTrailH}
+          shifted={!isMobile}
           liveStatus={liveSnap ? `live AIS (aisstream.io + Open Waters) updated ${fmtClock(liveSnap.generated)}` : null} />
       )}
 
@@ -722,7 +728,7 @@ export default function WhaleWatchApp() {
         <div className={`${styles.panelBody} ${styles.wwBody}`}>
           {win && (
             <div className={styles.wwWhen}>
-              Tracks: {fmtMonth(win.from)} – {fmtMonth(win.newest)}{win.through ? <> (recorded positions through {fmtDay(win.through)})</> : null}
+              Showing the past {DAYS_SHOWN} days, since {fmtDay(win.from)}
             </div>
           )}
           <div className={styles.wwWhen}>
@@ -732,14 +738,14 @@ export default function WhaleWatchApp() {
           </div>
           <label className={`${styles.wwCheck} ${styles.wwAllTracks}`}>
             <input type="checkbox" checked={allTracks} onChange={() => setAllTracks((o) => !o)} />
-            <span>Show all 12 months of tracks</span>
+            <span>Show the whole week of tracks</span>
           </label>
           <DatasetRow storageKey="whalewatch.fleet" name="Whale-watching boats" sub={fleet ? `${members.length} boats, by home port` : 'loading…'}
             hue={FLEET_COLOR} on={fleetOn} onToggle={() => setFleetOn((o) => !o)}
             status={fleetError ? <div className={styles.wwMuted}>Could not load the boat list ({fleetError}).</div> : null}
             legend={<>
-              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(LIVE_COLOR))}`} />}>Live: reported by AIS in the last 24 hours (<a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a>), with its last hour of travel</LegendSwatchRow>
-              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(FLEET_COLOR))}`} />}>Not live now: its newest position recorded by live AIS since Oct 18, 2026, fainter the longer since it was last heard (in replay: where it was at the hour shown, with its last hour of travel). Boats not heard live since then are listed but not drawn.</LegendSwatchRow>
+              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(LIVE_COLOR))}`} />}>Live: reported by AIS in the last 24 hours (<a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a>), with its last {trailH === 1 ? 'hour' : `${trailH} hours`} of travel</LegendSwatchRow>
+              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(FLEET_COLOR))}`} />}>Not live now: its newest position recorded by live AIS since Oct 18, 2026, fainter the longer since it was last heard (in replay: where it was at the hour shown, with its last {trailH === 1 ? 'hour' : `${trailH} hours`} of travel). Boats not heard live since then are listed but not drawn.</LegendSwatchRow>
               <LegendSwatchRow swatch={<span className={styles.wwSwatch} style={{ background: PICK_COLOR }} />}>The boat whose card is open: the trip picked in its Trips tab</LegendSwatchRow>
             </>}
             info={<>
@@ -754,11 +760,11 @@ export default function WhaleWatchApp() {
             </>} />
 
           <DatasetRow storageKey="whalewatch.whales" name="Whale reports" hue={WHALE_COLOR} on={whalesOn} onToggle={() => setWhalesOn((o) => !o)}
-            sub={recentWhales.endMs != null ? `${t != null ? 'before the hour shown' : `last ${PATH_HOURS} hours`} · ${recentWhales.paths.length} path${recentWhales.paths.length === 1 ? '' : 's'}, ${recentWhales.groups.length} other report${recentWhales.groups.length === 1 ? '' : 's'}` : 'loading…'}
+            sub={recentWhales.endMs != null ? `${hoursWord} ${t != null ? 'before the hour shown' : ''}`.trim() + ` · ${recentWhales.paths.length} path${recentWhales.paths.length === 1 ? '' : 's'}, ${recentWhales.groups.length} other report${recentWhales.groups.length === 1 ? '' : 's'}` : 'loading…'}
             status={recentWhales.error ? <div className={styles.wwMuted}>Could not load whale reports ({recentWhales.error}).</div> : null}
             legend={<>
-              <LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 14, height: 3, borderRadius: 2, background: WHALE_COLOR, verticalAlign: 'middle' }} />}>Paths: reports of the same animals over the last {PATH_HOURS} hours joined in time order, a large dot at the newest. Fainter = older. Click for every report and its source.</LegendSwatchRow>
-              <LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: WHALE_COLOR, border: '1.5px solid #fff' }} />}>Other whales reported in the last {RECENT_HOURS} hours: size = whales seen, fainter = older.</LegendSwatchRow>
+              <LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 14, height: 3, borderRadius: 2, background: WHALE_COLOR, verticalAlign: 'middle' }} />}>Paths: reports of the same animals over the {hoursWord} joined in time order, a large dot at the newest. Fainter = older. Click for every report and its source.</LegendSwatchRow>
+              <LegendSwatchRow swatch={<span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: WHALE_COLOR, border: '1.5px solid #fff' }} />}>Other whales reported in the {hoursWord}: size = whales seen, fainter = older.</LegendSwatchRow>
               <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(LIVE_COLOR))}`} />}>Hover a live boat for its nearest whale report</LegendSwatchRow>
             </>}
             info={<>
@@ -813,7 +819,7 @@ export default function WhaleWatchApp() {
                                     <div className={styles.wwSrc}>{latestAis[b.vessel_id] ? `Last heard live ${fmtTripDay(latestAis[b.vessel_id].at)}` : 'Not heard live since Oct 18, 2026'}</div>
                                   )}
                                   <div className={styles.wwSrc}>
-                                    {tracks[b.vessel_id] && !tracks[b.vessel_id].length ? 'No tracks in these 12 months'
+                                    {tracks[b.vessel_id] && !tracks[b.vessel_id].length ? 'No tracks in the past week'
                                       : h ? <>Home port from its AIS tracks: ended {h.nights} of its {h.days} days here{h.name ? '' : ` (no port we hold within 6 km of ${h.lngLat[1].toFixed(3)}, ${h.lngLat[0].toFixed(3)})`}</> : null}
                                   </div>
                                 </li>

@@ -32,6 +32,7 @@ import { SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PY
 import { RESPONSE_MARKS, RECOVERY_NOTE } from './responseTimes.js'
 import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
 import styles from './SpillriskApp.module.css'
 
 installPopupSheet()
@@ -310,36 +311,20 @@ export default function SpillriskApp() {
 
       {/* Time bar: play the scenario hour by hour; response milestones marked on the track */}
       {sc && (
-        <div className={styles.timebar}>
-          <button type="button" className={styles.play} onClick={() => { if (h >= maxH) setHour(0); setPlaying((v) => !v) }} aria-label={playing ? 'Pause' : 'Play'}>
-            {playing
-              ? <svg viewBox="0 0 16 16" width="16" height="16"><rect x="3" y="2" width="3.5" height="12" fill="currentColor" /><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor" /></svg>
-              : <svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 2 L14 8 L4 14 Z" fill="currentColor" /></svg>}
-          </button>
-          <div className={styles.trackWrap}>
-            <div className={styles.hourLine}>
-              <b>Hour {h}</b> <span className={styles.dim}>since the spill · {localTime(sc.start, h)} Pacific</span>
-            </div>
-            <div className={styles.track}>
-              <input type="range" min="0" max={maxH} step="1" value={h} onChange={(e) => { setHour(Number(e.target.value)); setPlaying(false) }} aria-label="Hour since the spill" />
-              {marks.map((m) => (
-                <button key={m.id} type="button" className={`${styles.mark} ${h >= m.h ? styles.markPast : ''}`} style={{ left: `${(m.h / maxH) * 100}%` }}
-                  title={`Hour ${m.h}: ${m.label} (${m.src})`} onClick={() => { setHour(m.h); setPlaying(false) }}>
-                  <span className={`${styles.markTick} ${m.kind === 'rule' ? styles.tickRule : styles.tickRecord}`} />
-                </button>
-              ))}
-            </div>
-            <div className={styles.ticks}><span>0</span><span>24 h</span><span>48 h</span><span>72 h</span></div>
-            <div className={styles.respLine}>
-              {lastMark
-                ? <><span className={lastMark.kind === 'rule' ? styles.kRule : styles.kRecord}>{lastMark.kind === 'rule' ? 'Required by' : 'In a real spill'} hour {lastMark.h}:</span> {lastMark.label}</>
-                : <><span className={styles.kNone}>No cleanup equipment required on scene yet</span>{nextMark ? <> · first required at hour {nextMark.h}</> : null}</>}
-            </div>
-          </div>
-          <div className={styles.speeds}>
-            {SPEEDS.map((s) => <button key={s.id} type="button" className={speed === s.id ? styles.speedOn : styles.speed} onClick={() => setSpeed(s.id)}>{s.label}</button>)}
-          </div>
-        </div>
+        <TimeBar className={styles.timebarPos}
+          label={`Hour ${h}`} sub={`since the spill · ${localTime(sc.start, h)} Pacific`}
+          playing={playing} onToggle={() => { if (h >= maxH) setHour(0); setPlaying((v) => !v) }}
+          onStep={(dir, big) => { setPlaying(false); setHour(Math.max(0, Math.min(maxH, h + dir * (big ? 6 : 1)))) }} stepTitle="one hour"
+          min={0} max={maxH} step={1} value={h} onSeek={(v) => { setHour(v); setPlaying(false) }}
+          ticks={Array.from({ length: Math.floor(maxH / 24) + 1 }, (_, k) => ({ pct: ((k * 24) / maxH) * 100, label: k ? `${k * 24} h` : '0' }))}
+          formatHover={(v) => `Hour ${Math.round(v)}`}
+          markers={marks.map((m) => ({ pct: (m.h / maxH) * 100, past: h >= m.h, color: m.kind === 'rule' ? '#38bdf8' : '#f87171',
+            title: `Hour ${m.h}: ${m.label} (${m.src})`, onClick: () => { setHour(m.h); setPlaying(false) } }))}
+          note={lastMark
+            ? <><span className={lastMark.kind === 'rule' ? styles.kRule : styles.kRecord}>{lastMark.kind === 'rule' ? 'Required by' : 'In a real spill'} hour {lastMark.h}:</span> {lastMark.label}</>
+            : <><span className={styles.kNone}>No cleanup equipment required on scene yet</span>{nextMark ? <> · first required at hour {nextMark.h}</> : null}</>}
+          groups={[speedGroup(speed, setSpeed)]}
+        />
       )}
 
       <MapSheet title="Oil spill scenarios" summary={point ? `${point.name} · ${win?.label || ''}` : 'Salish Sea'} className={p.panel}>

@@ -230,7 +230,9 @@ async function mapLimit(items, n, fn) {
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]) } }))
   return out
 }
-export async function allTracksForMmsi(mmsi, { from = null } = {}) {   // from 'YYYY-MM': only that month onward (/whalewatch: last 12 months)
+export async function allTracksForMmsi(mmsi, { from: since = null } = {}) {   // since 'YYYY-MM' or 'YYYY-MM-DD': only tracks from then on (/whalewatch: the past week)
+  const from = since ? since.slice(0, 7) : null, sinceDay = since ? (since.length === 10 ? since : `${since}-01`) : null
+  const sinceS = since?.length === 10 ? Date.parse(`${since}T00:00:00Z`) / 1000 : null
   await usUrls(manifest.months?.[0] || '2000-01') // loads the US index
   const usM = Object.keys(usIndex?.months || {})
   const salishM = new Set(Object.keys((await salishNow()).months || {}))
@@ -256,13 +258,14 @@ export async function allTracksForMmsi(mmsi, { from = null } = {}) {   // from '
   })
   // Minute-by-minute live-AIS days (aisstream.io recorder) from 2026-10-18; where they cover a stretch, the boat's hourly GFW
   // lines for the same hours are dropped (the same positions, coarser).
-  const aisD = Object.keys((await aisIndexNow().catch(() => ({ days: {} }))).days || {}).filter((d) => !from || d >= `${from}-01`)
+  const aisD = Object.keys((await aisIndexNow().catch(() => ({ days: {} }))).days || {}).filter((d) => !sinceDay || d >= sinceDay)
   const aisPer = await mapLimit(aisD, 8, async (d) => {
     try { return (await tracksForMmsi(d, mmsi, 'ais')) || [] } catch (err) { failed++; console.error('[ship-tracks] all ais', d, err?.message); return [] }
   })
   const ais = aisPer.flat()
   const gfw = gfwPer.flat().filter((f) => !ais.some((a) => a.properties.t0 <= f.properties.t1 && a.properties.t1 >= f.properties.t0))
   features.push(...gfw, ...ais)
+  if (sinceS) for (let i = features.length - 1; i >= 0; i--) if (features[i].properties.t1 < sinceS) features.splice(i, 1)   // a month file reaches back before the day asked for
   for (const f of features) if (f.properties.src !== 'ais') f.geometry.coordinates = simplify(f.geometry.coordinates)   // ais lines keep every minute (ts per vertex)
   return { features, months: new Set([...months, ...gfwM]).size + aisD.length, failed }
 }
@@ -557,7 +560,7 @@ export default async function handler(req, res) {
   if (searchParams.get('op') === 'all') {
     const m = searchParams.get('mmsi') || '', from = searchParams.get('from') || null
     if (!/^\d{9}$/.test(m)) { res.statusCode = 400; return res.end('bad mmsi') }
-    if (from && !isTileset(from)) { res.statusCode = 400; return res.end('bad from (YYYY-MM)') }
+    if (from && !isTileset(from) && !/^\d{4}-\d{2}-\d{2}$/.test(from)) { res.statusCode = 400; return res.end('bad from (YYYY-MM or YYYY-MM-DD)') }
     let r
     try { r = await allTracksForMmsi(Number(m), { from }) } catch (e) { console.error('[ship-tracks] all', e?.message); res.statusCode = 502; return res.end('tracks read failed') }
     res.statusCode = 200

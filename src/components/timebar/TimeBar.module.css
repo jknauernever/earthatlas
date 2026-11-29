@@ -1,0 +1,149 @@
+/*
+ * The EarthAtlas time bar (TimeBar.jsx): dark glass over the map, amber for "the time shown", green for live.
+ *
+ * Type: one family (the page's), three sizes and no others (Josh 2026-11-28: mixed sizes made row 1 look wrong):
+ *   --tb-time  14px bold      the time on screen: the one thing that is larger
+ *   --tb-ui    12px           every control and its caption: option buttons, Now / Live, the aside after the time
+ *   --tb-mark  10.5px         the marks under the timeline, deliberately small
+ * Space: the bar takes the width the map gives it (up to 1120px), and row 1 is three clusters with clear air between
+ * them: transport · time ……… options · live.
+ */
+.bar {
+  --tb-time: 14px; --tb-ui: 12px; --tb-mark: 10.5px;
+  --tb-amber: #ffd166; --tb-amber-ink: #3a2a00; --tb-muted: rgba(255, 255, 255, 0.62); --tb-line: rgba(255, 255, 255, 0.2);
+  position: absolute; left: 12px; right: 12px; bottom: 18px; margin: 0 auto; max-width: 1120px; z-index: 6;
+  padding: 9px 18px 8px; border-radius: 14px;
+  background: rgba(8, 14, 22, 0.88); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); color: #fff;
+  font-size: var(--tb-ui); line-height: 1.2;
+  container: timebar / inline-size;   /* the option groups move by the bar's own width, see the end of this file */
+}
+/* Beside an open left panel: from the panel's edge to the map controls on the right, centred in that space. */
+.shifted { left: 364px; right: 76px; }
+/* Only the family is inherited: `font: inherit` here would outrank the sizes set on each control below. */
+.bar button { font-family: inherit; cursor: pointer; }
+.bar button:focus-visible, .scrub:focus-visible { outline: 2px solid var(--tb-amber); outline-offset: 2px; }
+
+/* Row 1: [play · steps]  time ………… [options] [live] */
+.top { display: flex; align-items: center; gap: 16px; min-height: 28px; }
+.play {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; background: #fff; color: #0b1220;
+}
+.play:hover { background: #ffe9ad; }
+.steps { display: inline-flex; gap: 2px; flex: none; margin-left: -8px; }   /* one cluster with play */
+.iconBtn {
+  width: 26px; height: 26px; border-radius: 7px; border: 0; padding: 0; background: transparent; color: rgba(255, 255, 255, 0.78);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.iconBtn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.when { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; overflow: hidden; }
+.label { font-size: var(--tb-time); font-weight: 700; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; flex: none; }
+.sub { font-size: var(--tb-ui); color: var(--tb-muted); font-variant-numeric: tabular-nums; flex: 0 50 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status { font-size: var(--tb-ui); color: var(--tb-amber); overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; min-width: 0; }   /* gives way before the time does */
+.status a { color: inherit; }
+.live, .liveOn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 12px; border-radius: 999px;
+  font-size: var(--tb-ui); font-weight: 600; white-space: nowrap;
+  background: transparent; color: rgba(255, 255, 255, 0.85); border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.live:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.liveOn { background: rgba(46, 204, 113, 0.18); color: #7ee2a4; border-color: rgba(126, 226, 164, 0.6); cursor: default; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.55; }
+.liveOn .dot { opacity: 1; animation: tbPulse 1.8s ease-in-out infinite; }
+@keyframes tbPulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .liveOn .dot { animation: none; } }
+
+/* Option groups: a quiet caption, then joined buttons. All one size. */
+.group { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.caption, .captionPlain { font-size: var(--tb-ui); color: var(--tb-muted); white-space: nowrap; }
+.seg { display: inline-flex; border: 1px solid var(--tb-line); border-radius: 7px; overflow: hidden; }
+.opt, .optOn {
+  height: 24px; min-width: 32px; padding: 0 10px; border: 0; background: transparent; color: rgba(255, 255, 255, 0.82);
+  font-size: var(--tb-ui); font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.opt + .opt, .opt + .optOn, .optOn + .opt { border-left: 1px solid rgba(255, 255, 255, 0.14); }
+.opt:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.optOn { background: var(--tb-amber); color: var(--tb-amber-ink); font-weight: 700; }
+
+/* Row 2: the timeline. The range input sits over a drawn track, so the track can carry marks and the band. */
+.timeline { position: relative; height: 22px; margin-top: 5px; }
+.track { position: absolute; left: 8px; right: 8px; top: 8px; height: 6px; border-radius: 3px; background: var(--tb-line); }
+.tick { position: absolute; top: -3px; width: 1px; height: 12px; background: rgba(255, 255, 255, 0.28); }
+.fill { position: absolute; top: 0; height: 6px; border-radius: 3px; background: var(--tb-amber); }
+.scrub { position: absolute; inset: 0; width: 100%; height: 22px; margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
+.scrub::-webkit-slider-runnable-track { height: 22px; background: transparent; }
+.scrub::-moz-range-track { height: 22px; background: transparent; }
+.scrub::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%;
+  background: #fff; border: 2px solid #0b1220; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+.scrub::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #0b1220; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+.tip {
+  position: absolute; bottom: 26px; transform: translateX(-50%); pointer-events: none; white-space: nowrap; z-index: 5;
+  padding: 4px 9px; border-radius: 6px; background: #fff; color: #0b1220; font-size: var(--tb-ui); font-weight: 600;
+}
+.marks { position: relative; height: 13px; margin: 0 8px; font-size: var(--tb-mark); color: var(--tb-muted); font-variant-numeric: tabular-nums; }
+.mark, .markFirst, .markEnd { position: absolute; top: 0; white-space: nowrap; }
+.mark { transform: translateX(-50%); }
+.markEnd { right: 0; color: rgba(255, 255, 255, 0.85); }
+
+/* A date range (RangeTrack): the band moves the range, the handle on each side widens or narrows it. */
+.rangeTrack { position: absolute; left: 8px; right: 8px; top: 0; height: 22px; touch-action: none; cursor: pointer; }
+.band { position: absolute; top: 5px; height: 12px; min-width: 6px; border-radius: 3px; background: var(--tb-amber); cursor: grab; touch-action: none; }
+.band:active { cursor: grabbing; }
+.gripStart, .gripEnd {
+  position: absolute; top: 1px; width: 12px; height: 20px; border-radius: 4px; background: #fff; border: 2px solid #0b1220;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.35); cursor: ew-resize; touch-action: none; box-sizing: border-box;
+}
+.gripStart { transform: translateX(-100%); }   /* outside the band on each side, so the two never overlap */
+.gripStart::after, .gripEnd::after { content: ''; position: absolute; left: 3px; top: 4px; width: 2px; height: 8px; border-radius: 1px; background: #0b1220; opacity: 0.6; }
+.band:focus-visible, .gripStart:focus-visible, .gripEnd:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* A site's own marks on the timeline (/spillrisk: response milestones), clickable, in the site's colors. */
+.marker, .markerPast { position: absolute; top: 0; width: 14px; height: 22px; margin-left: -7px; padding: 0; border: 0; background: none; z-index: 2; }
+.marker::before, .markerPast::before { content: ''; position: absolute; left: 5.5px; top: 2px; width: 3px; height: 10px; border-radius: 1px; background: var(--mk, #fff); }
+.markerPast::before { height: 14px; }
+.note { margin-top: 4px; font-size: var(--tb-ui); color: rgba(255, 255, 255, 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Where the options go. Wide bar: in row 1, right of the time. Narrow bar: their own row under the timeline. */
+.inlineGroups { display: none; align-items: center; gap: 16px; flex: none; }
+.controls { display: flex; align-items: center; gap: 16px; margin-top: 6px; }
+.narrowOnly { display: none; }
+@container timebar (min-width: 780px) {
+  .inlineGroups { display: inline-flex; }
+  .controls { display: none; }
+}
+/* Between 780 and 940px the Speed caption is dropped (1× 2× 4× explains itself) rather than crowd the row. */
+@container timebar (min-width: 780px) and (max-width: 940px) {
+  .inlineGroups .captionPlain { display: none; }
+  .top { gap: 10px; }
+  .inlineGroups { gap: 10px; }
+  .group { gap: 6px; }
+  .opt, .optOn { padding: 0 7px; min-width: 28px; }
+  .live, .liveOn { padding: 0 10px; }
+}
+
+.mini { container-type: normal; display: flex; align-items: center; gap: 10px; left: 50%; right: auto; transform: translateX(-50%); width: auto; max-width: calc(100vw - 24px); padding: 4px 14px 4px 4px; border-radius: 999px; }
+.mini .label { font-size: 13px; }
+
+/* Docked: the same bar in the page flow, closing off the bottom of a map block (explore pages, /species). */
+.docked.docked { position: static; margin: 0; max-width: none; border-radius: 0 0 12px 12px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: #0b131b; }
+
+@media (max-width: 768px) {
+  .bar { left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px 9px; border-radius: 12px; }
+  .top { gap: 10px; }
+  .label { font-size: 13px; letter-spacing: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .sub { display: none; }
+  .wideOnly { display: none; }
+  .narrowOnly { display: inline-flex; margin-left: 0; }
+  .play { width: 30px; height: 30px; }
+  .live, .liveOn { height: 26px; padding: 0 10px; }
+  .controls { gap: 12px; overflow-x: auto; scrollbar-width: none; margin-right: -12px; padding-right: 12px; }
+  .controls::-webkit-scrollbar { display: none; }
+  .opt, .optOn { height: 28px; min-width: 32px; padding: 0 9px; }   /* still a fingertip tall */
+  .iconBtn { width: 30px; height: 28px; }
+  .gripStart, .gripEnd { width: 16px; }
+  .gripStart::after, .gripEnd::after { left: 5px; }
+}

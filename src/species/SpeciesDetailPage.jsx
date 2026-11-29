@@ -27,6 +27,7 @@ import {
   resolveGBIFToINat,
   resolveInatId,
 } from './speciesService.js'
+import DateWindowBar from '../components/timebar/DateWindowBar.jsx'
 import styles from './SpeciesDetailPage.module.css'
 import BuiltByCredit from '../components/BuiltByCredit.jsx'
 
@@ -759,48 +760,8 @@ const MS_PER_DAY = 86400000
 function MapTimeSlider({ value, onChange }) {
   const today = new Date().toISOString().split('T')[0]
   const thirtyAgo = new Date(Date.now() - 30 * MS_PER_DAY).toISOString().split('T')[0]
-  const totalDays = 30
-
-  const dateToDay = (d) => Math.round((new Date(d + 'T12:00:00') - new Date(thirtyAgo + 'T12:00:00')) / MS_PER_DAY)
-  const dayToDate = (day) => new Date(new Date(thirtyAgo + 'T12:00:00').getTime() + day * MS_PER_DAY).toISOString().split('T')[0]
-  const fmt = (d) => { try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) } catch { return d } }
-
-  const loDay = value.start ? Math.max(0, dateToDay(value.start)) : 0
-  const hiDay = value.end ? Math.min(totalDays, dateToDay(value.end)) : totalDays
-  const loPct = (loDay / totalDays) * 100
-  const hiPct = (hiDay / totalDays) * 100
-
-  return (
-    <div className={styles.tsBlock}>
-      <div className={styles.tsSlider}>
-        <span className={styles.tsLabel}>{fmt(thirtyAgo)}</span>
-        <div className={styles.tsMiddle}>
-          {loDay > 0 && <div className={styles.tsThumbLabel} style={{ left: `${loPct}%` }}>{fmt(value.start || thirtyAgo)}</div>}
-          {hiDay < totalDays && <div className={styles.tsThumbLabel} style={{ left: `${hiPct}%` }}>{fmt(value.end || today)}</div>}
-          <div className={styles.tsFill} style={{ left: `${loPct}%`, right: `${100 - hiPct}%` }} />
-          <input
-            type="range"
-            className={`${styles.tsTrack} ${styles.tsTrackLo}`}
-            min={0} max={totalDays} value={loDay}
-            onChange={e => {
-              const day = Math.min(parseInt(e.target.value, 10), hiDay - 1)
-              onChange({ ...value, start: day <= 0 ? thirtyAgo : dayToDate(day) })
-            }}
-          />
-          <input
-            type="range"
-            className={`${styles.tsTrack} ${styles.tsTrackHi}`}
-            min={0} max={totalDays} value={hiDay}
-            onChange={e => {
-              const day = Math.max(parseInt(e.target.value, 10), loDay + 1)
-              onChange({ ...value, end: day >= totalDays ? today : dayToDate(day) })
-            }}
-          />
-        </div>
-        <span className={styles.tsLabel}>{fmt(today)}</span>
-      </div>
-    </div>
-  )
+  // The shared EarthAtlas time bar, docked under the map (components/timebar/DateWindowBar.jsx): the last 30 days.
+  return <DateWindowBar minDate={thirtyAgo} maxDate={today} value={value} onChange={onChange} />
 }
 
 function Header() {

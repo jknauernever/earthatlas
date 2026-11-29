@@ -42,6 +42,8 @@ import {
   computeStats,
   MAG_RAMP,
 } from './quakesService.js'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { timeLabel } from '../components/timebar/timeLabel.js'
 import styles from './QuakesApp.module.css'
 import { SITE_RUNS_NOTE } from '../components/panel/siteRunsNote.js'
 import SiteBrand from '../components/SiteBrand.jsx'
@@ -59,10 +61,11 @@ const DEFAULT_RADIUS = 250
 // Time-range presets — each returns a [start, end] window in ms from now.
 const HOUR = 3.6e6
 const DAY = 24 * HOUR
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone   // quakes are read in the viewer's own time
 const TIME_PRESETS = [
   { id: 'today', label: 'Today', start: () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() } },
-  { id: '24h', label: '24 hours', start: () => Date.now() - DAY },
-  { id: '48h', label: '48 hours', start: () => Date.now() - 2 * DAY },
+  { id: '24h', label: '24 h', start: () => Date.now() - DAY },
+  { id: '48h', label: '48 h', start: () => Date.now() - 2 * DAY },
   { id: 'week', label: 'Week', start: () => Date.now() - 7 * DAY },
   { id: 'month', label: 'Month', start: () => Date.now() - 30 * DAY },
 ]
@@ -279,6 +282,8 @@ export default function QuakesApp() {
   // Below 768px the panel becomes a bottom sheet, which owns collapsing —
   // the desktop caret and its `panelOpen` state sit this one out.
   const isMobile = useIsMobile()
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
   // Live map camera (lat/lng/zoom), tracked on moveend for the shareable URL.
   const [mapView, setMapView] = useState(initialCamera)
   // Skip the first auto-flyTo when we hydrated a camera/location from the URL —
@@ -320,6 +325,34 @@ export default function QuakesApp() {
     for (const e of viewEvents) { if (e.time < min) min = e.time; if (e.time > max) max = e.time }
     return [min, max]
   }, [viewEvents])
+  // Play: the window slides forward through the month, about 30 seconds end to end at 1×.
+  useEffect(() => {
+    if (!playing) return undefined
+    const id = setInterval(() => setRange((r) => {
+      if (!r) return r
+      const max = dataSpan ? dataSpan[1] : Date.now(), min = dataSpan ? dataSpan[0] : max - 30 * DAY
+      const e = Math.min(max, r[1] + ((max - min) / 300) * speed)
+      if (e >= max) setPlaying(false)
+      return [e - (r[1] - r[0]), e]
+    }), 100)
+    return () => clearInterval(id)
+  }, [playing, speed, dataSpan])
+  // The open panel covers the map's left edge: pad the map by its width so the globe sits in the middle of the space
+  // you can actually see (the /inmotion rule, systems/SystemsApp.jsx). Re-checked on collapse and resize.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!mapReady || !map) return undefined
+    const apply = () => {
+      const el = document.querySelector(`.${styles.panel.split(' ')[0]}`)
+      const left = !isMobile && panelOpen && el ? Math.round(el.getBoundingClientRect().right) : 0
+      // Set at once, not eased: this page flies the camera on load, and a flight cancels an eased padding change.
+      if (map.getPadding().left !== left) map.setPadding({ top: 0, right: 0, bottom: 0, left })
+    }
+    apply()
+    window.addEventListener('resize', apply)
+    return () => window.removeEventListener('resize', apply)
+  }, [mapReady, panelOpen, isMobile])
+
 
   useEffect(() => {
     if (!dataSpan) return
@@ -565,16 +598,6 @@ export default function QuakesApp() {
     if (preset) setRange([preset.start(), Date.now()])
   }, [])
 
-  const handleRangeInput = useCallback((which, value) => {
-    setActivePreset('custom')
-    setRange((r) => {
-      const base = r || dataSpan || [Date.now() - 30 * DAY, Date.now()]
-      const next = [...base]
-      next[which] = value
-      if (next[0] > next[1]) next[which === 0 ? 1 : 0] = value
-      return next
-    })
-  }, [dataSpan])
 
   // ─── No token guard ───────────────────────────────────────────────────────
   if (!MAPBOX_TOKEN) {
@@ -589,9 +612,35 @@ export default function QuakesApp() {
 
   const sliderMin = dataSpan ? dataSpan[0] : Date.now() - 30 * DAY
   const sliderMax = dataSpan ? dataSpan[1] : Date.now()
+  // ─── The time bar (components/timebar): the window shown ends at the thumb; "Show" is how long it is ───
+  const winLen = range ? range[1] - range[0] : 30 * DAY
+  const atLive = !range || range[1] >= sliderMax - 60000
+  const seekEnd = (end) => { const e = Math.max(sliderMin + Math.min(winLen, HOUR), Math.min(sliderMax, end)); setActivePreset('custom'); setRange([e - winLen, e]) }
+  const showLast = (id) => {
+    if (atLive) return applyPreset(id)   // from now: the preset as it always worked (and the link keeps its short form)
+    const pr = TIME_PRESETS.find((x) => x.id === id), len = Date.now() - pr.start()
+    setActivePreset('custom'); setRange([range[1] - len, range[1]])
+  }
+  const shownPreset = activePreset !== 'custom' ? activePreset
+    : TIME_PRESETS.find((x) => Math.abs(Date.now() - x.start() - winLen) < 2 * 60000)?.id || null
 
   return (
     <div className={styles.container}>
+      {range && (
+        <TimeBar shifted={panelOpen && !isMobile} timeZone={LOCAL_ZONE}
+          label={timeLabel({ at: range[1] / 1000, hours: winLen / HOUR, timeZone: LOCAL_ZONE })}
+          live={atLive} liveLabel="Now" goLiveLabel="Go to now" endLabel="Now"
+          onLive={() => { setPlaying(false); if (shownPreset) applyPreset(shownPreset); else setRange([Date.now() - winLen, Date.now()]) }}
+          playing={playing} onToggle={() => { if (!playing && atLive) seekEnd(sliderMin + winLen); setPlaying((v) => !v) }}
+          onStep={(dir, big) => { setPlaying(false); seekEnd(range[1] + dir * (big ? DAY : HOUR)) }} stepTitle="one hour"
+          min={sliderMin} max={sliderMax} step={60000} minSpan={HOUR}
+          range={range} onRange={([a, b]) => { setPlaying(false); setActivePreset('custom'); setRange([a, b]) }}
+          groups={[
+            { caption: 'Show', value: shownPreset, onChange: showLast, options: TIME_PRESETS.map((x) => ({ value: x.id, label: x.label })) },
+            speedGroup(speed, setSpeed),
+          ]}
+        />
+      )}
       <div className={styles.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
@@ -677,28 +726,6 @@ export default function QuakesApp() {
               </div>
             )}
 
-            {/* Time range */}
-            <div className={styles.field}>
-              <label className={styles.fieldLabel}>Time range</label>
-              <div className={styles.chipRow}>
-                {TIME_PRESETS.map((p) => (
-                  <button key={p.id} className={activePreset === p.id ? styles.chipActive : styles.chip} onClick={() => applyPreset(p.id)}>
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              {dataSpan && range && (
-                <div className={styles.rangeWrap}>
-                  <div className={styles.rangeTrack}>
-                    <input type="range" className={styles.rangeInput} min={sliderMin} max={sliderMax} value={Math.min(Math.max(range[0], sliderMin), sliderMax)} onChange={(e) => handleRangeInput(0, Number(e.target.value))} aria-label="Range start" />
-                    <input type="range" className={styles.rangeInput} min={sliderMin} max={sliderMax} value={Math.min(Math.max(range[1], sliderMin), sliderMax)} onChange={(e) => handleRangeInput(1, Number(e.target.value))} aria-label="Range end" />
-                  </div>
-                  <div className={styles.rangeLabels}>
-                    <span>{fmtTime(range[0])}</span><span>{fmtTime(range[1])}</span>
-                  </div>
-                </div>
-              )}
-            </div>
 
             {/* Stats */}
             <div className={styles.statGrid}>

@@ -108,7 +108,7 @@ export function trailAt(segs, T, hours = 3) {
 
 // ─── Home port ───
 const localDay = (() => {
-  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit', day: '2-digit' })
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' })
   return (sec) => fmt.format(new Date(sec * 1000))
 })()
 

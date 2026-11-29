@@ -16,6 +16,8 @@ import { runWhileAwake, noteActivity } from './activity.js'
 const HOLD_AT_END_MS = 2500
 const FRAMES_PER_SEC = 2 // playback: two tape frames per second, whatever the cadence
 
+let playSpeed = 1   // the time bar's 1× / 2× / 4×, shared by every controller
+
 export class ReplayController {
   /**
    * Pace and window follow the tape's cadence: 2 frames/s (3-hourly → 6 h/s,
@@ -93,6 +95,9 @@ export class ReplayController {
 
   attach(overlay) { this.overlay = overlay; this._apply() }
   subscribe(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn) }
+  // Play speed (1× / 2× / 4×, the time bar's Speed group): one setting for every replay, kept as layers change.
+  get speed() { return playSpeed }
+  setSpeed(x) { playSpeed = x; this._emit() }
   _emit() { for (const fn of this._listeners) fn(this) }
 
   _apply() {
@@ -152,7 +157,7 @@ export class ReplayController {
       this._apply(); this._emit()
       return
     }
-    const next = this.t + (dt / 1000) * this.rate * 3.6e6
+    const next = this.t + (dt / 1000) * this.rate * playSpeed * 3.6e6
     // Don't advance into frames that aren't decoded yet — buffer instead.
     this.tape.prefetch(next, 5)
     if (!this.tape.ready(Math.min(next, this.end_ms))) {

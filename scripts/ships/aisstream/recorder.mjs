@@ -27,7 +27,7 @@
  * BLOB_PREFIX through api/cron/ships-upload-token.js (one-file tokens; the recorder never holds the Blob write token).
  * Uploads retry on every daily check, so days recorded before the endpoint allowed this prefix upload later.
  *
- * Env: AISSTREAM_API_KEY, WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN (each source starts only with its key), DATA_DIR (./data), CRON_SECRET, UPLOAD_TOKEN_URL, BLOB_PREFIX,
+ * Env: RECORDER_ROLE (primary | standby; see ROLE below), AISSTREAM_API_KEY, WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN (each source starts only with its key), DATA_DIR (./data), CRON_SECRET, UPLOAD_TOKEN_URL, BLOB_PREFIX,
  *      ROTATE_SECONDS (3600; a smaller value only for local tests), RAW_KEEP_DAYS (7), DISK_HIGH_PCT (85), DISK_TARGET_PCT (70), PYTHON (python3)
  * Run:  AISSTREAM_API_KEY=… node recorder.mjs
  */
@@ -44,7 +44,15 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DATA = path.resolve(process.env.DATA_DIR || path.join(HERE, 'data'))
 const CRON_SECRET = process.env.CRON_SECRET || ''
 const TOKEN_URL = process.env.UPLOAD_TOKEN_URL || 'https://earthatlas.org/api/cron/ships-upload-token'
-const BLOB_PREFIX = process.env.BLOB_PREFIX || 'ships/bake-inputs/salish-v6/aisstream'
+// Two recorders run the same code (2026-11-29, after a 3.5-day outage of the only one): the PRIMARY and a STANDBY on another
+// machine (RECORDER_ROLE=standby). Both record everything. The standby keeps its day files under its own prefix
+// (…/aisstream-b; scripts/ships/bake-ais/fetch_aisstream_points.py merges the two, so a gap in one is filled by the other),
+// builds no track packs, and publishes the site's live snapshot only while the primary's heartbeat is older than
+// TAKEOVER_SECONDS. Each writes a small heartbeat every minute (ships/live/recorder-a.json primary, recorder-b.json
+// standby); api/cron/aisstream-guard.js and the standby read those.
+const ROLE = process.env.RECORDER_ROLE === 'standby' ? 'standby' : 'primary'
+const STANDBY = ROLE === 'standby'
+const BLOB_PREFIX = process.env.BLOB_PREFIX || (STANDBY ? 'ships/bake-inputs/salish-v6/aisstream-b' : 'ships/bake-inputs/salish-v6/aisstream')
 const ROTATE_S = Number(process.env.ROTATE_SECONDS || 3600)
 const RAW_KEEP_DAYS = Number(process.env.RAW_KEEP_DAYS || 7)   // was 30: with two AIS feeds that filled the 1 GB volume (outage 2026-11-25 → 11-29)
 const DISK_HIGH = Number(process.env.DISK_HIGH_PCT || 85), DISK_TARGET = Number(process.env.DISK_TARGET_PCT || 70)
@@ -52,7 +60,10 @@ const STARTED_AT = new Date().toISOString()
 const PYTHON = process.env.PYTHON || 'python3'
 const TRACKS_PREFIX = process.env.TRACKS_PREFIX || 'ships/tracks/aisstream-v1'
 const LIVE_PATH = process.env.LIVE_PATH || 'ships/live/salish-v6.json'
-const LIVE_EVERY_MS = 60_000, LIVE_KEEP_S = 24 * 3600, TRAIL_S = 60 * 60   // 60 min (Josh 2026-10-23): boats aisstream.io hears only every 10–20 min still get a line
+const HEARTBEAT_PATH = process.env.HEARTBEAT_PATH || `ships/live/recorder-${STANDBY ? 'b' : 'a'}.json`
+const PRIMARY_HEARTBEAT_URL = process.env.PRIMARY_HEARTBEAT_URL || 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/ships/live/recorder-a.json'
+const TAKEOVER_S = Number(process.env.TAKEOVER_SECONDS || 180)
+const LIVE_EVERY_MS = Number(process.env.LIVE_EVERY_SECONDS || 60) * 1000 /* a smaller value only for local tests */, LIVE_KEEP_S = 24 * 3600, TRAIL_S = 60 * 60   // 60 min (Josh 2026-10-23): boats aisstream.io hears only every 10–20 min still get a line
 // salish-v6 (scripts/ships/bake-ais/region.py): W -126.2 S 47.0 E -122.05 N 49.6. aisstream corners are [lat, lon].
 const BOX = { w: -126.2, s: 47.0, e: -122.05, n: 49.6 }
 const FLUSH_MS = 5_000
@@ -349,17 +360,50 @@ function liveSnapshot() {
   return { version: 'live-v2', source: 'aisstream.io + Open Waters AIS + Washington State Ferries', box: BOX,
     sourceUrls: { aisstream: 'https://aisstream.io', openwaters: 'https://openwaters.io/ais/#license', wsf: 'https://wsdot.wa.gov/travel/washington-state-ferries' },
     generated: new Date().toISOString(), lastMessageAt: ais.lastMessageAt || null, connected: !!ais.connected, sources: health,
-    startedAt: STARTED_AT, disk: disk(),   // read by data-watchdog.yml and api/cron/aisstream-guard.js
+    startedAt: STARTED_AT, disk: disk(), recorder: ROLE,   // read by data-watchdog.yml and api/cron/aisstream-guard.js
     fields: ['mmsi', 't', 'lon', 'lat', 'sog', 'cog', 'heading', 'status', 'cls', 'name', 'vessel_type', 'length', 'src'], ships, trails, extras: ext,
     // vessels by source fleet (every MMSI a non-AIS source has reported), whatever source has the newest position
     fleets: Object.fromEntries(Object.entries(sourceMmsis).map(([k, v]) => [k, [...v]])) }
+}
+// Heartbeat: who this recorder is and that it is alive, without the ships. The standby decides from the primary's whether to
+// publish the site's snapshot; the guard cron alerts and restarts from both.
+let hbToken = null, hbTokenAt = 0
+let covering = false, primarySeenAt = null, primaryCheckedOk = false   // standby only
+async function checkPrimary() {
+  try {
+    const r = await fetch(`${PRIMARY_HEARTBEAT_URL}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+    if (r.status === 404) { primarySeenAt = null; primaryCheckedOk = true }   // no heartbeat ever written: nothing proves a primary is running
+    else if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    else { primarySeenAt = (await r.json()).generated || null; primaryCheckedOk = true }
+  } catch (e) {
+    // The heartbeat could not be read (Blob trouble, network): that says nothing about the primary. Keep the last decision.
+    log('primary heartbeat unreadable', e.message.slice(0, 120)); return
+  }
+  const age = primarySeenAt ? (Date.now() - Date.parse(primarySeenAt)) / 1000 : Infinity
+  const now = age > TAKEOVER_S
+  if (now !== covering) log(now ? `TAKING OVER the live snapshot: primary heartbeat ${primarySeenAt || 'missing'}` : `standing down: primary heartbeat ${primarySeenAt}`)
+  covering = now
+}
+async function publishHeartbeat() {
+  if (!hbToken || Date.now() - hbTokenAt > 60 * 60_000) { hbToken = await tokenFor(HEARTBEAT_PATH); hbTokenAt = Date.now() }
+  const ais = health.aisstream || {}
+  const hb = { recorder: ROLE, generated: new Date().toISOString(), startedAt: STARTED_AT, disk: disk(), sources: health, lastMessageAt: ais.lastMessageAt || null,
+    ships: latest.size, ...(STANDBY ? { covering, primarySeenAt } : {}) }
+  const { put } = await import('@vercel/blob/client')
+  await put(HEARTBEAT_PATH, JSON.stringify(hb), { access: 'public', token: hbToken, contentType: 'application/json' })
 }
 let liveBusy = false, lastLiveError = '', liveErrorRepeats = 0
 async function publishLive() {
   if (liveBusy) return
   liveBusy = true
   try {
-    const body = JSON.stringify(liveSnapshot())
+    if (CRON_SECRET) {
+      if (STANDBY) await checkPrimary()
+      await publishHeartbeat().catch((e) => { hbToken = null; log('heartbeat failed', e.message.slice(0, 160)) })
+      // The standby writes the site's snapshot only while it is covering for the primary.
+      if (STANDBY && !covering) { liveBusy = false; return }
+    }
+    const body = JSON.stringify({ ...liveSnapshot(), ...(STANDBY ? { covering: true, primarySeenAt } : {}) })
     // The local copy is a convenience; the upload below must go out even when the volume can't be written.
     guard('live.json', () => { fs.writeFileSync(path.join(DATA, 'live.json.tmp'), body); fs.renameSync(path.join(DATA, 'live.json.tmp'), path.join(DATA, 'live.json')) })
     if (CRON_SECRET) {
@@ -400,7 +444,7 @@ async function buildPack(day, final) {
   for (const f of fs.readdirSync(path.join(DATA, 'tracks', day))) if (f !== name && f.endsWith('.pack')) fs.rmSync(path.join(DATA, 'tracks', day, f), { force: true })
 }
 async function packToday() {
-  if (packBusy) return
+  if (packBusy || STANDBY) return   // track packs are the primary's; the merged day files heal a primary gap the next day
   packBusy = true
   try { await buildPack(new Date().toISOString().slice(0, 10), false) } catch (e) { log('pack failed', e.message.slice(0, 300)) }
   packBusy = false
@@ -430,7 +474,7 @@ async function daily() {
     // 1b. final track pack for every compacted day whose pack is missing, not final, or not uploaded yet (retries daily)
     let tIdx = {}
     try { tIdx = JSON.parse(fs.readFileSync(path.join(DATA, 'tracks', 'index.json'), 'utf8')).days || {} } catch {}
-    for (const f of fs.readdirSync(pointsDir).filter((f) => f.endsWith('.parquet')).sort()) {
+    for (const f of STANDBY ? [] : fs.readdirSync(pointsDir).filter((f) => f.endsWith('.parquet')).sort()) {
       const day = f.slice(0, 10)
       const e = tIdx[day]
       if (e?.final && (e.pack || !CRON_SECRET)) continue
@@ -475,7 +519,7 @@ function shutdown(sig) {
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT', () => shutdown('SIGINT'))
 
-log('recorder starting; data', DATA, 'box', JSON.stringify(BOX), 'uploads', CRON_SECRET ? BLOB_PREFIX : 'off', 'identities', identity.size)
+log('recorder starting;', ROLE, '; data', DATA, 'box', JSON.stringify(BOX), 'uploads', CRON_SECRET ? BLOB_PREFIX : 'off', 'identities', identity.size)
 aisstream.start(ctx)
 wsf.start(ctx)
 openwaters.start(ctx)

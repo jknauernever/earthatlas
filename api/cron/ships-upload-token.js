@@ -29,10 +29,11 @@ const CT_POINTER = 'ships/ct-voyages/latest.json'
 const ST_FILE = /^shiptraffic\/overlap-v\d+\/\d{4}-(0[1-9]|1[0-2])\/((grid|closepasses)\.json|ships-[0-9a-f]{12}\.bin\.gz)$/
 const ST_INDEX = /^shiptraffic\/overlap-v\d+\/index\.json$/
 // aisstream recorder (scripts/ships/aisstream/recorder.mjs): one NOAA-shaped Parquet per recorded UTC day + small index/status.
-const AIS_DAY = /^ships\/bake-inputs\/salish-v\d+\/aisstream\/points\/\d{4}-\d{2}-\d{2}\.parquet$/
-const AIS_SMALL = /^ships\/bake-inputs\/salish-v\d+\/aisstream\/(index|status)\.json$/
+const AIS_DAY = /^ships\/bake-inputs\/salish-v\d+\/aisstream(-b)?\/points\/\d{4}-\d{2}-\d{2}\.parquet$/
+const AIS_SMALL = /^ships\/bake-inputs\/salish-v\d+\/aisstream(-b)?\/(index|status)\.json$/
 // The recorder's live snapshot (latest position per ship, rewritten every 60 s) for /whalewatch's LIVE view.
-const AIS_LIVE = /^ships\/live\/salish-v\d+\.json$/
+// salish-vN.json: the site's live snapshot. recorder-a/b.json: each recorder's one-minute heartbeat (primary / standby).
+const AIS_LIVE = /^ships\/live\/(salish-v\d+|recorder-[ab])\.json$/
 // The recorder's /ships track packs, one folder per UTC day: tracks-HHMM.pack while the day is recorded (a new name each
 // hour, so cached copies never go stale), tracks.pack once it ends. Listed in ships/tracks/aisstream-vN/index.json (INDEX).
 const AIS_PACK = /^ships\/tracks\/aisstream-v\d+\/\d{4}-\d{2}-\d{2}\/tracks(-\d{4})?\.pack$/

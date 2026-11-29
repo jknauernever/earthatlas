@@ -37,7 +37,15 @@ kind of failure turns up, with how it was settled. Verdicts:
 stopped: the Fly.io app `earthatlas-aisstream` (one machine, 256 MB, volume `aisdata` mounted at `/data`), running
 `scripts/ships/aisstream/recorder.mjs`. It holds live connections to aisstream.io and Open Waters, polls Washington State
 Ferries, writes hourly files to the volume, builds a day file after midnight UTC, and uploads a live snapshot to Blob
-every 60 seconds. "Down" means that snapshot is 10+ minutes old.
+every 60 seconds.
+
+There are two, running the same code: the **primary** (`earthatlas-aisstream`, region sjc) and the **standby**
+(`earthatlas-aisstream-b`, region lax, `RECORDER_ROLE=standby`). Both record everything. Each writes a heartbeat to Blob
+every minute (`ships/live/recorder-a.json`, `recorder-b.json`). The standby keeps its day files in its own folder
+(`…/aisstream-b`; the daily build merges the two) and publishes the site's snapshot only while the primary's heartbeat
+is more than 3 minutes old. "Down" means a recorder's heartbeat is 10+ minutes old. One down with the other recording
+loses nothing; both down loses every minute. The same code and feeds run on both, so comparing their logs separates a
+machine problem (one fails) from a code or upstream problem (both fail the same way).
 
 Who does what when it stops:
 
@@ -58,7 +66,8 @@ Who does what when it stops:
 | Machine `started`, log shows the process alive but `live publish failed` with 401/403 or `upload token` errors | uploads_failing | none | `CRON_SECRET` on Fly no longer matches Vercel, or the upload endpoint changed. Recording to the volume continues, so no data is lost yet. |
 | Machine `started`, sources reconnecting in a loop, snapshot still being published | upstream_down | none | aisstream.io or Open Waters outage. The snapshot stays fresh, so this normally never reaches triage. |
 | Exit code 1 at start with a JS `SyntaxError` / `ReferenceError` / missing module right after a new image | bad_deploy | none | Next step: redeploy the previous good commit. |
-| Nothing readable (`fly.errors` has 401/403) | unknown | none | The Fly token in Vercel (`FLY_API_TOKEN`) is missing, revoked or expired. Say so. |
+| Nothing readable (`fly.errors` has 401/403) | unknown | none | The Fly token in Vercel (`FLY_API_TOKEN` primary, `FLY_API_TOKEN_B` standby) is missing, revoked or expired. Say so. |
+| Both recorders failing the same way at the same time | as the log says | none | Shared cause: the code (a deploy went to both), a feed, `CRON_SECRET`, or the upload endpoint. A restart of one will not help. |
 
 ## Ignore
 

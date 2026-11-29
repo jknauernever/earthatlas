@@ -224,26 +224,50 @@ jobs:
               gen = dt.datetime.fromisoformat(live['generated'].replace('Z', '+00:00'))
               last = dt.datetime.fromisoformat(live['lastMessageAt'].replace('Z', '+00:00')) if live.get('lastMessageAt') else gen
               mins = int((now - min(gen, last)).total_seconds() // 60)
+              # Two recorders since 2026-11-29: a primary and a standby that publishes the snapshot while the primary is
+              # silent. Each writes a heartbeat every minute; one that never existed (404) is skipped.
+              def heartbeat(name):
+                  try:
+                      hb = get(url.rsplit('/', 1)[0] + f'/recorder-{name}.json')
+                      return hb, int((now - dt.datetime.fromisoformat(hb['generated'].replace('Z', '+00:00'))).total_seconds() // 60)
+                  except Exception as e:
+                      return None, None
+              hb_a, mins_a = heartbeat('a')
+              hb_b, mins_b = heartbeat('b')
+              covered = mins < 20 and mins_a is not None and mins_a >= 20   # the standby is publishing for a silent primary
+              if covered:
+                  mins = mins_a
           except Exception as e:
               alert(title, [f'Could not read {url}: {e}'], f'read-error-{now.date()}-{now.hour}')
           else:
               if mins >= 20:
-                  alert(title, [f'Newest live snapshot {live["generated"]}, last aisstream message {live.get("lastMessageAt")} '
+                  alert(title, [(f'The primary recorder has sent no heartbeat for **{mins} minutes**. The standby is publishing the live '
+                                 f'snapshot ({live["generated"]}), so the site is current and nothing is being lost.') if covered else
+                                f'Newest live snapshot {live["generated"]}, last aisstream message {live.get("lastMessageAt")} '
                                 f'(**{mins} minutes** ago; alert after 20). Ships seen in the last 24 h: {len(live.get("ships", []))}.', url, '',
                                 'Check: `fly logs -a earthatlas-aisstream` and `fly status -a earthatlas-aisstream`; restart with '
                                 '`fly apps restart earthatlas-aisstream`. Every minute without data is lost (aisstream keeps no history). '
                                 'Closes itself when the snapshot is fresh again.'], f'stale-{gen.isoformat()}')
               else:
                   resolve(title, f'Recording again: live snapshot {live["generated"]}.')
+              stitle = 'Recording stopped: standby aisstream recorder (live AIS)'
+              if mins_b is not None and mins_b >= 20:
+                  alert(stitle, [f'The standby recorder (Fly app earthatlas-aisstream-b) has sent no heartbeat for **{mins_b} minutes**. '
+                                 'The primary is unaffected; this is the backup that covers a primary outage.',
+                                 'Check: `fly status -a earthatlas-aisstream-b` and `fly logs -a earthatlas-aisstream-b`. Closes itself when it records again.'],
+                        f'standby-stale-{hb_b["generated"]}')
+              elif mins_b is not None:
+                  resolve(stitle, f'Standby recording again: heartbeat {hb_b["generated"]}.')
 
               # 3b. The recorder's disk. A full volume stopped it for 3.5 days (2026-11-25). The recorder now deletes old
               #     uploaded days on its own at 85 %, so 70 %+ here means that is not keeping up and the volume needs growing.
               dtitle = 'Disk filling up: aisstream recorder (live AIS)'
-              disk = live.get('disk') or {}
+              disks = [(n, (h or {}).get('disk') or {}) for n, h in (('primary', hb_a or live), ('standby', hb_b))]
+              who, disk = max(disks, key=lambda d: d[1].get('usedPct') or 0)
               if (disk.get('usedPct') or 0) >= 70:
-                  alert(dtitle, [f'The recorder volume is **{disk["usedPct"]}% full** ({disk.get("freeMb")} MB free of {disk.get("totalMb")} MB).',
+                  alert(dtitle, [f'The {who} recorder volume is **{disk["usedPct"]}% full** ({disk.get("freeMb")} MB free of {disk.get("totalMb")} MB).',
                                  'It deletes old days that are already on Blob at 85%. If this keeps rising, grow the volume: '
-                                 '`fly volumes extend <volume id> -s <GB> -a earthatlas-aisstream`, then restart the machine. '
+                                 '`fly volumes extend <volume id> -s <GB> -a <app>` (earthatlas-aisstream primary, earthatlas-aisstream-b standby), then restart the machine. '
                                  'Closes itself when use is back under 70%.'], f'disk-{now.date()}')
               elif disk.get('usedPct') is not None:
                   resolve(dtitle, f'Disk back to {disk["usedPct"]}% used.')

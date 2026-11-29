@@ -27,6 +27,7 @@ import MapSheet from '../components/MapSheet.jsx'
 import MapSearch from '../components/MapSearch.jsx'
 import GeoSearch from '../components/GeoSearch.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import { useIsMobile } from '../hooks/useMediaQuery'
@@ -711,7 +712,11 @@ export default function WhaleWatchApp() {
       </ShipPicker>
 
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
-      <BasemapMenu basemap="satellite" photos={photos} className={styles.basemapMenu} />
+
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+
+      {mapReady && <MapClip mapRef={mapRef} label="Whale Watch" photos={photos} sources={() => [fleetOn && 'Boat positions: aisstream.io, recorded by EarthAtlas', whalesOn && 'Whale reports: Whale Alert, Orca Network, SalishSea.io'].filter(Boolean)} />}
+      <BasemapMenu basemap="satellite" photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} raise={72} />   {/* above the time bar */}
 
       {startS != null && endS != null && (

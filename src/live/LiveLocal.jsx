@@ -7,6 +7,8 @@ import { fetchRecentINat, fetchRecentEBird } from './liveService'
 import { autoViewCard } from '../lib/shareCard.js'
 import GeoSearch from '../components/GeoSearch.jsx'
 import styles from './LiveGlobe.module.css'
+import MapClip from '../components/clip/MapClip.jsx'
+import clipStyles from '../components/clip/ClipStudio.module.css'
 import localStyles from './LiveLocal.module.css'
 import BuiltByCredit from '../components/BuiltByCredit.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
@@ -538,6 +540,11 @@ export default function LiveLocal() {
     <div className={styles.container}>
       {/* Full-screen map (always mounted, same as /live) */}
       <div ref={containerRef} className={styles.mapWrap} />
+
+      {/* Record a clip of this view (components/clip). The photo thumbnails are this page's own HTML over the map. */}
+      <MapClip mapRef={mapRef} label="Live Local" className={clipStyles.underGear} defaultMode="hold"
+        getDomRoot={() => containerRef.current?.parentElement} domSelector=".live-photo-marker"
+        sources={() => { const from = [...new Set(observationsRef.current.map((o) => o.source).filter(Boolean))]; return [`Observations: ${from.length ? from.join(', ') : 'iNaturalist, eBird'}`] }} />
 
       {/* Photo overlays (same as /live) */}
       {place && photoOverlays.map(p => (

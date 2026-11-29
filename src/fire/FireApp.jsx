@@ -7,6 +7,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { createMeasureTool } from '../lib/measureTool.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import MapSheet from '../components/MapSheet.jsx'
@@ -1960,6 +1961,8 @@ export default function FireApp() {
       <div className={styles.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="FireApp" photos={photos} sources={() => FIRE_LAYERS.filter((l) => visible[l.id] && l.source).map((l) => `${l.label}: ${l.source}`)} />}
 
       {/* Branding */}
       <SiteBrand styles={styles}>
@@ -1981,7 +1984,7 @@ export default function FireApp() {
       </MapSearch>
 
       {/* Basemap picker */}
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       {/* Measure (ruler) — clicks add points while armed; unclick clears */}

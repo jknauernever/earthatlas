@@ -27,6 +27,7 @@ import MapSearch from '../components/MapSearch.jsx'
 import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BRANDS } from '../lib/brand.js'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
@@ -385,6 +386,11 @@ export default function ShorelineApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view (components/clip). Friends' tool on every host, so every clip carries the Friends logo (Josh 2026-11-28). */}
+      {mapReady && (
+        <MapClip mapRef={mapRef} label="Shoreline Ecosystems" photos={photos} brand={FRIENDS_BRAND}
+          sources={['Shoreline habitat and structures: Friends of the San Juans and partners', 'Property data: San Juan County']} />
+      )}
 
       {/* Friends of the San Juans' tool on every host: their logo in the chip, "Powered by EarthAtlas" in the panel */}
       <SiteBrand styles={q} brand={FRIENDS_BRAND}>
@@ -399,7 +405,7 @@ export default function ShorelineApp() {
         />
       </MapSearch>
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
       <WelcomeBox defaultDismissed={!!initialCamera} />
 

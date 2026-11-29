@@ -145,7 +145,7 @@ export default function TimeBar({
   )
   if (mini) {
     // Compact pill (phones, while a popup is open): play and the time only.
-    return <div className={`${styles.bar} ${styles.mini}`} role="region" aria-label="Time controls">{play}<span className={styles.label}>{label}</span></div>
+    return <div className={`${styles.bar} ${styles.mini}`} role="region" aria-label="Time controls">{play}<span className={styles.label} data-time-label>{label}</span></div>
   }
   const steps = (cls) => onStep && (
     <span className={`${styles.steps} ${cls}`}>
@@ -172,7 +172,7 @@ export default function TimeBar({
         {play}
         {steps(styles.wideOnly)}
         <div className={styles.when}>
-          <span className={styles.label} title={labelTitle}>{label}</span>
+          <span className={styles.label} title={labelTitle} data-time-label>{label}</span>
           {sub && <span className={styles.sub}>{sub}</span>}
           {status && <span className={styles.status}>{status}</span>}
         </div>

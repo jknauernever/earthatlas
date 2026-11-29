@@ -128,6 +128,29 @@ machinery (`src/lib/shareCard.js`):
 Never fake the card image — it must be real pixels a user actually saw
 (no-synthetic-data rule applies to previews too).
 
+## 6b. Record a clip (required on every map tool page)
+
+**Every subsite and every customer or partner site has the video tool (Josh, 2026-11-28).** Full write-up, page
+list, branding rules and known gaps: `docs/CLIP_RECORDER.md`.
+
+A video of exactly what the user sees and does: the map, its popups and pins, pans, zooms and clicks, with the
+credits burned into the picture and an end card whose QR code opens the same view.
+
+- Standard map page: one component, under the Share button.
+  `<MapClip mapRef={mapRef} label="Quakes" photos={photos} sources={() => ['Earthquakes: U.S. Geological Survey']} when={() => timeText} />`
+  (`src/components/clip/MapClip.jsx`). `sources` are short "What: Who" credits for the layers that are ON;
+  the time is read from the shared time bar when the page has one (`when` overrides it); A partner's logo is not passed per page: on a partner's host
+  (`src/lib/brand.js`, e.g. explore.sanjuans.org) its white `logo.dark` is burned into the top-left corner of every
+  clip, and "Powered by EarthAtlas" stays top-right. The one exception: a page that is a partner's tool on every
+  address passes `brand` (/shoreline → Friends).
+- The basemap picker moves one slot down: add the global class `ea-below-clip` (index.css) to its class. Column order is
+  share (110) → clip (154) → basemap (198); phones 62 → 106 → 150.
+- Popups and `mapboxgl.Marker` pins are HTML, so `src/lib/clipDomLayer.js` redraws them (boxes, text, images, inline
+  SVG). Not drawn: side panels and legends, CSS gradients, `::before`/`::after` content, form fields. A cross-origin
+  image appears only if its server allows it (CORS).
+- A page with its own canvases over the map (/inmotion) uses `ClipStudio` directly and passes them as `getOverlays`.
+- Engine: `src/lib/clipRecorder.js`. The only Mapbox-specific code is `mapboxBasemapSource()`.
+
 ## 7. Route wiring — the 5 places (required)
 
 It's a client-side React Router SPA (not a multi-page Vite build). To add a

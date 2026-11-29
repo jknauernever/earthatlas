@@ -1,6 +1,7 @@
 /**
- * In-browser clip recorder for /inmotion — captures exactly what the user is
- * looking at (basemap + every overlay canvas) into a shareable video file.
+ * In-browser clip recorder for every EarthAtlas map site (first built for
+ * /inmotion) — captures exactly what the user is looking at (basemap, every
+ * overlay canvas, and the popups and pins on top) into a shareable video file.
  *
  * Pipeline: per output frame, composite the map's WebGL canvas and the 2D
  * overlay canvases into a fixed 1920×1080 canvas (center cover-crop of the
@@ -12,14 +13,15 @@
  *   - MediaRecorder fallback       → .mp4 or .webm, whatever the UA offers
  *
  * The recording ends with a ~2.4 s end card: wordmark, a QR code of the
- * sharer's exact view URL (the URL-state convention means location.href IS
- * the share), and full attribution.
+ * sharer's exact view URL as it stands when the take ends (the URL-state
+ * convention means location.href IS the share), and full attribution.
  *
  * MapLibre hedge: everything vendor-specific is behind the basemap-source
  * seam below. A future MapLibre swap reimplements mapboxBasemapSource() —
  * same shape, zero changes elsewhere in this file or its callers.
  */
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
+import { createDomLayer } from './clipDomLayer.js'
 
 export const CLIP_LENGTHS = [6, 15, 30] // seconds; default handled by the UI
 
@@ -42,9 +44,13 @@ const KEYFRAME_EVERY = FPS * 2
 //                 — reading outside 'render' returns blank without
 //                 preserveDrawingBuffer). Returns an unsubscribe fn.
 // requestFrame(): ask the basemap to paint soon even if idle.
+// container():    the map's element; popups and pin markers inside it are
+//                 redrawn into the clip (clipDomLayer.js). Optional. A page that keeps
+//                 its own HTML over the map adds domSelector (and a wider container).
 export function mapboxBasemapSource(map) {
   return {
     canvas: () => map.getCanvas(),
+    container: () => map.getContainer(),
     onFrame: (cb) => { map.on('render', cb); return () => map.off('render', cb) },
     requestFrame: () => map.triggerRepaint(),
   }
@@ -87,13 +93,17 @@ export class ClipRecorder {
   /**
    * @param {object} opts
    *   basemap     — source from mapboxBasemapSource()
-   *   overlays    — overlay canvas elements, bottom → top draw order
-   *   getBrand    — () => { sourceLine, shareUrl, layerNames } read at start
+   *   overlays    — overlay canvas elements, bottom → top draw order (may be empty)
+   *   getBrand    — () => { sourceLine, shareUrl, siteLabel?, siteUrl?, logoUrl? } read at start.
+   *                 siteLabel: the small caps line under the wordmark on the end card ("IN MOTION").
+   *                 siteUrl:   the address printed under the QR (default: this page's host + path).
+   *                 logoUrl:   a partner logo burned into the top-left corner; ClipStudio sets it from the
+   *                            host's brand (lib/brand.js). "Powered by EarthAtlas" is always drawn top-right.
    *   onProgress  — (elapsedSec, totalSec, phase 'record'|'finish') => void
    */
   constructor({ basemap, overlays, getBrand, onProgress }) {
     this._src = basemap
-    this._overlays = overlays
+    this._overlays = overlays || []
     this._getBrand = getBrand
     this._onProgress = onProgress || (() => {})
     this._canvas = document.createElement('canvas')
@@ -113,6 +123,8 @@ export class ClipRecorder {
     this._support = support
     this._brand = this._getBrand()
     this._qr = await makeQrCanvas(this._brand.shareUrl)
+    this._logo = await loadLogo(this._brand.logoUrl)
+    this._dom = this._src.container ? createDomLayer(this._src.container(), this._src.domSelector) : null
     this._liveFrames = Math.round(seconds * FPS)
     this._seconds = seconds
     this._frame = 0
@@ -157,6 +169,8 @@ export class ClipRecorder {
     this._offFrame?.()
     this._offFrame = null
     cancelAnimationFrame(this._raf)
+    this._dom?.dispose()
+    this._dom = null
   }
 
   // ─── Per-frame capture ────────────────────────────────────────────────────
@@ -193,6 +207,12 @@ export class ClipRecorder {
     this._state = 'finishing'
     this._onProgress(this._seconds, this._seconds, 'finish')
     try {
+      // The QR opens the view the clip ENDS on (the frame frozen behind the end card): every site writes its view
+      // to the address bar as the user moves, so read it again now. The code made at the start is the fallback.
+      try {
+        const endUrl = this._getBrand().shareUrl
+        if (endUrl && endUrl !== this._brand.shareUrl) this._qr = (await makeQrCanvas(endUrl)) || this._qr
+      } catch { /* keep the starting view's code */ }
       // End card over the frozen last frame.
       const last = document.createElement('canvas')
       last.width = OUT_W; last.height = OUT_H
@@ -293,6 +313,8 @@ export class ClipRecorder {
     for (const el of this._overlays) {
       if (el && el.width > 0) this._drawSource(el, cropX, cropY, k, true)
     }
+    // Popups, pin markers and click rings: HTML over the map, redrawn here. Never let it cost the take.
+    try { this._dom?.draw(ctx, base, cropX, cropY, k) } catch { /* this frame goes without them */ }
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     this._drawWatermark()
     this._drawSourceLine()
@@ -342,6 +364,20 @@ export class ClipRecorder {
     ctx.fillStyle = '#67e8f9'
     ctx.font = 'italic 400 24px system-ui, -apple-system, sans-serif'
     ctx.fillText('Atlas', x + preW + earthW, y)
+    this._drawLogo()
+  }
+
+  // Partner logo, top-left, on the same dark backing as the watermark.
+  _drawLogo() {
+    const img = this._logo
+    if (!img) return
+    const ctx = this._ctx
+    const h = 44
+    const w = Math.min(320, h * (img.naturalWidth / img.naturalHeight))
+    ctx.fillStyle = 'rgba(6, 8, 16, 0.55)'
+    roundRect(ctx, 18, 16, w + 28, h + 20, 12)
+    ctx.fill()
+    ctx.drawImage(img, 32, 26, w, h)
   }
 
   // sourceLine may be a function — a playing replay's date changes across the
@@ -356,7 +392,13 @@ export class ClipRecorder {
     const pad = 28
     ctx.font = '400 19px system-ui, -apple-system, sans-serif'
     ctx.textBaseline = 'top'
-    const text = this._sourceText()
+    let text = this._sourceText()
+    // A page with many layers on can outrun the frame: cut at the edge, never run off it.
+    const maxW = OUT_W - pad * 2 - 24
+    if (ctx.measureText(text).width > maxW) {
+      while (text.length > 4 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -4)
+      text = text.replace(/[\s·,]+$/, '') + '…'
+    }
     const w = ctx.measureText(text).width
     const y = OUT_H - pad - 26
     pill(ctx, pad - 12, y - 7, w + 24, 36)
@@ -390,7 +432,7 @@ export class ClipRecorder {
     ctx.fillStyle = '#67e8f9'
     ctx.font = '600 26px system-ui, -apple-system, sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText('IN MOTION', cx, 292)
+    if (this._brand.siteLabel) ctx.fillText(String(this._brand.siteLabel).toUpperCase(), cx, 292)
 
     // QR of the sharer's exact view (white quiet zone for scannability)
     if (this._qr) {
@@ -409,12 +451,13 @@ export class ClipRecorder {
     ctx.fillText('Scan to see this view, live', cx, 712)
     ctx.fillStyle = '#67e8f9'
     ctx.font = '400 26px system-ui, -apple-system, sans-serif'
-    ctx.fillText('earthatlas.org/inmotion', cx, 754)
+    ctx.fillText(this._brand.siteUrl || (window.location.host + window.location.pathname).replace(/\/$/, ''), cx, 754)
 
     ctx.fillStyle = 'rgba(255,255,255,0.6)'
     ctx.font = '400 21px system-ui, -apple-system, sans-serif'
     ctx.fillText(this._sourceText(), cx, OUT_H - 64)
     ctx.textAlign = 'left'
+    this._drawLogo()
     ctx.globalAlpha = 1
   }
 }
@@ -457,6 +500,16 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r)
   ctx.arcTo(x, y, x + w, y, r)
   ctx.closePath()
+}
+
+function loadLogo(url) {
+  if (!url) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => resolve(img.naturalWidth ? img : null)
+    img.onerror = () => resolve(null)
+    img.src = url // same-origin files only (public/brands/…), so the canvas stays readable
+  })
 }
 
 // QR of the share URL, rendered once at start. Dark modules on the white

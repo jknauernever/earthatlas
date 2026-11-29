@@ -24,6 +24,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import MapSearch from '../components/MapSearch.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import SourcesFooter from '../components/panel/SourcesFooter.jsx'
 import { STATUS_WORDS, statusKey } from '../ships/permitStatus.js'
@@ -619,6 +620,8 @@ export default function PermitsApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="PermitTracker" photos={photos} sources={['Permits: U.S. Army Corps of Engineers, Washington State Department of Ecology, U.S. Environmental Protection Agency, San Juan County']} />}
 
       <SiteBrand styles={q}>
         <span className={`${q.subBadge} ${styles.subBadge}`}>PermitTracker</span>
@@ -636,7 +639,7 @@ export default function PermitsApp() {
       {data && <ProjectPicker records={records} layers={LAYERS} picked={selected ? byId.get(selected)?.name : null}
         onPick={(r) => { setPickerOpen(false); openRecord(r.id, true) }} open={pickerOpen} onOpen={setPickerOpen} />}
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       <div className={styles.info}>

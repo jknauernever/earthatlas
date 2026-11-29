@@ -27,6 +27,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import MapSheet from '../components/MapSheet.jsx'
@@ -374,6 +375,8 @@ export default function CarbonApp() {
       <div className={styles.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Carbon" photos={photos} sources={['Biomass carbon: NASA/ORNL Biomass Carbon Density', 'Land cover: ESA WorldCover']} />}
 
       {/* Branding */}
       <SiteBrand styles={styles}>
@@ -390,7 +393,7 @@ export default function CarbonApp() {
       </MapSearch>
 
       {/* Basemap picker */}
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       {/* Control / results panel — floating left panel on desktop, bottom sheet on phones */}

@@ -59,8 +59,8 @@ import { identifyPlumeSource } from './plumeSourceLookup.js'
 import { LAYERS, GROUPS, fmtRun, fmtDay, agoWord, rampGradient, tierSees } from './layerDefs.js'
 import { buildViewFacts } from './viewFacts.js'
 import { TapeVectorField } from './flightField.js'
-import ClipStudio from './ClipStudio.jsx'
-import { captureStill, mapboxBasemapSource } from './clipRecorder.js'
+import ClipStudio from '../components/clip/ClipStudio.jsx'
+import { captureStill, mapboxBasemapSource } from '../lib/clipRecorder.js'
 import ShareControl from '../components/ShareControl.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, photoCreditText } from '../components/basemap/index.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
@@ -2815,7 +2815,7 @@ export default function SystemsApp() {
       const imagery = photoCreditText(photosRef.current)
       return [...activeNow().map((d) => `${d.name}: ${d.sourceName}`), imagery, when].join(' · ')
     }
-    return { sourceLine, shareUrl: window.location.href, layerIds: activeNow().map((d) => d.id) }
+    return { sourceLine, shareUrl: window.location.href, layerIds: activeNow().map((d) => d.id), siteLabel: 'In Motion', fileSlug: 'inmotion' }
   }, [basemap])
 
   // Snapshot of the composited view (branding included) for social cards.

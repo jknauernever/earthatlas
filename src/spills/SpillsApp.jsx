@@ -24,6 +24,7 @@ import MapSearch from '../components/MapSearch.jsx'
 import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter, Loading } from '../components/panel/index.js'
@@ -630,6 +631,8 @@ export default function SpillsApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label={"Fossil Fuel Spills & Releases"} photos={photos} sources={['Spill reports: U.S. Coast Guard National Response Center', 'Pipeline accidents: PHMSA', 'Protected areas: U.S. Geological Survey PAD-US']} />}
 
       <SiteBrand styles={q}>
         <span className={q.subBadge}>Fossil Fuel Spills &amp; Releases</span>
@@ -643,7 +646,7 @@ export default function SpillsApp() {
 
       {card && <div className={styles.cardWrap}>{card}</div>}
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       <MapSheet title="Fossil Fuel Spills & Releases" summary={data ? `${fmtInt(shown.length)} reports · ${yrLabel}` : ''} className={styles.panel}>

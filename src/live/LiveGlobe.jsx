@@ -7,6 +7,8 @@ import { fetchAllRecent } from './liveService'
 import { useQueryParams } from '../hooks/useQueryParams'
 import { autoViewCard } from '../lib/shareCard.js'
 import styles from './LiveGlobe.module.css'
+import MapClip from '../components/clip/MapClip.jsx'
+import clipStyles from '../components/clip/ClipStudio.module.css'
 import BuiltByCredit from '../components/BuiltByCredit.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 
@@ -915,6 +917,11 @@ export default function LiveGlobe() {
   return (
     <div className={styles.container}>
       <div ref={containerRef} className={styles.mapWrap} />
+
+      {/* Record a clip of this view (components/clip). The photo thumbnails are this page's own HTML over the map. */}
+      <MapClip mapRef={mapRef} label="Live" className={clipStyles.underGear} defaultMode="hold"
+        getDomRoot={() => containerRef.current?.parentElement} domSelector=".live-photo-marker"
+        sources={() => { const from = [...new Set(observationsRef.current.map((o) => o.source).filter(Boolean))]; return [`Observations: ${from.length ? from.join(', ') : 'iNaturalist, eBird'}`] }} />
 
       {/* Photo thumbnails */}
       {photoOverlays.map(p => (

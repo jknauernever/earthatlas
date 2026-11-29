@@ -24,6 +24,7 @@ import MapSearch from '../components/MapSearch.jsx'
 import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
@@ -299,6 +300,8 @@ export default function SpillriskApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Oil Spill Scenarios" photos={photos} sources={['Spill model: NOAA Office of Response and Restoration', 'Habitat: Friends of the San Juans, Washington DNR, WDFW']} />}
 
       <SiteBrand styles={q}><span className={q.subBadge}>Oil Spill Scenarios</span></SiteBrand>
       <MapSearch className={q.searchBox}>
@@ -306,7 +309,7 @@ export default function SpillriskApp() {
           proximity={() => { const c = mapRef.current?.getCenter(); return c ? { lng: c.lng, lat: c.lat } : undefined }}
           onSelect={(r) => flyToSearchResult(mapRef.current, r)} />
       </MapSearch>
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       {/* Time bar: play the scenario hour by hour; response milestones marked on the track */}

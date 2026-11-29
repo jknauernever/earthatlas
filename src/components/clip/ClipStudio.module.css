@@ -1,4 +1,4 @@
-/* ClipStudio — record-a-clip UI. Mirrors the dark-glass chrome conventions
+/* ClipStudio — record-a-clip UI, shared by every map site. Mirrors the dark-glass chrome conventions
    (SystemsApp.module.css: basemap toggle / menu panel / modal). */
 
 /* Top-right column: zoom badge (80) → share (110) → clip (154) → basemap (198). */
@@ -118,7 +118,7 @@
 
 /* Preview modal */
 .modalBackdrop {
-  position: fixed; inset: 0; z-index: 40;
+  position: fixed; inset: 0; z-index: 1000;
   background: rgba(4, 6, 12, 0.7);
   display: flex; align-items: center; justify-content: center;
   padding: 20px;
@@ -161,8 +161,14 @@
 .secondaryBtn:hover { background: rgba(255, 255, 255, 0.12); }
 .modalHint { font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.55); margin: 10px 0 0; }
 
-@media (max-width: 640px) {
-  /* Mobile column: search (16) → share (62) → clip (106) → basemap (150). */
+@media (max-width: 768px) {
+  /* Same breakpoint as every page's share and basemap buttons. Mobile column: search (16) → share (62) → clip (106) → basemap (150). */
   .launcher { top: calc(106px + env(safe-area-inset-top, 0px) + var(--ea-avatar-inset, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); }
   .hud { top: calc(104px + env(safe-area-inset-top, 0px)); }
 }
+
+/* Pages without the standard top-right column pass one of these as className.
+   underNav: inside an embedded map, under Mapbox's own zoom/compass control (Explore). */
+.underNav { position: absolute; top: 112px; right: 10px; z-index: 10; }
+/* underGear: /live and /live-local, under their settings gear (top 24, right 28). */
+.underGear { position: absolute; top: 72px; right: 28px; z-index: 11; }

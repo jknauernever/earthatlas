@@ -343,7 +343,7 @@
 }
 
 /* ─── /ships specifics ───────────────────────────────────────────────────── */
-.basemapMenu { top: calc(154px + var(--ea-avatar-inset, 0px)); }                   /* no clip button here: share (110) → basemap (154) */
+/* Top-right column as /inmotion: share (110) → clip (154) → basemap (198), set above. */
 
 /* Ship card internals (VesselCard.jsx; the card shell is in ShipPicker.module.css). */
 .vesselHead { padding: 2px 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); margin-bottom: 4px; }
@@ -381,7 +381,6 @@
 .attribution { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 11px; color: rgba(255, 255, 255, 0.55); }
 
 @media (max-width: 768px) {
-  .basemapMenu { top: calc(106px + env(safe-area-inset-top, 0px) + var(--ea-avatar-inset, 0px)); }  /* search (16) → share (62) → basemap (106) */
   .valRow { grid-template-columns: minmax(0, 1fr) auto; }
   .period { grid-column: 1 / -1; }
 }

@@ -8,6 +8,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import MapSheet from '../components/MapSheet.jsx'
 import { LegendTurndown } from '../components/panel'
@@ -1239,6 +1240,8 @@ export default function ForestMonitor() {
       <div ref={containerRef} className={styles.mapWrap} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Forest Monitor" photos={photos} sources={() => [operaVisible && 'Vegetation disturbance alerts: NASA OPERA DIST-ALERT', commodityVisible && 'Commodity crops: Forest Data Partnership (Google)', ...EXTRA_LAYERS.filter((l) => extraVisible[l.id]).map((l) => l.label)].filter(Boolean)} />}
 
       {/* Branding lockup: two independent links so "Forest Monitor" reliably
           re-opens this view (clears query state, closes modal, etc.) while
@@ -1260,7 +1263,7 @@ export default function ForestMonitor() {
         />
       </MapSearch>
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       {/* Layer panel — floating left panel on desktop, bottom sheet on phones */}

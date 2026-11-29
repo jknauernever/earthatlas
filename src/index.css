@@ -235,6 +235,13 @@ html.ea-signed-in { --ea-avatar-inset: 46px; }
    .mapWrap, etc.) must keep their border-radius but drop overflow:hidden. */
 .mapboxgl-map { overflow: visible !important; border-radius: inherit; }
 .mapboxgl-canvas-container { border-radius: inherit; }
+/* A page with the clip button (components/clip) adds this to its basemap picker, which then sits one slot lower:
+   share (110) → clip (154) → basemap (198); phones share (62) → clip (106) → basemap (150). Doubled class so it
+   wins over each page's own .basemapMenu rule whatever order the stylesheets load in. */
+.ea-below-clip.ea-below-clip { top: calc(198px + var(--ea-avatar-inset, 0px)); }
+@media (max-width: 768px) {
+  .ea-below-clip.ea-below-clip { top: calc(150px + env(safe-area-inset-top, 0px) + var(--ea-avatar-inset, 0px)); }
+}
 /* ─── The one EarthAtlas map-popup frame (Josh 2026-09-27: /inmotion's frame, carried to every site) ───
    A white card with an 8 px corner and a deep shadow over the dark maps; each site's popup HTML supplies its own
    padded body. This used to be copied into every app's CSS module as :global rules — and since every app's CSS

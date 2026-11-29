@@ -694,6 +694,7 @@ export default function ExploreApp({ config }) {
                 whalePaths={whalePaths}
                 initialView={qp.z != null ? { zoom: qp.z } : null}
                 config={{
+                  name: config.name,
                   fallbackColor: config.fallback.color,
                   fallbackEmoji: config.fallback.emoji,
                   defaultZoom: config.defaults.zoom,

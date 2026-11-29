@@ -1,29 +1,42 @@
 /**
- * ClipStudio — the "record a clip" UI for /inmotion.
+ * ClipStudio — the "record a clip" UI, shared by every EarthAtlas map site.
  *
- * Launcher button (top-right, under the basemap picker) → options panel
+ * On a partner's host the partner's logo is added to every clip (lib/brand.js); pages do not pass logos.
+ *
+ * Props: getMap() → the Mapbox map; getBrand() → what is burned into the video (see clipRecorder.js);
+ * getOverlays() → extra canvases over the map (only /inmotion has them); onBeforeRecord(); defaultMode;
+ * className → replaces the launcher's position (default: top-right column, under Share).
+ *
+ * Launcher button (top-right, under the share button) → options panel
  * (length + camera mode) → 3·2·1 countdown → recording HUD → preview modal
  * with Download / native Share. The heavy lifting lives in clipRecorder.js;
  * this component owns the camera during Drift mode and the interaction
  * locking during Hold/Drift so a stray drag can't ruin a take.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ClipRecorder, clipSupport, mapboxBasemapSource, CLIP_LENGTHS } from './clipRecorder'
+import { createPortal } from 'react-dom'
+import { ClipRecorder, clipSupport, mapboxBasemapSource, CLIP_LENGTHS } from '../../lib/clipRecorder.js'
+import { brand as hostBrand } from '../../lib/brand.js'
 import styles from './ClipStudio.module.css'
 
 const MODES = [
   { id: 'drift', label: 'Drift', sub: 'slow auto-rotation' },
   { id: 'hold', label: 'Hold', sub: 'camera stays put' },
-  { id: 'live', label: 'Live', sub: 'you drive the globe' },
+  { id: 'live', label: 'Live', sub: 'you pan, zoom and click' },
 ]
 const CAMERA_HANDLERS = ['dragPan', 'scrollZoom', 'boxZoom', 'dragRotate', 'touchZoomRotate', 'doubleClickZoom', 'keyboard']
 
 const fmtSec = (s) => `0:${String(Math.max(0, Math.round(s))).padStart(2, '0')}`
 
-export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeRecord }) {
+export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand, onBeforeRecord, defaultMode = 'drift', className, getDomRoot, domSelector }) {
+  // On a partner's address (explore.sanjuans.org → Friends of the San Juans; lib/brand.js) the partner's logo is
+  // burned into the top-left corner of every clip, from any page. "Powered by EarthAtlas" stays top-right always.
+  // A new partner needs no clip work: add the brand with a white `logo.dark` and its hosts.
+  // A page that is one partner's tool on every address (/shoreline is Friends') names its own brand, which wins.
+  const getBrand = useCallback(() => { const page = getPageBrand(); return { ...page, logoUrl: page.logoUrl || hostBrand?.logo?.dark || null } }, [getPageBrand])
   const [ui, setUi] = useState('closed') // closed | panel | countdown | recording | finishing | preview | error
   const [seconds, setSeconds] = useState(15)
-  const [mode, setMode] = useState('drift')
+  const [mode, setMode] = useState(defaultMode)
   const [count, setCount] = useState(3)
   const [elapsed, setElapsed] = useState(0)
   const [result, setResult] = useState(null) // { url, blob, ext, mime, name }
@@ -76,8 +89,9 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
     }
 
     const recorder = new ClipRecorder({
-      basemap: mapboxBasemapSource(map),
-      overlays: getOverlays(),
+      // getDomRoot / domSelector: a page's own HTML over the map that lives outside Mapbox's element (/live's photos).
+      basemap: { ...mapboxBasemapSource(map), ...(getDomRoot ? { container: getDomRoot } : {}), domSelector },
+      overlays: getOverlays ? getOverlays() : [],
       getBrand,
       onProgress: (sec, total, phase) => {
         setElapsed(sec)
@@ -93,11 +107,12 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
       cleanup()
       const brand = getBrand()
       const date = new Date().toISOString().slice(0, 10)
-      const slug = brand.layerIds.length ? brand.layerIds.join('-') : 'globe'
+      const site = brand.fileSlug || window.location.pathname.split('/').filter(Boolean)[0] || 'map'
+      const slug = brand.layerIds?.length ? `-${brand.layerIds.join('-')}` : ''
       setResult({
         ...out,
         url: URL.createObjectURL(out.blob),
-        name: `earthatlas-inmotion-${date}-${slug}.${out.ext}`,
+        name: `earthatlas-${site}-${date}${slug}.${out.ext}`,
       })
       setUi('preview')
     } catch (err) {
@@ -109,7 +124,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
     } finally {
       recorderRef.current = null
     }
-  }, [getMap, getOverlays, getBrand, onBeforeRecord, mode, seconds, cleanup])
+  }, [getMap, getOverlays, getBrand, onBeforeRecord, mode, seconds, cleanup, getDomRoot, domSelector])
 
   const download = useCallback(() => {
     if (!result) return
@@ -130,7 +145,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
 
   return (
     <>
-      <div className={styles.launcher}>
+      <div className={className || styles.launcher}>
         <button
           type="button"
           className={ui !== 'closed' ? styles.toggleActive : styles.toggle}
@@ -197,7 +212,9 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
         </div>
       )}
 
-      {ui === 'preview' && result && (
+      {/* The two windows go on the page itself, not inside the map: on Explore the map is one block of a longer page
+          and its sticky filter bar covered a window drawn inside it. */}
+      {ui === 'preview' && result && createPortal(
         <div className={styles.modalBackdrop} onClick={() => setUi('closed')}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <button type="button" className={styles.modalClose} onClick={() => setUi('closed')} aria-label="Close">×</button>
@@ -214,17 +231,19 @@ export default function ClipStudio({ getMap, getOverlays, getBrand, onBeforeReco
               The end card&apos;s QR code opens this exact live view.
             </p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
-      {ui === 'error' && (
+      {ui === 'error' && createPortal(
         <div className={styles.modalBackdrop} onClick={() => setUi('closed')}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <button type="button" className={styles.modalClose} onClick={() => setUi('closed')} aria-label="Close">×</button>
             <div className={styles.modalTitle}>Couldn&apos;t record</div>
             <p className={styles.modalHint}>{error}</p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )

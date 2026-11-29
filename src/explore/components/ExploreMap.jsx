@@ -6,6 +6,8 @@ import { keepPopupOnMap } from '../../lib/popupFit.js'
 import { addJourneyPathLayers, addJourneyStopLayers, setJourneyOnMap, fitJourney } from '../../happywhale/whaleJourney.jsx'
 import { drawWhalePaths } from '../../lib/whalePathsLayer.js'
 import { autoViewCard } from '../../lib/shareCard.js'
+import MapClip from '../../components/clip/MapClip.jsx'
+import clipStyles from '../../components/clip/ClipStudio.module.css'
 import 'mapbox-gl/dist/mapbox-gl.css'
 
 const MAPBOX_TOKEN = mapboxToken
@@ -874,6 +876,9 @@ export default function ExploreMap({ sightings = [], center, activeSpecies, onCe
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {layersReady > 0 && <MapClip mapRef={mapRef} label={config.name} className={clipStyles.underNav}
+        sources={() => { const from = [...new Set(sightingsRef.current.map((s) => s.source).filter(Boolean))]; return from.length ? [`Sightings: ${from.join(', ')}`] : [] }} />}
       <div style={{
         position: 'absolute', bottom: 8, left: 8,
         background: 'rgba(0,0,0,0.55)', color: 'rgba(255,255,255,0.75)',

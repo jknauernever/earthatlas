@@ -852,7 +852,7 @@
 /* ─── Measure (ruler) control — below the basemap picker ─────────────────── */
 .measureCtl {
   position: absolute;
-  top: 198px;
+  top: 242px; /* share (110) → clip (154) → basemap (198) → measure (242) */
   right: 10px;
   z-index: 10;
   display: flex;
@@ -912,7 +912,7 @@
 }
 .measureHintClose:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
 @media (max-width: 640px) {
-  .measureCtl { top: calc(150px + env(safe-area-inset-top, 0px)); }
+  .measureCtl { top: calc(194px + env(safe-area-inset-top, 0px)); }
   .measureHint {
     top: calc(56px + env(safe-area-inset-top, 0px));
     max-width: calc(100vw - 24px);

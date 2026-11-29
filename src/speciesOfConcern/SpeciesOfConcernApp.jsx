@@ -27,6 +27,7 @@ import MapSearch from '../components/MapSearch.jsx'
 import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter, LoadingInline } from '../components/panel/index.js'
 import { SOC_SOURCES, SOC_SOURCES_INTRO, SOC_SOURCES_NOTES } from './socSources.js'
@@ -426,6 +427,8 @@ export default function SpeciesOfConcernApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Species of Concern" photos={photos} sources={['Listed species: Washington Department of Fish and Wildlife, U.S. Fish and Wildlife Service, NOAA Fisheries']} />}
 
       <SiteBrand styles={q}>
         <span className={q.subBadge}>Species of Concern</span>
@@ -448,7 +451,7 @@ export default function SpeciesOfConcernApp() {
         {picked && sel.startsWith('reg:') && <AgencyCard it={picked} radius={radius} unit={unit} onClose={() => setSel(null)} />}
       </SocPicker>
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       <MapSheet title="Species of concern" summary={point ? `${radius} ${unit} · ${WINDOW_WORDS[win]}` : 'Click the map to choose a spot'} className={styles.panel}>

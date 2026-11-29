@@ -27,6 +27,7 @@ import MapSearch from '../components/MapSearch.jsx'
 import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendSwatchRow, SourcesFooter } from '../components/panel/index.js'
 import {
@@ -491,6 +492,8 @@ export default function RisksApp() {
       <div className={q.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Sea-Level Rise Risks" photos={photos} sources={['Flooding: San Juan County / ESA', 'Buildings and property lines: San Juan County']} />}
 
       <SiteBrand styles={q}>
         <span className={q.subBadge}>Sea-Level Rise Risks</span>
@@ -504,7 +507,7 @@ export default function RisksApp() {
         />
       </MapSearch>
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={q.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       <MapSheet title="Sea-level rise" summary={all ? 'All four scenarios' : scenarioShort(scenario)} className={p.panel}>

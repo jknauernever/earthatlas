@@ -23,6 +23,7 @@ import MapSheet from '../components/MapSheet.jsx'
 import MapSearch from '../components/MapSearch.jsx'
 import GeoSearch from '../components/GeoSearch.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import { keepPopupOnMap } from '../lib/popupFit.js'
 import { installHoverTip } from '../lib/mapHoverTip.js'
@@ -2675,6 +2676,19 @@ export default function ShipsApp() {
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks, popups and pins (components/clip). Credits follow the layers that are on. */}
+      {mapReady && (
+        <MapClip mapRef={mapRef} label="Ships" photos={photos}
+          sources={() => [
+            tracksOn && 'Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io',
+            portsOn && 'Ports: NGA World Port Index',
+            darkOn && 'Dark vessels: Global Fishing Watch',
+            slicksOn && 'Oil slicks: SkyTruth Cerulean',
+            offshoreOn && 'Offshore facilities: BOEM, EMODnet, USGS',
+            mpaOn && 'Protected areas: NOAA MPA Inventory',
+            srkwOn && 'Orca critical habitat: NOAA Fisheries, Fisheries and Oceans Canada',
+          ].filter(Boolean)} />
+      )}
 
       {/* Icon dock — default navigation on every screen size (as /inmotion). */}
       {((!isMobile && !panelOpen) || (isMobile && mobileView === 'dock')) && (

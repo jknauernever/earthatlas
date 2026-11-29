@@ -24,6 +24,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import { flyToSearchResult } from '../lib/eaGeoSearch.js'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
+import MapClip from '../components/clip/MapClip.jsx'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import MapSheet from '../components/MapSheet.jsx'
 import { DatasetRow, LegendSwatchRow, SourcesFooter, Loading, SITE_RUNS_NOTE } from '../components/panel/index.js'
@@ -579,6 +580,8 @@ export default function ShipTrafficApp() {
       <div className={styles.mapWrap} ref={containerRef} />
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
+      {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
+      {mapReady && <MapClip mapRef={mapRef} label="Ship Traffic × Whales" photos={photos} sources={['Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io', 'Whale reports: Whale Alert, Orca Network, SalishSea.io, iNaturalist, OBIS']} />}
 
       <SiteBrand styles={styles}>
         <span className={styles.subBadge}>Ship Traffic × Whales</span>
@@ -592,7 +595,7 @@ export default function ShipTrafficApp() {
         />
       </div>
 
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />
 
       <MapSheet title="Ship traffic × whales" className={styles.panel}>

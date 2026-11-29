@@ -12,6 +12,15 @@ Live at earthatlas.org. GitHub: `jknauernever/earthatlas`. Vite + React front en
 - **Never overwrite an existing file without showing Josh what is there first.**
 - **Ask before any sign-in or secret step.** Never invent a credential.
 
+## Reuse before you build
+
+EarthAtlas subsites reuse existing code and UI decisions as much as possible (Josh, 2026-11-28). Before adding a control or pattern to any subsite, find the one other subsites already use and use that. Build new only when nothing fits, and say so.
+
+- Map tools: `docs/MAP_TOOL_CONVENTIONS.md` (URL state, basemap, search, share, route wiring).
+- Anything that moves through time (slider, play, date range, "last N hours"): the shared time bar, `docs/TIME_BAR.md` and `src/components/timebar/`. Never a one-off slider.
+- Left-panel rows, legends and sources: `src/components/panel/`.
+- For a visual redesign, show Josh options before building.
+
 ## Bulk jobs (project form of the global "test small" rule)
 
 Nearly every `npm run ships:*` script, everything under `scripts/bake-*`, and every workflow in `.github/workflows/` is a bulk job.

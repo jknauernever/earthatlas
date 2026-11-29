@@ -91,6 +91,10 @@ effect's cleanup.
   result has one, else the per-type zoom preset) — never a hand-rolled
   `flyTo` with a fixed zoom. Tools that scope a view instead (e.g. /quakes
   radius) keep their own camera logic behind the same GeoSearch UI.
+- **Time:** anything that moves through time (a slider, play, a date range,
+  "last N hours") uses the shared time bar in `src/components/timebar/`. Read
+  `docs/TIME_BAR.md` first: where it sits, what its label says, and how ranges
+  work are settled. Do not build another time control.
 - **Chrome:** dark-glass panels — `rgba(10,14,23,0.85)`, `1px solid
   rgba(255,255,255,0.08)`, `backdrop-filter: blur(8px)`, ~8–10px radius. Root is
   `position: fixed; inset: 0`. Top-left EarthAtlas wordmark + a tool sub-badge;

@@ -16,17 +16,24 @@ Then scripts/ships/aisstream/owarchive-upload.mjs puts them on Blob, where fetch
 Archive limits (tested 2026-11-11): at most one position a minute; a ship sitting still keeps one position every 30 minutes;
 positions implying impossible speeds are dropped by Open Waters; no per-position source (credited as Open Waters AIS, ODbL).
 Needs OPENWATERS_AIS_TOKEN (.env.local). Never prints the token.
+
+A gap in the recorder is filled the same way with its own window and folder (2026-11-29, after the recorder was down
+2026-11-25 14:56 → 2026-11-29 01:29 UTC):
+  OW_WORK=owarchive-2026-11-gap OW_FROM=2026-11-25T14:00:00Z OW_TO=2026-11-29T02:00:00Z OW_FIRST_DAY=2026-11-26 OW_LAST_DAY=2026-11-28
+with that folder's mmsis.json listing the ships to ask; then owarchive-upload.mjs --work owarchive-2026-11-gap adds its days to
+the Blob index.
 """
 import gzip, json, os, sys, time, urllib.error, urllib.parse, urllib.request, datetime as dt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORK = os.path.join(HERE, "cache", "owarchive")
+# OW_WORK: another folder under cache/ for a second window (a gap in the recorder), so the first backfill's cache is left alone.
+WORK = os.path.join(HERE, "cache", os.environ.get("OW_WORK", "owarchive"))
 SHIPS = os.path.join(WORK, "ships")
 POINTS = os.path.join(WORK, "points")
 BOX = dict(w=-126.2, s=47.0, e=-122.05, n=49.6)          # salish-v6 / the recorder's box
 FROM = os.environ.get("OW_FROM", "2026-08-20T00:00:00Z")   # archive start (2026-08-20 ~18:00 UTC)
 TO = os.environ.get("OW_TO", "2026-10-18T00:00:00Z")       # the live recorder takes over
-FIRST_DAY, LAST_DAY = "2026-08-21", "2026-10-17"           # whole days only: Aug 20 starts mid-day
+FIRST_DAY, LAST_DAY = os.environ.get("OW_FIRST_DAY", "2026-08-21"), os.environ.get("OW_LAST_DAY", "2026-10-17")   # whole days only: Aug 20 starts mid-day
 URL = "https://ais.openwaters.io/v1/vessels/{}/track?{}"
 PACE = float(os.environ.get("OW_PACE", "0.6"))   # seconds between request starts per worker (2 workers at 1.1 s ≈ 109/min < their 120)
 _last = [0.0]

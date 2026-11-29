@@ -44,6 +44,7 @@ import {
   MAG_RAMP,
 } from './quakesService.js'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { usePlayback } from '../components/timebar/usePlayback.js'
 import { timeLabel } from '../components/timebar/timeLabel.js'
 import styles from './QuakesApp.module.css'
 import { SITE_RUNS_NOTE } from '../components/panel/siteRunsNote.js'
@@ -327,17 +328,15 @@ export default function QuakesApp() {
     return [min, max]
   }, [viewEvents])
   // Play: the window slides forward through the month, about 30 seconds end to end at 1×.
-  useEffect(() => {
-    if (!playing) return undefined
-    const id = setInterval(() => setRange((r) => {
+  // On the shared clock (components/timebar/usePlayback): the window moves a little on every frame, not in ten jumps a second.
+  usePlayback({ playing, speed, fps: 20, rate: (dataSpan ? dataSpan[1] - dataSpan[0] : 30 * DAY) / 30,
+    onAdvance: (d) => setRange((r) => {
       if (!r) return r
-      const max = dataSpan ? dataSpan[1] : Date.now(), min = dataSpan ? dataSpan[0] : max - 30 * DAY
-      const e = Math.min(max, r[1] + ((max - min) / 300) * speed)
+      const max = dataSpan ? dataSpan[1] : Date.now()
+      const e = Math.min(max, r[1] + d)
       if (e >= max) setPlaying(false)
       return [e - (r[1] - r[0]), e]
-    }), 100)
-    return () => clearInterval(id)
-  }, [playing, speed, dataSpan])
+    }) })
   // The open panel covers the map's left edge: pad the map by its width so the globe sits in the middle of the space
   // you can actually see (the /inmotion rule, systems/SystemsApp.jsx). Re-checked on collapse and resize.
   useEffect(() => {

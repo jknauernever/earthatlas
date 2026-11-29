@@ -58,6 +58,22 @@ Do not reopen these without asking Josh.
 5. **Play speed is 1× / 2× / 4× everywhere.** Use `speedGroup()`. Never list a
    time interval ("10 min", "1 h per step"); what one step covers is the
    site's business.
+5b. **Playback runs on the shared clock, never a site's own timer** (Josh 2026-11-28: playback felt choppy).
+   `usePlayback()` (`src/components/timebar/usePlayback.js`) advances time on the browser's animation frames.
+   - Data that exists at any moment (a boat between two fixes, a sliding window of events): leave `step` out. Time
+     moves a little about 30 times a second and the map follows. `/whalewatch`, `/quakes`.
+   - Data that only exists per step (an hourly model frame, a year of permits): pass `step`. The map changes per
+     step, and the bar still slides between steps: hand the returned `glide` to `<TimeBar glide={glide}>`.
+     `/spillrisk`, `/permits`.
+   - Never write `setInterval` to play a time bar. `/inmotion` keeps its own replay controller, which already runs
+     on animation frames.
+   ```jsx
+   const { glide } = usePlayback({ playing, speed, rate: 8000, onAdvance: (d) => setT((t) => t + d) })
+   ```
+5c. **The bar makes room for the left-hand navigation by measuring it** (Josh 2026-11-29: /inmotion's tall icon dock
+   covered the play button). Every left panel and icon dock carries `data-ea-left-nav` (`MapSheet` adds it for
+   panels; mark a dock yourself). The bar starts to the right of any of them that reach down to it, and takes the
+   full width when they end above it. `shifted` is only the fallback for a page with no marked navigation.
 6. **Quick picks are called "Show".** Not "Show last", not "Time range".
    Labels are short: `24 h`, not `24 hours`.
 7. **One Live / Now pill.** It is both the status (green when showing the

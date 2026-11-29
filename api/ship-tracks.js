@@ -270,6 +270,34 @@ export async function allTracksForMmsi(mmsi, { from: since = null } = {}) {   //
   return { features, months: new Set([...months, ...gfwM]).size + aisD.length, failed }
 }
 
+/**
+ * A boat's newest recorded live-AIS position BEFORE a day ('YYYY-MM-DD'): where it was last heard, for a page that loads
+ * only recent tracks but still draws every boat (/whalewatch loads a week; a boat tied up all week needs its dock).
+ * Walks the recorder's days (from 2026-10-18) newest first and stops at the first day the boat appears in.
+ * → { at (epoch s), lngLat, heading, day } or null when the boat was never recorded before that day.
+ */
+export async function lastPositionForMmsi(mmsi, before) {
+  const days = Object.keys((await aisIndexNow().catch(() => ({ days: {} }))).days || {}).filter((d) => d < before).sort().reverse()
+  let failed = 0
+  for (let i = 0; i < days.length; i += 6) {
+    const chunk = days.slice(i, i + 6)
+    const got = await Promise.all(chunk.map(async (d) => {
+      try { return (await tracksForMmsi(d, mmsi, 'ais')) || [] } catch (err) { failed++; console.error('[ship-tracks] last ais', d, err?.message); return [] }
+    }))
+    for (let k = 0; k < chunk.length; k++) {   // chunk is newest first
+      let best = null
+      for (const f of got[k]) if (f.geometry?.coordinates?.length >= 2 && (!best || f.properties.t1 > best.properties.t1)) best = f
+      if (!best) continue
+      const c = best.geometry.coordinates, n = c.length, [x0, y0] = c[n - 2], [x1, y1] = c[n - 1]
+      const rad = Math.PI / 180
+      const heading = (Math.atan2(Math.sin((x1 - x0) * rad) * Math.cos(y1 * rad),
+        Math.cos(y0 * rad) * Math.sin(y1 * rad) - Math.sin(y0 * rad) * Math.cos(y1 * rad) * Math.cos((x1 - x0) * rad)) / rad + 360) % 360
+      return { last: { at: best.properties.t1, lngLat: [x1, y1], heading, day: chunk[k] }, failed }
+    }
+  }
+  return { last: null, failed }
+}
+
 // Detailed Salish months (NOAA per-minute AIS, scripts/ships/bake-ais/): the Blob index (trackSource.salishIndex) that the
 // ships-noaa-month workflow adds each month NOAA publishes to (docs/SHIPS_ACTIVITY_FUSION.md Part 1, Josh 2026-10-07). Until
 // that index exists, the months / tiles / packs written into trackSource.json by the hand-run bake.
@@ -556,6 +584,18 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', r.local ? LOCAL_CACHE : 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400')
     const { local, ...body } = r
     return res.end(JSON.stringify({ kind, ...body }))
+  }
+  if (searchParams.get('op') === 'last') {
+    const m = searchParams.get('mmsi') || '', before = searchParams.get('before') || ''
+    if (!/^\d{9}$/.test(m)) { res.statusCode = 400; return res.end('bad mmsi') }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(before)) { res.statusCode = 400; return res.end('bad before (YYYY-MM-DD)') }
+    let r
+    try { r = await lastPositionForMmsi(Number(m), before) } catch (e) { console.error('[ship-tracks] last', e?.message); res.statusCode = 502; return res.end('position read failed') }
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json')
+    // Days before `before` do not change once final; the page's &v= key changes when one is rebuilt. A partial read is not cached.
+    res.setHeader('Cache-Control', r.failed ? 'no-store' : 'public, max-age=3600, s-maxage=2592000, stale-while-revalidate=604800')
+    return res.end(JSON.stringify({ mmsi: Number(m), before, last: r.last }))
   }
   if (searchParams.get('op') === 'all') {
     const m = searchParams.get('mmsi') || '', from = searchParams.get('from') || null

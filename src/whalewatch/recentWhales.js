@@ -10,7 +10,7 @@
  * drawn by src/lib/whalePathsLayer.js, Josh 2026-10-26); a dot is drawn only for reports not on a path. In replay the
  * same is shown for the hour picked.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
 import { fetchWhales, whaleName, whaleSourceLabel, whaleCredit, whaleLinkLabel } from '../lib/whales.js'
 import { groupSightings, whalesIn } from '../../lib/whales/precision.js'
@@ -38,7 +38,8 @@ const agoAt = (min, live) => (live ? fmtAgoMin(min) : fmtAgoMin(min).replace(/ a
  * Fetched once per day range.
  */
 export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
-  const [state, setState] = useState({ groups: [], paths: [], fetchedAt: null, error: null, endMs: null })
+  const [error, setError] = useState(null)
+  const lastRef = useRef({ groups: [], paths: [], fetchedAt: null, endMs: null })
   const live = endS == null
   const day = (ms) => new Date(ms).toISOString().slice(0, 10)
   const endMs = live ? null : endS * 1000
@@ -53,9 +54,9 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
       const [from, to] = live ? [day(now - (FETCH_HOURS + 24) * 3600e3), day(now + 86400e3)] : span.split('|')
       try {
         const d = await fetchWhales({ bounds: BOX, from, to, group: 'cetacean', limit: 2000, signal: ac.signal })
-        if (!stop) setRows({ span, sightings: d.sightings || [], fetchedAt: now })
+        if (!stop) { setRows({ span, sightings: d.sightings || [], fetchedAt: now }); setError(null) }
       } catch (e) {
-        if (!stop && e.name !== 'AbortError') setState((s) => ({ ...s, error: String(e.message || e) }))
+        if (!stop && e.name !== 'AbortError') setError(String(e.message || e))
       }
     }
     load()
@@ -63,8 +64,11 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
     return () => { stop = true; ac.abort(); if (id) clearInterval(id) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, span])
-  useEffect(() => {
-    if (rows.span !== span) return
+  // Worked out during render, not in an effect that sets state afterwards (2026-11-28): the effect version drew the map
+  // twice within a few ms whenever the window changed (old reports with the new window, then the right ones), and Mapbox
+  // dropped the second update, so picking "1 h" after a longer window left hours-old reports on the map.
+  const computed = useMemo(() => {
+    if (rows.span !== span) return lastRef.current   // replay: the new span's reports are still loading
     const end = live ? rows.fetchedAt : endMs
     const exact = rows.sightings.filter((s) => s.time_precision === 'exact' && s.observed_at && tOf(s) <= end + 5 * 60e3)
     const paths = chainSightings(exact.filter((s) => end - tOf(s) <= hours * 3600e3))
@@ -78,10 +82,10 @@ export function useRecentWhales(enabled, endS = null, hours = RECENT_HOURS) {
           const newest = g.members.reduce((a, b) => (tOf(b) > tOf(a) ? b : a), g.members[0])
           return { ...g, at, newestMs: tOf(newest) }
         })
-    setState({ groups, paths, fetchedAt: rows.fetchedAt, error: null, endMs: end })
+    return (lastRef.current = { groups, paths, fetchedAt: rows.fetchedAt, endMs: end })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, span, endMs, hours])
-  return state
+  return useMemo(() => ({ ...computed, error }), [computed, error])
 }
 
 /** The nearest recent whale group to a point: { km, group, ageMin } or null. */

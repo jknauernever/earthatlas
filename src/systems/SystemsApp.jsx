@@ -3181,7 +3181,7 @@ export default function SystemsApp() {
       {/* Control panel — floating left panel on desktop, drawer on phones */}
       {/* Icon dock — default navigation on every screen size. */}
       {((!isMobile && !panelOpen) || (isMobile && mobileView === 'dock')) && (
-        <div ref={dockRef} style={{ '--dock-cols': dockCols }} className={`${styles.dock} ${isMobile ? styles.dockMobile : ''}`} role="toolbar" aria-label="Layers">
+        <div ref={dockRef} data-ea-left-nav="" style={{ '--dock-cols': dockCols }} className={`${styles.dock} ${isMobile ? styles.dockMobile : ''}`} role="toolbar" aria-label="Layers">
           <div className={styles.dockTitle}>I want to see…</div>
           <div className={styles.dockMeta}>
             <span className={styles.countChip}>{activeDefs.length} on</span>

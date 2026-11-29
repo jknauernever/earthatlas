@@ -147,7 +147,7 @@ export default function MapSheet({ title, summary, className, children, id, coll
   if (!isMobile) {
     if (desktopCollapse === 'side') {
       return (
-        <aside className={className} aria-label={title} id={id}
+        <aside className={className} aria-label={title} id={id} data-ea-left-nav=""
           // The tab hangs outside the panel's right edge, so the panel can't clip; its body scrolls on its own
           style={{ overflow: 'visible', transform: deskCollapsed ? 'translateX(calc(-100% - 20px))' : 'none', transition: 'transform 0.25s ease' }}>
           <button
@@ -173,6 +173,7 @@ export default function MapSheet({ title, summary, className, children, id, coll
           className={className}
           aria-label={title}
           id={id}
+          data-ea-left-nav=""
           // Inline overrides beat the tool's panel class: shrink to the pill.
           style={{ width: 'auto', minWidth: 0, height: 'auto', minHeight: 0, maxHeight: 'none', padding: 0, overflow: 'hidden' }}
         >
@@ -193,7 +194,7 @@ export default function MapSheet({ title, summary, className, children, id, coll
       )
     }
     return (
-      <aside className={className} aria-label={title} id={id}>
+      <aside className={className} aria-label={title} id={id} data-ea-left-nav="">
         {/* Tools with their own collapse affordance (e.g. /inmotion's
             back-to-icon-dock button) opt out — two stacked collapse
             controls in one corner read as one broken icon. */}

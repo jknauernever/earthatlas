@@ -40,6 +40,7 @@ import { addFriendsHabitat, LAYERS_OF, CLICK_LAYERS } from '../friends/habitatOv
 import { buildFriendsHabitatPopup, installPopupCardHandlers, preloadFriendsContent } from '../friends/habitatPopups.js'
 import q from '../quakes/QuakesApp.module.css'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { usePlayback } from '../components/timebar/usePlayback.js'
 import styles from './PermitsApp.module.css'
 import SiteBrand from '../components/SiteBrand.jsx'
 
@@ -750,15 +751,12 @@ function TimeSpan({ bounds, value, onChange, shown, total }) {
   const isAll = a <= lo && b >= hi
   const len = b - a
   const to = (end) => { const e = Math.max(lo, Math.min(hi, end)); onChange([Math.max(lo, e - len), e]) }
-  useEffect(() => {
-    if (!playing) return undefined
-    const id = setInterval(() => { if (b >= hi) setPlaying(false); else to(b + 1) }, 900 / speed)
-    return () => clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, speed, a, b, hi])
+  // Permits are counted by year, so the map moves a year at a time; the shared clock (components/timebar/usePlayback)
+  // times the steps and the bar slides between them (`glide`).
+  const { glide } = usePlayback({ playing, speed, step: 1, rate: 1 / 0.9, onAdvance: () => { if (b >= hi) setPlaying(false); else to(b + 1) } })
   const every = Math.max(1, Math.ceil((hi - lo) / 7))
   return (
-    <TimeBar shifted={typeof window !== 'undefined' && window.innerWidth > 768}
+    <TimeBar shifted={typeof window !== 'undefined' && window.innerWidth > 768} glide={glide}
       label={a === b ? String(a) : `${a}–${b}`} sub={`${shown} of ${total} records`}
       playing={playing} onToggle={() => { if (!playing && b >= hi) onChange([lo, Math.min(hi, lo + (isAll ? 0 : len))]); setPlaying((v) => !v) }}
       onStep={(dir) => { setPlaying(false); to(b + dir) }} stepTitle="one year"

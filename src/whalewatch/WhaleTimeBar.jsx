@@ -9,7 +9,7 @@ const H = 3600
 // US Pacific time. Not America/Vancouver: British Columbia stopped changing clocks in 2026 and stays on daylight time, so in
 // winter Vancouver's clock is an hour ahead of Washington's (Josh 2026-11-28: the label read 11:08 PM PDT at 10:08 PM PST).
 const ZONE = 'America/Los_Angeles'
-const fmtUTC = (s) => `${String(new Date(s * 1000).getUTCHours()).padStart(2, '0')}:00 UTC`
+const fmtUTC = (s) => `${String(new Date(s * 1000).getUTCHours()).padStart(2, '0')}:${String(new Date(s * 1000).getUTCMinutes()).padStart(2, '0')} UTC`   // minutes run while time plays
 const fmtDay = (s) => new Date(s * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: ZONE })
 export const TRAIL_HOURS = [1, 3, 6, 12, 24]   // quick picks for the hours shown: travel behind each boat and whale reports (Josh 2026-11-28)
 export const MAX_TRAIL_HOURS = 168              // the handles can stretch it to the whole week

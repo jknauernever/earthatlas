@@ -2692,7 +2692,7 @@ export default function ShipsApp() {
 
       {/* Icon dock — default navigation on every screen size (as /inmotion). */}
       {((!isMobile && !panelOpen) || (isMobile && mobileView === 'dock')) && (
-        <div ref={dockRef} id="ships-dock" style={{ '--dock-cols': dockCols }} className={`${styles.dock} ${isMobile ? styles.dockMobile : ''}`} role="toolbar" aria-label="Ship data">
+        <div ref={dockRef} id="ships-dock" data-ea-left-nav="" style={{ '--dock-cols': dockCols }} className={`${styles.dock} ${isMobile ? styles.dockMobile : ''}`} role="toolbar" aria-label="Ship data">
           <div className={styles.dockTitle}>I want to see…</div>
           <div className={styles.dockMeta}>
             <span className={styles.countChip}>{activeCount} on</span>

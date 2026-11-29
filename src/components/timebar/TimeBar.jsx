@@ -105,6 +105,26 @@ function RangeTrack({ min, max, step, minSpan, range, onRange, onDrag }) {
   )
 }
 
+/** A number that slides to each new target over `ms` (linear, on animation frames). ms = 0: the target itself. */
+function useGlided(target, ms) {
+  const [shown, setShown] = useState(target)
+  const from = useRef(target)
+  from.current = shown
+  useEffect(() => {
+    if (!(ms > 0) || target == null || from.current == null || !Number.isFinite(target)) { setShown(target); return undefined }
+    const a = from.current, t0 = performance.now()
+    let raf = 0
+    const frame = (now) => {
+      const k = Math.min(1, (now - t0) / ms)
+      setShown(a + (target - a) * k)
+      if (k < 1) raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return ms > 0 ? shown : target
+}
+
 export default function TimeBar({
   label, sub, status, labelTitle,          // the time on screen; a grey aside; an amber caveat; a tooltip for the label
   live, liveLabel = 'Live', goLiveLabel = 'Go live', onLive,
@@ -114,7 +134,50 @@ export default function TimeBar({
   range, onRange, minSpan = 0,              // a date range: two handles and a band that moves (see RangeTrack)
   groups = [], shifted, mini, docked, className = '',   // docked: in the page flow under a map, not floating over it
   ticks: ownTicks, formatHover, markers = [], note,   // ownTicks: [{ pct, label }]; markers: [{ pct, title, color, past, onClick }]
+  glide = 0,   // ms: while a stepped site plays, slide the handle / band to each new value over this long (usePlayback's `glide`)
 }) {
+  // What the bar DRAWS. The site's value jumps a whole step at a time (an hour, a year); the bar slides there.
+  const shownValue = useGlided(value, glide)
+  const shownA = useGlided(range ? range[0] : undefined, glide), shownB = useGlided(range ? range[1] : undefined, glide)
+  const shownRange = range ? [shownA ?? range[0], shownB ?? range[1]] : range
+  // The bar starts to the right of the left-hand navigation only when that navigation reaches down to it (Josh
+  // 2026-11-29: /inmotion's tall icon dock sat on top of the play button). Measured, not assumed: every left panel and
+  // dock carries data-ea-left-nav (MapSheet does it for panels), and the bar takes the right edge of whichever of them
+  // overlap its own height; a short panel or dock that ends above the bar leaves it the full width. Without any marked
+  // navigation on the page, `shifted` decides as before. Phones: the bar spans the screen.
+  const barRef = useRef(null)
+  const [leftInset, setLeftInset] = useState(null)
+  useEffect(() => {
+    if (mini || docked || typeof ResizeObserver === 'undefined') { setLeftInset(null); return undefined }
+    let raf = 0
+    const ro = new ResizeObserver(() => queue())
+    const measure = () => {
+      raf = 0
+      const bar = barRef.current, host = bar?.offsetParent
+      if (!bar || !host) return
+      ro.disconnect()
+      ro.observe(host)
+      if (window.matchMedia('(max-width: 768px)').matches) { setLeftInset(null); return }
+      const hb = host.getBoundingClientRect(), bb = bar.getBoundingClientRect()
+      let found = false, right = 0
+      for (const el of document.querySelectorAll('[data-ea-left-nav]')) {
+        const r = el.getBoundingClientRect()
+        if (!r.width || !r.height) continue
+        found = true
+        ro.observe(el)
+        if (r.bottom > bb.top - 10 && r.top < bb.bottom && r.right > hb.left) right = Math.max(right, r.right - hb.left)
+      }
+      const next = found ? Math.round(right ? right + 12 : 12) : null
+      setLeftInset((cur) => (cur === next ? cur : next))
+    }
+    const queue = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    const mo = new MutationObserver(queue)   // a dock swapped for a panel, a panel mounted later
+    mo.observe(document.body, { childList: true, subtree: true })
+    window.addEventListener('resize', queue)
+    document.addEventListener('transitionend', queue, true)   // a panel that slides away with a transform
+    queue()
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', queue); document.removeEventListener('transitionend', queue, true) }
+  }, [mini, docked])
   // Space plays, arrows step (shift: the site's bigger step). Not while typing.
   const keys = useRef({})
   keys.current = { onToggle, onStep, docked }
@@ -135,7 +198,7 @@ export default function TimeBar({
   const dragging = useRef(false)
   const tipText = (t) => (formatHover ? formatHover(t) : timeLabel({ at: t / 1000, timeZone }))
   const span = max - min
-  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 100
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((shownValue - min) / span) * 100)) : 100
   const bandPct = windowMs && span > 0 ? Math.min(pct, (windowMs / span) * 100) : 0
 
   const play = (
@@ -167,7 +230,8 @@ export default function TimeBar({
   ))
   let lastLabelPct = -100
   return (
-    <div className={`${styles.bar} ${shifted ? styles.shifted : ''} ${docked ? styles.docked : ''} ${className}`} role="region" aria-label="Time controls">
+    <div ref={barRef} className={`${styles.bar} ${shifted ? styles.shifted : ''} ${docked ? styles.docked : ''} ${className}`} role="region" aria-label="Time controls"
+      style={leftInset != null ? { left: leftInset } : undefined}>
       <div className={styles.top}>
         {play}
         {steps(styles.wideOnly)}
@@ -194,14 +258,14 @@ export default function TimeBar({
           {!range && <div className={styles.fill} style={windowMs ? { left: `${pct - bandPct}%`, width: `${bandPct}%`, minWidth: 4 } : { left: 0, width: `${pct}%` }} />}
         </div>
         {range
-          ? <RangeTrack min={min} max={max} step={step} minSpan={minSpan} range={range} onRange={onRange}
+          ? <RangeTrack min={min} max={max} step={step} minSpan={minSpan} range={shownRange} onRange={onRange}
               onDrag={(part, s, e) => {
                 dragging.current = !!part
                 if (!part) return
                 const at = part === 'start' ? s : part === 'end' ? e : (s + e) / 2
                 setHover({ pct: span > 0 ? ((at - min) / span) * 100 : 0, text: part === 'band' ? `${tipText(s)} – ${tipText(e)}` : tipText(part === 'start' ? s : e) })
               }} />
-          : <input className={styles.scrub} type="range" min={min} max={max} step={step} value={Math.round(value)}
+          : <input className={styles.scrub} type="range" min={min} max={max} step={glide > 0 ? 'any' : step} value={glide > 0 ? shownValue : Math.round(value)}
               onChange={(e) => onSeek(Number(e.target.value))} aria-label="Move through time" aria-valuetext={typeof label === 'string' ? label : undefined} />}
         {markers.map((m, i) => (
           <button key={i} type="button" className={m.past ? styles.markerPast : styles.marker} style={{ left: `calc(8px + (100% - 16px) * ${m.pct / 100})`, '--mk': m.color }}

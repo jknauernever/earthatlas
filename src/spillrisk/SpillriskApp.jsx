@@ -34,6 +34,7 @@ import { RESPONSE_MARKS, RECOVERY_NOTE } from './responseTimes.js'
 import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { usePlayback } from '../components/timebar/usePlayback.js'
 import styles from './SpillriskApp.module.css'
 
 installPopupSheet()
@@ -155,12 +156,10 @@ export default function SpillriskApp() {
   const h = Math.min(hour, maxH)
 
   // ─── Play ────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!playing || !sc) return
-    const ms = SPEEDS.find((s) => s.id === speed)?.ms || 700
-    const t = setInterval(() => setHour((x) => { if (x >= maxH) { setPlaying(false); return x } return x + 1 }), ms)
-    return () => clearInterval(t)
-  }, [playing, speed, sc, maxH])
+  // The model has one frame per hour, so the map moves an hour at a time; the shared clock (components/timebar/usePlayback)
+  // times the steps and the bar slides between them (`glide`).
+  const { glide } = usePlayback({ playing: playing && !!sc, step: 1, rate: 1000 / (SPEEDS.find((s) => s.id === speed)?.ms || 700),
+    onAdvance: () => setHour((x) => { if (x >= maxH) { setPlaying(false); return x } return x + 1 }) })
 
   // ─── Map ─────────────────────────────────────────────────────────────────
   const clickRef = useRef(null)
@@ -314,7 +313,7 @@ export default function SpillriskApp() {
 
       {/* Time bar: play the scenario hour by hour; response milestones marked on the track */}
       {sc && (
-        <TimeBar className={styles.timebarPos}
+        <TimeBar className={styles.timebarPos} glide={glide}
           label={`Hour ${h}`} sub={`since the spill · ${localTime(sc.start, h)} Pacific`}
           playing={playing} onToggle={() => { if (h >= maxH) setHour(0); setPlaying((v) => !v) }}
           onStep={(dir, big) => { setPlaying(false); setHour(Math.max(0, Math.min(maxH, h + dir * (big ? 6 : 1)))) }} stepTitle="one hour"

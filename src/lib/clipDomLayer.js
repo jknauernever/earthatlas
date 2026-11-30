@@ -10,6 +10,9 @@
  * when the popup's content, size or scroll position changes (plus once a second as a backstop). Per frame, each popup
  * or pin costs one position read and one drawImage.
  *
+ * A map inside a popup (the /shoreline property card's little map) is a WebGL canvas: it only copies if that map was
+ * created with `preserveDrawingBuffer: true`; without it the canvas reads back blank.
+ *
  * Not drawn (first version): CSS gradients, ::before/::after content, form field values, video, and transforms on
  * elements INSIDE a popup or pin (a rotation on the pin itself, as Mapbox applies for a ship's heading, is honoured).
  */

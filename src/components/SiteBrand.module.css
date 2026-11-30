@@ -1,12 +1,16 @@
 /* White-label chip (SiteBrand.jsx). Layered on the site's own .branding (position, padding, z-index). */
-.chip.chip { gap: 12px; padding: 8px 14px 8px 12px; border-radius: 10px; }
+/* 4 px above and below the 40 px logo: the chip stays 48 px tall, as it was with a 32 px logo and 8 px, so the panel
+   under it does not have to move. */
+.chip.chip { gap: 12px; padding: 4px 14px 4px 12px; border-radius: 10px; }
 /* .chip.light: beats the site's own .branding background, whichever stylesheet loads last. */
 .chip.light { background: rgba(255, 255, 255, 0.96); border-color: rgba(0, 0, 0, 0.08); color: #111; }
 .chip.light:hover { background: #fff; }
 
 .logoLink { display: block; flex: none; transition: opacity 0.15s ease; }
 .logoLink:hover { opacity: 0.85; }
-.logo { display: block; height: 32px; width: auto; }
+/* 40 px (was 32, Josh 2026-11-30): at 32 a logo's small second line ("of the San Juans") had about 8 px of height on a
+   standard-resolution screen and read thin. A brand's pre-sized copies (lib/brand.js logoSet) are made for this height. */
+.logo { display: block; height: 40px; width: auto; }
 
 .stack {
   display: flex; flex-direction: column; justify-content: center; gap: 4px;

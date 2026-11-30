@@ -16,7 +16,7 @@ import { fetchPermitsJson } from './permitsData.js'
 import { LAW, fmtDate, docHref, permitKindOf, whyItems, calm, whatOf } from './permitLogic.js'
 import { processOf, statusShown } from './process.js'
 import { TIERS } from './review.js'
-import { FACTOR_BY_ID, distanceWords, FRIENDS_LOGO, FRIENDS_PAGE } from './habitat.js'
+import { FACTOR_BY_ID, distanceWords, FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from './habitat.js'
 import { termsIn } from './glossary.js'
 import { official } from './official.js'
 import c from './PermitsReport.module.css'
@@ -215,7 +215,7 @@ export default function PermitsReport() {
                   <td>{f.friends ? <a className={c.src} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">Friends of the San Juans habitat maps</a> : srcLink(x.src)}</td></tr> })}
               </tbody></table>
           )}
-          {(r.near || []).some((x) => FACTOR_BY_ID[x.h]?.friends) && <p className={c.friends}><img src={FRIENDS_LOGO} alt="Friends of the San Juans" /> Habitat maps courtesy of Friends of the San Juans.</p>}
+          {(r.near || []).some((x) => FACTOR_BY_ID[x.h]?.friends) && <p className={c.friends}><img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="Friends of the San Juans" /> Habitat maps courtesy of Friends of the San Juans.</p>}
         </section>
 
         {(r.conditions || []).map((cd) => (

@@ -10,6 +10,8 @@
  *   chip      'dark'  — partner logo in white on the standard dark chip
  *             'light' — partner logo in its own colors on a white chip
  *   logo      { dark, light } — image for each chip style (white-on-transparent / original colors)
+ *   logoSet   optional { dark, light } — path prefix of pre-sized copies `<prefix>40.png`, `80.png`, `120.png` (the chip
+ *             logo is 40 px tall: one file each for 1×, 2× and 3× screens, so the browser never rescales the logo)
  *   logoAlt   organization name, for the logo's alt text
  *   href      the organization's own website (the logo links there)
  *   accent    tool-name color on the light chip (tool badge colors are tuned for the dark chip)
@@ -28,7 +30,15 @@ export const BRANDS = [
     hosts: ['sanjuans.earthatlas.org', 'explore.sanjuans.org'],
     title: 'Salish Sea Explorer',
     chip: 'dark',
-    logo: { dark: '/brands/friends/logo-white.png', light: '/brands/friends/logo-black.png' },
+    // The file Josh supplied 2026-11-30 (1788×1059, white on transparent), with its "Protect this Place" line cut off:
+    // 1351×472. `logo` is that full-size picture (recorded clips, anything large). `logoSet` is the same picture
+    // resized ahead of time to the chip's exact heights, 40 / 80 / 120 px for 1× / 2× / 3× screens (SiteBrand): a
+    // browser shrinking the big file to the chip's height on the fly made the small "of the San Juans" line soft.
+    logo: { dark: '/brands/friends/logo-white-full.png', light: '/brands/friends/logo-black-full.png' },
+    // The 40 px copy (standard-resolution screens) has its partly lit edge pixels made more solid (alpha ^ 0.55): at
+    // 114×40 pixels the second line's strokes are thinner than a pixel and read faint (Josh chose this 2026-11-30).
+    // The 80 and 120 px copies and the full-size file are the artwork untouched.
+    logoSet: { dark: '/brands/friends/logo-white-', light: '/brands/friends/logo-black-' },
     logoAlt: 'Friends of the San Juans',
     href: 'https://sanjuans.org',
     accent: '#0e7490',

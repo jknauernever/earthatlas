@@ -10,7 +10,7 @@
  */
 
 export const FRIENDS_PAGE = 'https://sanjuans.org/our-work/shoreline-science-and-mapping/'
-export const FRIENDS_LOGO = '/hpa/friends-logo.png'
+export { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_LOGO_ATTRS } from '../friends/logo.js'   // the one Friends credit logo
 
 // Popup lists everything within LIST_M; the panel's "near habitat" filter uses NEAR_M.
 export const LIST_M = 300

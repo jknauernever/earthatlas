@@ -197,7 +197,7 @@
 .basemapMenu { position: absolute; top: calc(198px + var(--ea-avatar-inset, 0px)); right: 10px; z-index: 10; }
 /* The shared "Photos: …" line (components/basemap ImageryLine) sits just above the map credits; while the replay
    transport bar shows it would sit behind the bar, so it moves up above it. */
-.imageryLineAboveBar { margin-bottom: 66px; }
+.imageryLineAboveBar { margin-bottom: 90px; }   /* +24 on 2026-11-30: Mapbox's credit box no longer sits under this line */
 .basemapToggle, .basemapToggleActive {
   width: 36px; height: 36px;
   border: 1px solid rgba(255, 255, 255, 0.12);

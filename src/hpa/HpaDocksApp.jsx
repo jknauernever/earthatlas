@@ -35,7 +35,7 @@ installPopupSheet()
 const MAPBOX_TOKEN = mapboxToken
 const DATA_URL = '/hpa/san-juan-docks.geojson'
 const DOCKS_URL = '/hpa/dock-locations.geojson' // scripts/sanjuan-docks/bake-dock-locations.py
-const FRIENDS_BADGE = '/hpa/friends-logo.png' // Friends' black-on-white wordmark (from Josh, 2026-10-06)
+import { FRIENDS_LOGO as FRIENDS_BADGE, FRIENDS_LOGO_SRCSET, FRIENDS_LOGO_ATTRS } from '../friends/logo.js'   // the one Friends credit logo
 const FRIENDS_PAGE = 'https://sanjuans.org/our-work/shoreline-ecosystems/'
 const SJC_AERIALS_PAGE = 'https://gis.sanjuancountywa.gov/arcgis/rest/services/Basemaps/Aerials_2025/MapServer'
 
@@ -286,7 +286,7 @@ function friendsSectionHtml(survey) {
   if (!survey?.length) return ''
   return `<details class="${styles.permit}"><summary>Friends of the San Juans shoreline survey` +
     `${survey.length > 1 ? ` (${survey.length} records)` : ''}</summary>` +
-    `<img class="${styles.friendsBadge}" src="${FRIENDS_BADGE}" alt="Friends of the San Juans">` +
+    `<img class="${styles.friendsBadge}" ${FRIENDS_LOGO_ATTRS} alt="Friends of the San Juans">` +
     survey.map(attrTable).join('') +
     `<div class="${styles.popupCount}">Source: <a class="${styles.popupLink}" href="${FRIENDS_PAGE}" target="_blank" rel="noopener noreferrer">` +
     `Friends of the San Juans shoreline inventory, 2008–2009 ↗</a></div></details>`
@@ -816,7 +816,7 @@ export default function HpaDocksApp() {
             </div>
             {fused && (
               <a className={styles.friendsCredit} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">
-                <img src={FRIENDS_BADGE} alt="" />Dock survey data courtesy of Friends of the San Juans
+                <img src={FRIENDS_BADGE} srcSet={FRIENDS_LOGO_SRCSET} alt="" />Dock survey data courtesy of Friends of the San Juans
               </a>
             )}
             {osmMeta && (
@@ -851,7 +851,7 @@ export default function HpaDocksApp() {
             <SourcesFooter sections={sourcesSections} notes={[SITE_RUNS_NOTE]}
               intro={fused && (
                 <a className={styles.friendsCredit} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">
-                  <img src={FRIENDS_BADGE} alt="" />Dock survey data courtesy of Friends of the San Juans
+                  <img src={FRIENDS_BADGE} srcSet={FRIENDS_LOGO_SRCSET} alt="" />Dock survey data courtesy of Friends of the San Juans
                 </a>
               )} />
           </>

@@ -151,6 +151,22 @@ credits burned into the picture and an end card whose QR code opens the same vie
 - A page with its own canvases over the map (/inmotion) uses `ClipStudio` directly and passes them as `getOverlays`.
 - Engine: `src/lib/clipRecorder.js`. The only Mapbox-specific code is `mapboxBasemapSource()`.
 
+## 6c. One credit line on the map (required)
+
+Every map page renders `<ImageryLine photos={photos} mapRef={mapRef} />` (`src/components/basemap`). It is the map's
+only credit line (Josh, 2026-11-30): small type, one row, bottom-right.
+
+- Text: `Photos: <photos on screen> · © Mapbox © OpenStreetMap [© Maxar] · Improve this map`, each part a link.
+- Mapbox's own gray credit box is hidden while the line is on the map. So a source's `attribution` string is no
+  longer shown anywhere: **credit data layers in the left panel** (beside the layer and in the sources list), not
+  on the map.
+- Sentinel-2 photos read "EOxCloudless <year>". EOX's license gives a longer sentence; the short form is Josh's
+  decision (2026-11-30). The full sentence shows on hover and in every site's "How this is sourced" list, which
+  `SourcesFooter` adds on its own ("Base map and photos").
+- Over a shared time bar the line lifts itself above the bar when the two would overlap. No `raise` needed.
+- Photo mode of the clip tool hides the line; the photo's own credits take its place.
+- Photos and videos use the same short photo credit (`photoCreditText`).
+
 ## 7. Route wiring — the 5 places (required)
 
 It's a client-side React Router SPA (not a multi-page Vite build). To add a

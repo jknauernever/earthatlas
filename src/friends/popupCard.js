@@ -12,7 +12,8 @@
  */
 import './popupCard.css'
 
-export const FRIENDS_LOGO_SRC = '/hpa/friends-logo.png'
+import { FRIENDS_LOGO, FRIENDS_LOGO_ATTRS } from './logo.js'
+export const FRIENDS_LOGO_SRC = FRIENDS_LOGO   // the one Friends credit logo (./logo.js)
 export const FRIENDS_SITE = 'https://sanjuans.org/our-work/shoreline-science-and-mapping/'
 
 export function escapeHtml(s) {
@@ -74,7 +75,7 @@ export function buildPopupCard(o) {
   const src = o.source?.credit || o.source?.url
     ? `<div class="fp-src">Source: ${o.source.url ? `<a href="${escapeHtml(o.source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(o.source.credit || 'View the dataset')} &#8599;</a>` : escapeHtml(o.source.credit)}</div>` : '<div class="fp-src"></div>'
   // Friends data always carries the Friends logo
-  const logo = o.friends ? `<a class="fp-friends" href="${FRIENDS_SITE}" target="_blank" rel="noopener noreferrer"><img src="${FRIENDS_LOGO_SRC}" alt="Friends of the San Juans"></a>` : ''
+  const logo = o.friends ? `<a class="fp-friends" href="${FRIENDS_SITE}" target="_blank" rel="noopener noreferrer"><img ${FRIENDS_LOGO_ATTRS} alt="Friends of the San Juans"></a>` : ''
   const btns = o.footerButtons?.length
     ? `<div class="fp-foot-btns">${o.footerButtons.map((b) => `<a class="fp-btn fp-btn-quiet" href="${escapeHtml(b.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(b.label)}</a>`).join('')}</div>` : ''
   return `<div class="fp" style="--accent:${escapeHtml(o.accent || '#0e7490')}">

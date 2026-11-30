@@ -35,6 +35,7 @@ export default function MapClip({ mapRef, label, sources, photos, when, brand, c
     shareUrl: window.location.href,
     siteLabel: label,
     logoUrl: brand?.logo?.dark || null,
+    partnerTitle: brand?.title || null,
   }), [label, brand])
   return <ClipStudio getMap={getMap} getBrand={getBrand} defaultMode={defaultMode} className={className} getDomRoot={getDomRoot} domSelector={domSelector} />
 }

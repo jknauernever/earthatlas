@@ -22,6 +22,30 @@ First built for /inmotion (2026-08-23), made sitewide on 2026-11-28.
   site keeps its map position, zoom, layers and time settings in the address (conventions §1). An open popup comes
   back only on pages that already keep it in the address.
 
+## Photo (added 2026-11-30)
+
+The same button has a **Photo** tab: a still image instead of a video. No new button, so no page needed wiring.
+
+- **Shapes:** Wide 1920×1080, Square 1080×1080, Tall 1080×1920 (`PHOTO_SHAPES`). The picture is the center of the
+  map in that shape; while the tab is open the map shows a dashed outline of that area and dims the rest.
+- **Clean screen:** while the Photo tab is open, everything that will not be in the picture is taken off the
+  screen (left panel, search, time bar, Share and basemap buttons, Mapbox's zoom buttons) and comes back when the
+  tab or panel closes. No page wiring: `clearMapChrome()` in `ClipStudio.jsx` fades out every element that sits
+  over the map except the map, this tool, and a page's own drawn pieces (`getOverlays`, `domSelector`). Mapbox's
+  logo and credit line stay. Elements that do not touch the map (the rest of an Explore page) are left alone.
+  Checked on /ships, /quakes and /whales. The outline is hot pink so it reads on any basemap.
+- **What it shows:** exactly one frame of a clip (map, popups, pins, "Powered by EarthAtlas", partner logo, credits
+  line), plus the view's **QR code in the bottom-right corner**, because a photo has no end card.
+- **Credits** wrap onto up to three lines in a photo (a clip keeps one line), so the time is not cut off in narrow shapes.
+- **Result:** PNG, in a preview window with Download, Copy (pastes into a slide or document) and Share where the
+  device can share files. Works in browsers that cannot record video.
+- **Code:** `capturePhoto()` in `clipRecorder.js` (two passes 450 ms apart so popup images have loaded); the tab,
+  outline and preview are in `ClipStudio.jsx`.
+- **Checked 2026-11-30 (localhost, Josh's Chrome):** /quakes Square with a popup open; /ships Tall and Wide; a 6 s
+  video on /ships still records. Not checked: phones, Safari, Firefox, Copy and Share, a partner host, /inmotion's
+  overlay canvases, /live's photo thumbnails.
+- **Not offered, by decision (Josh, 2026-11-30):** data download (CSV, GeoJSON) and KML / Google Earth files.
+
 ## What is in the picture
 
 | In the video | Not in the video |
@@ -38,7 +62,13 @@ First built for /inmotion (2026-08-23), made sitewide on 2026-11-28.
 - **"Powered by EarthAtlas"**, top-right. Always. Never removed for a partner.
 - **Credits line**, bottom-left: the data on screen as short "What: Who" credits, then the imagery credit, then the
   time the map shows (or today's date). Too long for the frame: it is cut with "…".
-- **Partner logo**, top-left: decided by the site's ADDRESS, not by the page or its data (Josh, 2026-11-28).
+- **The site chip**, top-left, on every photo and video (Josh, 2026-11-30): the page's own upper-left chip,
+  "EarthAtlas | SHIPS". Its tool name and color are read off the chip on screen (`SiteBrand` marks it with
+  `data-site-brand`); a page without that chip gets "EarthAtlas | <label>" from the `label` it passes. On a partner's
+  site the chip is the partner's logo, its site title and the tool name, as on the page. In Photo mode the
+  page's chip is cleared with the rest, and the outline shows the photo's own chip, "Powered by EarthAtlas", credits
+  and QR code where they will land in the chosen shape (`renderPhotoOverlay`). Link-preview share cards (`captureStill`) do not carry it.
+- **Partner logo**, inside that chip (and alone, top-left, on the video end card): decided by the site's ADDRESS, not by the page or its data (Josh, 2026-11-28).
   - On a partner's host (`src/lib/brand.js`: explore.sanjuans.org and sanjuans.earthatlas.org are Friends of the San
     Juans) the partner's white logo (`logo.dark`) is on every clip, from any page.
   - On earthatlas.org there is no partner logo, even on pages that show a partner's data.

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import s from './Panel.module.css'
 import PoweredBy from '../PoweredBy.jsx'
 import LegalLinks from '../LegalLinks.jsx'
+import { PHOTO_SOURCES } from '../basemap/index.js'
 
 /**
  * Bottom of every EarthAtlas left panel: "ⓘ How this is sourced" (opens the site's sources rollup) and the
@@ -71,7 +72,8 @@ export function SourcesModal({ title = 'How this is sourced', intro, sections = 
         </button>
         <h2 className={s.modalTitle} id={titleId}>{title}</h2>
         {intro && <div className={s.modalIntro}>{intro}</div>}
-        {sections.map((sec) => (
+        {/* The base map and its photos are the same on every site: listed once here, after the site's own sources. */}
+        {[...sections, PHOTO_SOURCES].map((sec) => (
           <section key={sec.heading} className={s.modalSection}>
             <h3>{sec.heading}</h3>
             <ul className={s.sourceList}>

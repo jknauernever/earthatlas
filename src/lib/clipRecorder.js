@@ -94,21 +94,25 @@ export class ClipRecorder {
    * @param {object} opts
    *   basemap     — source from mapboxBasemapSource()
    *   overlays    — overlay canvas elements, bottom → top draw order (may be empty)
-   *   getBrand    — () => { sourceLine, shareUrl, siteLabel?, siteUrl?, logoUrl? } read at start.
+   *   getBrand    — () => { sourceLine, shareUrl, siteLabel?, siteUrl?, logoUrl?, partnerTitle?, toolText?, toolColor? } read at start.
+   *                 toolText / toolColor: the tool name on the page's upper-left chip, as shown (ClipStudio reads
+   *                            them); with siteLabel as the fallback they make the chip drawn top-left of every frame.
+   *                 partnerTitle: the partner's site title, drawn beside its logo in that chip.
    *                 siteLabel: the small caps line under the wordmark on the end card ("IN MOTION").
    *                 siteUrl:   the address printed under the QR (default: this page's host + path).
    *                 logoUrl:   a partner logo burned into the top-left corner; ClipStudio sets it from the
    *                            host's brand (lib/brand.js). "Powered by EarthAtlas" is always drawn top-right.
    *   onProgress  — (elapsedSec, totalSec, phase 'record'|'finish') => void
+   *   width, height — the frame size. Video is always 1920×1080; only capturePhoto() passes others.
    */
-  constructor({ basemap, overlays, getBrand, onProgress }) {
+  constructor({ basemap, overlays, getBrand, onProgress, width = OUT_W, height = OUT_H }) {
     this._src = basemap
     this._overlays = overlays || []
     this._getBrand = getBrand
     this._onProgress = onProgress || (() => {})
     this._canvas = document.createElement('canvas')
-    this._canvas.width = OUT_W
-    this._canvas.height = OUT_H
+    this._w = this._canvas.width = width
+    this._h = this._canvas.height = height
     this._ctx = this._canvas.getContext('2d')
     this._state = 'idle'
   }
@@ -297,6 +301,7 @@ export class ClipRecorder {
     const vh = base.clientHeight
     if (!vw || !vh) return
     // Center cover-crop of the viewport at the output aspect.
+    const OUT_W = this._w, OUT_H = this._h
     const outAspect = OUT_W / OUT_H
     let cropW = vw, cropH = vh
     if (vw / vh > outAspect) cropW = vh * outAspect
@@ -318,6 +323,7 @@ export class ClipRecorder {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     this._drawWatermark()
     this._drawSourceLine()
+    this._drawCornerQr()
   }
 
   // Draw one source canvas honoring its backing-store scale and — for the
@@ -352,7 +358,7 @@ export class ClipRecorder {
     ctx.font = 'italic 400 24px system-ui, -apple-system, sans-serif'
     const atlasW = ctx.measureText('Atlas').width
     const w = preW + earthW + atlasW
-    const x = OUT_W - pad - w
+    const x = this._w - pad - w
     const y = pad
     pill(ctx, x - 14, y - 8, w + 28, 40)
     ctx.fillStyle = 'rgba(255,255,255,0.78)'
@@ -364,19 +370,81 @@ export class ClipRecorder {
     ctx.fillStyle = '#67e8f9'
     ctx.font = 'italic 400 24px system-ui, -apple-system, sans-serif'
     ctx.fillText('Atlas', x + preW + earthW, y)
-    this._drawLogo()
+    if (!this._noChip) this._drawSiteChip()
   }
 
-  // Partner logo, top-left, on the same dark backing as the watermark.
+  // The page's own upper-left chip, top-left of every photo and video: "EarthAtlas | SHIPS", or on a partner's
+  // site the partner's logo beside its site title with the tool's name beneath (the same parts as SiteBrand).
+  _drawSiteChip() {
+    const ctx = this._ctx
+    const b = this._brand
+    const F = 'system-ui, -apple-system, sans-serif'
+    const tool = b.toolText || (b.siteLabel ? String(b.siteLabel).toUpperCase() : '')
+    const toolColor = b.toolColor || '#67e8f9'
+    const x0 = 18, y0 = 16, h = 60, padX = 18
+    const back = (w) => { ctx.fillStyle = 'rgba(6, 8, 16, 0.72)'; roundRect(ctx, x0, y0, w, h, 12); ctx.fill() }
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    const img = this._logo
+    if (img) {
+      const lh = 40, lw = Math.min(300, lh * (img.naturalWidth / img.naturalHeight))
+      const title = b.partnerTitle || ''
+      ctx.font = `600 20px ${F}`
+      const titleW = ctx.measureText(title).width
+      ctx.font = `600 14px ${F}`
+      const toolW = ctx.measureText(tool).width
+      const stackW = Math.max(titleW, toolW)
+      back(padX + lw + (stackW ? 16 + stackW : 0) + padX)
+      ctx.drawImage(img, x0 + padX, y0 + (h - lh) / 2, lw, lh)
+      const tx = x0 + padX + lw + 16
+      if (title && tool) {
+        ctx.fillStyle = '#ffffff'; ctx.font = `600 20px ${F}`; ctx.fillText(title, tx, y0 + 21)
+        ctx.fillStyle = toolColor; ctx.font = `600 14px ${F}`; ctx.fillText(tool, tx, y0 + 43)
+      } else if (title || tool) {
+        ctx.fillStyle = title ? '#ffffff' : toolColor
+        ctx.font = `600 ${title ? 20 : 14}px ${F}`
+        ctx.fillText(title || tool, tx, y0 + h / 2)
+      }
+    } else {
+      ctx.font = `600 27px ${F}`
+      const earthW = ctx.measureText('Earth').width
+      ctx.font = `italic 400 27px ${F}`
+      const atlasW = ctx.measureText('Atlas').width
+      ctx.font = `600 16px ${F}`
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px'
+      const toolW = tool ? ctx.measureText(tool).width : 0
+      back(padX + earthW + atlasW + (tool ? 29 + toolW : 0) + padX)
+      const cy = y0 + h / 2 + 1
+      let x = x0 + padX
+      if (tool) {
+        const dx = x + earthW + atlasW + 14
+        ctx.fillStyle = toolColor
+        ctx.fillText(tool, dx + 15, cy)
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'
+        ctx.fillStyle = 'rgba(255,255,255,0.22)'
+        ctx.fillRect(dx, y0 + 18, 1, h - 36)
+      }
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'
+      ctx.fillStyle = '#ffffff'; ctx.font = `600 27px ${F}`; ctx.fillText('Earth', x, cy)
+      x += earthW
+      ctx.fillStyle = '#67e8f9'; ctx.font = `italic 400 27px ${F}`; ctx.fillText('Atlas', x, cy)
+    }
+    ctx.textBaseline = 'top'
+  }
+
+  // End card only: the partner logo, top-left, on the same dark backing as the watermark.
   _drawLogo() {
     const img = this._logo
     if (!img) return
     const ctx = this._ctx
-    const h = 44
-    const w = Math.min(320, h * (img.naturalWidth / img.naturalHeight))
+    // 60 px of a 1080 px frame: at 44 the small second line of a partner's logo ("of the San Juans") was only about
+    // 12 px tall and went soft once the video was compressed (Josh 2026-11-30).
+    const h = 60
+    const w = Math.min(440, h * (img.naturalWidth / img.naturalHeight))
     ctx.fillStyle = 'rgba(6, 8, 16, 0.55)'
     roundRect(ctx, 18, 16, w + 28, h + 20, 12)
     ctx.fill()
+    ctx.imageSmoothingQuality = 'high'   // a large logo file shrunk to 60 px: the default filter leaves thin strokes ragged
     ctx.drawImage(img, 32, 26, w, h)
   }
 
@@ -392,18 +460,47 @@ export class ClipRecorder {
     const pad = 28
     ctx.font = '400 19px system-ui, -apple-system, sans-serif'
     ctx.textBaseline = 'top'
-    let text = this._sourceText()
-    // A page with many layers on can outrun the frame: cut at the edge, never run off it.
-    const maxW = OUT_W - pad * 2 - 24
-    if (ctx.measureText(text).width > maxW) {
-      while (text.length > 4 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -4)
-      text = text.replace(/[\s·,]+$/, '') + '…'
+    const maxW = this._w - pad * 2 - 24 - (this._cornerQr ? CORNER_QR + 28 : 0)
+    // A clip keeps one line. A photo may be narrow, so its credits wrap (between credits) onto up to three lines.
+    const maxLines = this._cornerQr ? 3 : 1
+    const lines = []
+    let rest = this._sourceText().split(' · ')
+    while (rest.length && lines.length < maxLines) {
+      let n = 1
+      if (lines.length < maxLines - 1) {
+        while (n < rest.length && ctx.measureText(rest.slice(0, n + 1).join(' · ')).width <= maxW) n++
+      } else n = rest.length
+      lines.push(rest.slice(0, n).join(' · '))
+      rest = rest.slice(n)
     }
-    const w = ctx.measureText(text).width
-    const y = OUT_H - pad - 26
-    pill(ctx, pad - 12, y - 7, w + 24, 36)
-    ctx.fillStyle = 'rgba(255,255,255,0.82)'
-    ctx.fillText(text, pad, y)
+    lines.forEach((line, i) => {
+      let text = line
+      // A page with many layers on can outrun the frame: cut at the edge, never run off it.
+      if (ctx.measureText(text).width > maxW) {
+        while (text.length > 4 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -4)
+        text = text.replace(/[\s·,]+$/, '') + '…'
+      }
+      const w = ctx.measureText(text).width
+      const y = this._h - pad - 26 - (lines.length - 1 - i) * 40
+      pill(ctx, pad - 12, y - 7, w + 24, 36)
+      ctx.fillStyle = 'rgba(255,255,255,0.82)'
+      ctx.fillText(text, pad, y)
+    })
+  }
+
+  // A photo has no end card, so its QR code (the view's own address) sits in the bottom-right corner.
+  _drawCornerQr() {
+    const qr = this._cornerQr
+    if (!qr) return
+    const ctx = this._ctx
+    const box = CORNER_QR, edge = 8
+    const x = this._w - 28 - box, y = this._h - 28 - box
+    ctx.fillStyle = '#ffffff'
+    roundRect(ctx, x, y, box, box, 10)
+    ctx.fill()
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(qr, x + edge, y + edge, box - edge * 2, box - edge * 2)
+    ctx.imageSmoothingEnabled = true
   }
 
   _drawEndCard(lastFrame, alpha) {
@@ -468,6 +565,7 @@ export class ClipRecorder {
 export function captureStill({ basemap, overlays, getBrand }, quality = 0.82) {
   const rec = new ClipRecorder({ basemap, overlays, getBrand })
   rec._brand = getBrand()
+  rec._noChip = true // link-preview cards keep their own look; the site chip is for photos and videos
   return new Promise((resolve) => {
     let done = false
     const off = basemap.onFrame(() => {
@@ -482,6 +580,59 @@ export function captureStill({ basemap, overlays, getBrand }, quality = 0.82) {
     basemap.requestFrame()
     setTimeout(() => { if (!done) { done = true; off(); resolve(null) } }, 4000)
   })
+}
+
+// A photo of the view: the same picture as one frame of a clip (map, overlay canvases, popups and pins, the
+// burned-in credits and partner logo), in the shape asked for, with the view's QR code in the corner. → PNG blob.
+export const PHOTO_SHAPES = [
+  { id: 'wide', label: 'Wide', sub: '16:9', width: 1920, height: 1080 },
+  { id: 'square', label: 'Square', sub: '1:1', width: 1080, height: 1080 },
+  { id: 'tall', label: 'Tall', sub: '9:16', width: 1080, height: 1920 },
+]
+const CORNER_QR = 132
+const PHOTO_SETTLE_MS = 450 // popup images are fetched on the first pass and drawn on the second
+
+export async function capturePhoto({ basemap, overlays, getBrand, width, height }) {
+  const rec = new ClipRecorder({ basemap, overlays, getBrand, width, height })
+  rec._brand = getBrand()
+  rec._cornerQr = await makeQrCanvas(rec._brand.shareUrl)
+  rec._logo = await loadLogo(rec._brand.logoUrl)
+  rec._dom = basemap.container ? createDomLayer(basemap.container(), basemap.domSelector) : null
+  const onPaint = () => new Promise((resolve, reject) => {
+    let done = false
+    const off = basemap.onFrame(() => {
+      if (done) return
+      done = true; off()
+      try { rec._composite(); resolve() } catch (err) { reject(err) }
+    })
+    basemap.requestFrame()
+    setTimeout(() => { if (!done) { done = true; off(); reject(new Error('The map did not draw in time')) } }, 4000)
+  })
+  try {
+    await onPaint()
+    await new Promise((r) => setTimeout(r, PHOTO_SETTLE_MS))
+    rec._dom?.refresh()
+    await onPaint()
+    const blob = await new Promise((r) => rec._canvas.toBlob(r, 'image/png'))
+    if (!blob) throw new Error('This browser could not save the picture')
+    return { blob, ext: 'png', mime: 'image/png' }
+  } finally {
+    rec._dom?.dispose()
+  }
+}
+
+// Everything a photo adds on top of the map (site chip, "Powered by EarthAtlas", credits, QR code) on a clear
+// canvas of the photo's size. ClipStudio lays it over the outlined part of the map, so the visitor sees each piece
+// where it will land in the chosen shape before taking the photo.
+export async function renderPhotoOverlay({ getBrand, width, height }) {
+  const rec = new ClipRecorder({ basemap: null, overlays: [], getBrand, width, height })
+  rec._brand = getBrand()
+  rec._cornerQr = await makeQrCanvas(rec._brand.shareUrl)
+  rec._logo = await loadLogo(rec._brand.logoUrl)
+  rec._drawWatermark()
+  rec._drawSourceLine()
+  rec._drawCornerQr()
+  return rec._canvas
 }
 
 // Translucent backing pill so the branding stays legible over bright basemaps.

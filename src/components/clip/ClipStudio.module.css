@@ -2,7 +2,7 @@
    (SystemsApp.module.css: basemap toggle / menu panel / modal). */
 
 /* Top-right column: zoom badge (80) → share (110) → clip (154) → basemap (198). */
-.launcher { position: absolute; top: calc(154px + var(--ea-avatar-inset, 0px)); right: 10px; z-index: 10; }
+.launcher { position: absolute; top: calc(154px + var(--ea-avatar-inset, 0px)); right: 10px; z-index: 12; }
 
 .toggle, .toggleActive {
   width: 36px; height: 36px;
@@ -42,6 +42,29 @@
   color: rgba(255, 255, 255, 0.75);
 }
 .chipActive { background: rgba(34, 211, 238, 0.14); border-color: rgba(34, 211, 238, 0.55); color: #67e8f9; }
+
+.chipSub { font-weight: 400; color: rgba(255, 255, 255, 0.5); }
+.photoBtn {
+  width: 100%; margin-top: 12px; padding: 9px 0;
+  font: inherit; font-size: 13px; font-weight: 700;
+  color: #06121a; background: #67e8f9; border: 1px solid #67e8f9;
+  border-radius: 8px; cursor: pointer;
+  transition: background 0.12s ease;
+}
+.photoBtn:hover { background: #a5f3fc; }
+/* Photo tab: panels, buttons and bars that will not be in the picture are taken off the screen (clearMapChrome). */
+:global([data-ea-photo-hidden]) { opacity: 0 !important; pointer-events: none !important; }
+/* Photo tab: the part of the map the picture will show stays clear; the rest of the map is dimmed. */
+.guideClip { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.guide {
+  position: absolute;
+  /* Hot pink: a color no basemap or data layer uses much, on a dark edge so it reads over snow, sea and city alike. */
+  border: 3px dashed #ff2fd0;
+  outline: 1px solid rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 9999px rgba(4, 6, 12, 0.5), inset 0 0 0 1px rgba(0, 0, 0, 0.7);
+}
+
+.guideFurniture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .modeCol { display: flex; flex-direction: column; gap: 6px; }
 .mode, .modeActive {
@@ -142,6 +165,7 @@
 .modalClose:hover { color: #fff; }
 .modalTitle { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .video { width: 100%; border-radius: 8px; background: #000; display: block; }
+.photo { max-width: 100%; max-height: 62vh; margin: 0 auto; border-radius: 8px; background: #000; display: block; }
 .modalRow { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .primaryBtn, .secondaryBtn {
   font: inherit; font-size: 13px; font-weight: 600;
@@ -169,6 +193,6 @@
 
 /* Pages without the standard top-right column pass one of these as className.
    underNav: inside an embedded map, under Mapbox's own zoom/compass control (Explore). */
-.underNav { position: absolute; top: 112px; right: 10px; z-index: 10; }
+.underNav { position: absolute; top: 112px; right: 10px; z-index: 12; }
 /* underGear: /live and /live-local, under their settings gear (top 24, right 28). */
 .underGear { position: absolute; top: 72px; right: 28px; z-index: 11; }

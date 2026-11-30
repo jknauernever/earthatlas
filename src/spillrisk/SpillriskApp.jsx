@@ -28,7 +28,7 @@ import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
-import { FRIENDS_LOGO, FRIENDS_PAGE } from '../permits/habitat.js'
+import { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from '../permits/habitat.js'
 import { SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
 import { RESPONSE_MARKS, RECOVERY_NOTE } from './responseTimes.js'
 import q from '../quakes/QuakesApp.module.css'
@@ -391,7 +391,7 @@ export default function SpillriskApp() {
                 const gs = reachedGroups.filter((g) => g.layer === layer)
                 if (!gs.length) return null
                 return (
-                  <LegendTurndown key={layer} storageKey={`spillrisk.imp.${layer}`} label={<>{layer === 'friends' && <img src={FRIENDS_LOGO} alt="Friends of the San Juans" className={styles.logo} />}{label} ({gs.length})</>}>
+                  <LegendTurndown key={layer} storageKey={`spillrisk.imp.${layer}`} label={<>{layer === 'friends' && <img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="Friends of the San Juans" className={styles.logo} />}{label} ({gs.length})</>}>
                     {gs.map((g) => (
                       <div key={g.group} className={styles.imp}>
                         <div><b>{g.group}</b>{layer === 'padus' ? '' : `: ${fmt(g.n)} ${g.n === 1 ? 'place' : 'places'}`}{g.nl ? <span className={styles.likely}> · {fmt(g.nl)} likely</span> : null}</div>

@@ -6,7 +6,7 @@ import s from './SpeciesOfConcernApp.module.css'
 import { colorOf, REG_COLORS, shortStatus, SOURCE_NAMES, fmtDate, fmtKm, speciesPage } from './socShared.js'
 
 const PHS_MAP_URL = 'https://geodataservices.wdfw.wa.gov/hp/phs/'
-import { FRIENDS_LOGO, FRIENDS_PAGE } from '../permits/habitat.js'
+import { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from '../permits/habitat.js'
 
 // What the species is: iNaturalist's photo (credited and licensed beside it), Wikipedia's first lines, and a link to
 // the EarthAtlas species page.
@@ -120,7 +120,7 @@ export function AgencyCard({ it, radius, unit, onClose }) {
           )}
           {it.surveyed_by?.length > 0 && <div className={s.rowMeta}>Surveyed by: {it.surveyed_by.join(', ')}</div>}
           {it.surveyed_by?.includes('Friends of the San Juans') && (
-            <a className={s.friends} href={FRIENDS_PAGE} {...ext}><img src={FRIENDS_LOGO} alt="" />Survey data from Friends of the San Juans</a>
+            <a className={s.friends} href={FRIENDS_PAGE} {...ext}><img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="" />Survey data from Friends of the San Juans</a>
           )}
           <div className={s.rowSources} style={{ marginTop: 6 }}>
             Washington Department of Fish and Wildlife · <a className={s.src} href={PHS_MAP_URL} {...ext}>PHS on the Web ↗</a>

@@ -752,7 +752,7 @@ export default function WhaleWatchApp() {
 
       {mapReady && <MapClip mapRef={mapRef} label="Whale Watch" photos={photos} sources={() => [fleetOn && 'Boat positions: aisstream.io, recorded by EarthAtlas', whalesOn && 'Whale reports: Whale Alert, Orca Network, SalishSea.io'].filter(Boolean)} />}
       <BasemapMenu basemap="satellite" photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
-      <ImageryLine photos={photos} mapRef={mapRef} raise={72} />   {/* above the time bar */}
+      <ImageryLine photos={photos} mapRef={mapRef} />   {/* lifts itself above the time bar */}
 
       {startS != null && endS != null && (
         <WhaleTimeBar start={startS} end={endS} t={t} onT={setT} playing={playing} onPlaying={setPlaying} speed={speed} onSpeed={setSpeed} trailH={trailH} onTrailH={setTrailH}

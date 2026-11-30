@@ -589,6 +589,9 @@ export function mountPropertyPopup(root, { at, bbox, fid }) {
     mini = new mapboxgl.Map({
       container: box, style: MINI_STYLE, bounds: bbox, fitBoundsOptions: { padding: 20, maxZoom: 19 },
       interactive: false, attributionControl: false,
+      // Keeps the last drawn picture readable, so "Record a clip" can copy this little map into the video
+      // (src/lib/clipDomLayer.js draws a popup's <canvas> as it finds it; a WebGL canvas is otherwise blank between frames).
+      preserveDrawingBuffer: true,
     })
     mini.addControl(new mapboxgl.AttributionControl({ compact: true }))
     mini.on('load', () => {

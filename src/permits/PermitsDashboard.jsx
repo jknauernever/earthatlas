@@ -14,7 +14,7 @@ import { autoViewCard } from '../lib/shareCard.js'
 import { fetchPermitsJson } from './permitsData.js'
 import { fmtDate, permitKindOf, activityYears } from './permitLogic.js'
 import { QUESTIONS, QUESTION_BY_ID, rankFor, priorityHits, latestPast, PRIORITY, PRIORITY_M } from './dashboardLogic.js'
-import { FACTOR_BY_ID, FRIENDS_LOGO, FRIENDS_PAGE, distanceWords } from './habitat.js'
+import { FACTOR_BY_ID, FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE, distanceWords } from './habitat.js'
 import { TIERS, GAPS } from './review.js'
 import { statusShown, stageOf } from './process.js'
 import c from './PermitsDashboard.module.css'
@@ -156,7 +156,7 @@ export default function PermitsDashboard() {
 
           {usesFriends && (
             <a className={c.friends} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">
-              <img src={FRIENDS_LOGO} alt="Friends of the San Juans" />
+              <img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="Friends of the San Juans" />
               <span>Habitat data courtesy of Friends of the San Juans (forage fish spawning surveys; herring spawning from Washington Department of Fish and Wildlife; eelgrass with
                 Washington DNR and Friday Harbor Labs; bull kelp with Washington DNR). Impaired waters: Washington Department of Ecology 303(d) list; shellfish growing areas: Washington
                 Department of Health.</span>

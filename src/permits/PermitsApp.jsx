@@ -31,7 +31,7 @@ import { STATUS_WORDS, statusKey } from '../ships/permitStatus.js'
 import { fetchPermitsJson } from './permitsData.js'
 import { LAW, fmtDate, recordPage, docHref, permitKindOf, whyItems, calm, whatOf, activityYears } from './permitLogic.js'
 import { PERMITS_SOURCES, PERMITS_SOURCES_INTRO, PERMITS_SOURCES_NOTES } from './permitsSources.js'
-import { HABITATS, FACTOR_BY_ID, FRIENDS_LOGO, FRIENDS_PAGE, LIST_M, distanceWords } from './habitat.js'
+import { HABITATS, FACTOR_BY_ID, FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_LOGO_ATTRS, FRIENDS_PAGE, LIST_M, distanceWords } from './habitat.js'
 import { QUESTION_BY_ID } from './dashboardLogic.js'
 import { TIERS, GAPS } from './review.js'
 import ProjectPicker from './ProjectPicker.jsx'
@@ -204,7 +204,7 @@ function factorsHtml(r, docs) {
   const recv = (r.receiving || []).map((x) => { const f = FACTOR_BY_ID[x.h]; const href = docHref(docs, x.src)
     return `<li><span class="${styles.habDot}" style="background:${f.color}"></span><span><b>${escapeHtml(f.short)}</b>, receives this discharge <span class="${styles.whyNote}">(${escapeHtml(x.name)})${href ? ` ${link(href, `${escapeHtml(docs[x.src]?.title || 'source')} ↗`, !docs[x.src]?.url)}` : ''}</span></span></li>` }).join('')
   return `<div class="${styles.habBox}"><div class="${styles.habHead}"><b>Waters and habitat within ${LIST_M} m</b>` +
-    (friends ? `<a href="${FRIENDS_PAGE}" target="_blank" rel="noopener noreferrer"><img src="${FRIENDS_LOGO}" alt="Friends of the San Juans"></a>` : '') + `</div>` +
+    (friends ? `<a href="${FRIENDS_PAGE}" target="_blank" rel="noopener noreferrer"><img ${FRIENDS_LOGO_ATTRS} alt="Friends of the San Juans"></a>` : '') + `</div>` +
     `<ul class="${styles.habList}">${recv}${rows}</ul></div>`
 }
 
@@ -692,7 +692,7 @@ export default function PermitsApp() {
                 </label>
               ))}
               <a className={styles.friendsCredit} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">
-                <img src={FRIENDS_LOGO} alt="" />Habitat maps courtesy of Friends of the San Juans
+                <img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="" />Habitat maps courtesy of Friends of the San Juans
               </a>
             </div>
 

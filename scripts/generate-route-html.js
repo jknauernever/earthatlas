@@ -314,6 +314,8 @@ const NO_VIEW_CARD = {
   'src/components/MapView.jsx': 'not imported by any page',
   'src/utils/webglSupport.js': 'mentions the constructor in a comment',
   'src/ships/GeneralReport.jsx': 'small map card partway down a report page, not the page view',
+  'src/collections/LocationPicker.jsx': 'place picker inside the "Edit this map" dialog',
+  'src/collections/ImportSheet.jsx': 'import preview inside the "Edit this map" dialog',
 }
 async function checkViewCards() {
   const root = path.resolve(__dirname, '..')

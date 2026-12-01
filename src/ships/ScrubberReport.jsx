@@ -88,6 +88,7 @@ const SRC = {
   census: { name: 'U.S. Census Bureau (TIGER)', href: 'https://geocoding.geo.census.gov/geocoder/' },
   gfw: { name: 'Powered by Global Fishing Watch', href: 'https://globalfishingwatch.org' },
   gfwPorts: { name: 'Powered by Global Fishing Watch (port visits)', href: 'https://globalfishingwatch.org/our-apis/documentation/docs/v3/events' },
+  boundary: { name: 'NOAA Office of Coast Survey, U.S. Maritime Limits and Boundaries', href: 'https://nauticalcharts.noaa.gov/data/us-maritime-limits-and-boundaries.html' },
 }
 
 const fmt = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'))
@@ -132,6 +133,7 @@ export default function ScrubberReport() {
   const [days, setDays] = useState(null)
   const [hover, setHover] = useState(null)
   const [world, setWorld] = useState(null)
+  const [waters, setWaters] = useState(null)   // ships in the water (lib/ships/waterPresence.js)
   const set = (patch) => setSt((s) => ({ ...s, ...patch }))
 
   useEffect(() => {
@@ -185,6 +187,13 @@ export default function ScrubberReport() {
     fetch(`${API}?op=scrubberWorldPorts&from=${st.from}&to=${st.to}&geo=${st.geo}${focusKeys ? `&terminals=${encodeURIComponent(focusKeys)}` : ''}`)
       .then((r) => r.json()).then((j) => setWorld(j.error ? null : j)).catch(() => {})
   }, [edition, data, st.from, st.to, st.geo, st.focus, focusKeys])
+
+  useEffect(() => {
+    setWaters(null)
+    if (edition) { if (data?.waters?.loaded) setWaters(data.waters); return }   // an edition frozen before this count has none
+    fetch(`${API}?op=scrubberWaters&from=${st.from}&to=${st.to}`)
+      .then((r) => r.json()).then((j) => setWaters(j.error || !j.loaded ? null : j)).catch(() => {})
+  }, [edition, data, st.from, st.to])
 
   const view = useMemo(() => (data ? build(data, st.geo, st.focus) : null), [data, st.geo, st.focus])
   const focusOpts = useMemo(() => (data ? focusOptions(data, st.geo) : []), [data, st.geo])
@@ -271,6 +280,8 @@ export default function ScrubberReport() {
           {view.shipList.length > 0 && Object.keys(view.info).length > 0 &&
             <ByShipType view={view} active={st.kind} onPick={(kind) => { set({ kind }); if (kind) document.getElementById('ships')?.scrollIntoView({ behavior: 'smooth' }) }} />}
 
+          {waters && !st.focus && <Waters waters={waters} geo={st.geo} months={data.period.months} />}
+
           <section className={`${c.card} ${c.flow} ${c.wide}`}>
             <div className={c.cardHead}>
               <h2 className={c.h2}>Each port, terminal and refinery, month by month</h2>
@@ -319,7 +330,7 @@ export default function ScrubberReport() {
 
           <WorldPorts world={world} geo={st.geo} />
 
-          <Method data={data} world={world} />
+          <Method data={data} world={world} waters={waters} />
         </>}
         <BuiltByCredit variant="light" className={c.builtBy} />
       </main>
@@ -685,6 +696,161 @@ function ByShipType({ view, active, onPick }) {
           <tr className={c.typeTotal}><td className={c.place}>All ship types</td><td className={c.num}>{fmt(ships)}</td><td className={c.num}><b>{fmt(all)}</b></td><td /><td className={c.num}>{pct(open, all)}</td></tr>
         </tbody>
       </table>
+    </section>
+  )
+}
+
+// ── Ships in the water (lib/ships/waterPresence.js; Josh 2026-12-01, asked for by Friends of the San Juans and Islands Trust) ──
+// Scrubber-fitted ships in each area's waters whether or not they called anywhere, with the time they spent there.
+const WATER_AREA = { WA: ['US', 'Washington waters', 'Washington'], BC: ['CA', 'British Columbia waters', 'British Columbia'], SALISH: ['ALL', 'the Salish Sea', 'Salish Sea'] }
+const WATER_PARTS = [['stop', 'Passages with a stop', '#2a78d6'], ['through', 'Passing through', '#eb6834']]
+const hrs = (h) => fmt(Math.round(h))
+function Waters({ waters, geo, months }) {
+  const tip = useChartTip()
+  const [openKind, setOpenKind] = useState(null)
+  const [key, words, short] = WATER_AREA[geo] || WATER_AREA.WA
+  const covered = new Set(waters.coverage.months)
+  const ships = useMemo(() => waters.ships.filter((s) => s.areas[key]).map((s) => {
+    const info = waters.shipInfo?.[s.vessel_id] || null
+    return { id: s.vessel_id, name: info?.name || s.ais_name, info, w: s.areas[key] }
+  }).sort((a, b) => b.w.hours - a.w.hours), [waters, key])
+  const sum = (f) => ships.reduce((n, s) => n + f(s), 0)
+  const tot = { ships: ships.length, never: ships.filter((s) => !s.w.called).length, passages: sum((s) => s.w.passages), through: sum((s) => s.w.through),
+    hours: sum((s) => s.w.hours), throughHours: sum((s) => s.w.throughHours), stopped: sum((s) => s.w.stoppedHours) }
+  const perMonth = Object.fromEntries(months.map((m) => [m, { h: 0, th: 0, p: 0, tp: 0, ships: 0 }]))
+  for (const s of ships) for (const [m, x] of Object.entries(s.w.byMonth)) { const e = perMonth[m]; if (!e) continue; e.h += x.h; e.th += x.th; e.p += x.p; e.tp += x.tp; if (x.h > 0 || x.p > 0) e.ships++ }
+  // by ship type
+  const g = new Map()
+  for (const s of ships) {
+    const k = kindOfShip(s)
+    const e = g.get(k) || g.set(k, { ships: 0, never: 0, passages: 0, through: 0, hours: 0, open: 0, list: [] }).get(k)
+    e.ships++; e.passages += s.w.passages; e.through += s.w.through; e.hours += s.w.hours; e.list.push(s)
+    if (!s.w.called) e.never++
+    if (loopOfShip(s) === 'open') e.open += s.w.hours
+  }
+  const rows = KINDS_UI.filter(([k]) => g.has(k)).map(([k, l]) => ({ k, l, ...g.get(k) }))
+  const topH = Math.max(1, ...rows.map((r) => r.hours))
+  const openH = rows.reduce((n, r) => n + r.open, 0)
+  // chart
+  const max = Math.max(1, ...months.map((m) => perMonth[m].h))
+  const step = niceStep(max), top = Math.ceil(max / step) * step
+  const iw = CH.w - CH.l - CH.r, ih = CH.h - CH.t - CH.b, bw = iw / months.length
+  const y = (v) => CH.t + ih - (v / top) * ih
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v)
+  const miss = months.map((m, i) => [m, i]).filter(([m]) => !covered.has(m))
+  const src = <><Src k="noaa">NOAA AIS</Src> · <Src k="boundary">NOAA boundary line</Src></>
+  if (!ships.length) return null
+  return (
+    <section className={`${c.card} ${c.flow}`} id="waters">
+      <div className={c.cardHead}>
+        <h2 className={c.h2}>Scrubber-fitted ships in {words}</h2>
+        <div className={c.note}>Every scrubber-fitted ship whose AIS positions (<Src k="noaa" />) put it in {words}, whether or not it called at a port or
+          terminal{key === 'ALL' ? '' : <>; the US/Canada line is the <Src k="boundary">NOAA Office of Coast Survey boundary</Src></>}. "Passing through"
+          means the ship was stopped for less than {waters.rule.throughMaxStoppedMinutes} minutes in all during that passage and made no terminal call or anchorage stay in {words}.</div>
+      </div>
+      <div className={c.ownGrid}>
+        <div className={c.ownCard}>
+          <div className={c.ownHead}>Scrubber-fitted ships</div>
+          <div className={c.ownValue}>{fmt(tot.ships)}<span>ships in {words}</span></div>
+          <div className={c.ownSub}>{fmt(tot.never)} of them only passed through</div>
+          <div className={c.tileSrc}>Source: {src} · <Src k="gisis">IMO</Src> · <Src k="mep">MEP Alliance</Src></div>
+        </div>
+        <div className={c.ownCard}>
+          <div className={c.ownHead}>Passages</div>
+          <div className={c.ownValue}>{fmt(tot.passages)}<span>passages</span></div>
+          <div className={c.ownSub}>{fmt(tot.through)} passing through ({pct(tot.through, tot.passages)})</div>
+          <div className={c.tileSrc}>Source: {src}</div>
+        </div>
+        <div className={c.ownCard}>
+          <div className={c.ownHead}>Time in {words}</div>
+          <div className={c.ownValue}>{hrs(tot.hours)}<span>ship-hours</span></div>
+          <div className={c.ownSub}>{hrs(tot.throughHours)} hours passing through; {hrs(tot.stopped)} of all hours stopped (under 0.5 knots)</div>
+          <div className={c.tileSrc}>Source: {src}</div>
+        </div>
+      </div>
+
+      <div className={c.cardHead}>
+        <h3 className={c.h3 || c.h2}>Ship-hours in {words} by month</h3>
+        <div className={c.legend}>{WATER_PARTS.map(([k, l, col]) => <span key={k}><i style={{ background: col }} />{l}</span>)}</div>
+      </div>
+      <div className={c.chartWrap}>
+        <svg viewBox={`0 0 ${CH.w} ${CH.h}`} className={c.chart} role="img" aria-label={`Ship-hours of scrubber-fitted ships in ${words} by month, passing through or not`}>
+          {ticks.map((v) => <g key={v}><line x1={CH.l} x2={CH.w - CH.r} y1={y(v)} y2={y(v)} className={c.grid} /><text x={CH.l - 8} y={y(v) + 4} className={c.axis} textAnchor="end">{fmt(v)}</text></g>)}
+          {months.map((m, i) => {
+            const x = CH.l + i * bw, w = Math.max(4, bw - 6), e = perMonth[m], isCov = covered.has(m)
+            const stop = e.h - e.th
+            return (
+              <g key={m} className={c.barG} {...tip(isCov ? {
+                head: monthName(m, 'long'),
+                rows: [{ color: WATER_PARTS[0][2], label: 'Passages with a stop', value: `${hrs(stop)} h`, on: true },
+                  { color: WATER_PARTS[1][2], label: 'Passing through', value: `${hrs(e.th)} h`, on: true }],
+                foot: `${fmt(e.ships)} ships · ${fmt(e.p)} passages began, ${fmt(e.tp)} passing through`,
+              } : { head: monthName(m, 'long'), foot: 'No data yet' })}>
+                <rect x={x} y={CH.t} width={bw} height={ih} fill="transparent" />
+                {!isCov && <rect x={x + 3} y={CH.t + ih - 26} width={w} height={26} rx={4} className={c.missing} />}
+                {isCov && stop > 0 && <rect x={x + 3} y={y(stop) + 1} width={w} height={Math.max(0, y(0) - y(stop) - 2)} rx={e.th > 0 ? 1 : 4} fill={WATER_PARTS[0][2]} />}
+                {isCov && e.th > 0 && <rect x={x + 3} y={y(e.h) + 1} width={w} height={Math.max(0, y(stop) - y(e.h) - 2)} rx={4} fill={WATER_PARTS[1][2]} />}
+                <text x={x + bw / 2} y={CH.h - CH.b + 16} className={c.axis} textAnchor="middle">{monthShort(m)}</text>
+                {(i === 0 || m.endsWith('-01')) && <text x={x + bw / 2} y={CH.h - CH.b + 29} className={c.axisYear} textAnchor="middle">{m.slice(0, 4)}</text>}
+              </g>
+            )
+          })}
+          {miss.length > 0 && <text x={CH.l + ((miss[0][1] + miss.at(-1)[1] + 1) / 2) * bw} y={CH.t + ih - 34} className={c.missingLabel} textAnchor="middle">No data yet</text>}
+        </svg>
+      </div>
+
+      <div className={c.cardHead} style={{ marginTop: 14 }}>
+        <h3 className={c.h3 || c.h2}>By ship type, in {words}</h3>
+        <div className={c.note}>Ship type from the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata) and the <Src k="mep" />;
+          time from <Src k="noaa" />. <span className={c.noPrint}>Select a type to list its ships.</span></div>
+      </div>
+      <div className={c.tableWrap}>
+        <table className={c.table}>
+          <thead><tr><th className={c.thPlace}>Ship type</th><th className={c.num}>Scrubber-fitted ships</th><th className={c.num}>Only passed through</th>
+            <th className={c.num}>Passages</th><th className={c.num}>Passing through</th><th className={c.num}>Ship-hours</th>
+            <th className={c.thPlace}>Share of hours</th><th className={c.num}>By open-loop ships</th></tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const on = openKind === r.k
+              return [
+                <tr key={r.k} className={`${c.opRow} ${on ? c.typeOn : ''}`} onClick={() => setOpenKind(on ? null : r.k)} {...tip({
+                  head: r.l,
+                  rows: [{ color: WATER_PARTS[1][2], label: 'Passing through', value: `${fmt(r.through)} of ${fmt(r.passages)} passages`, on: true },
+                    { color: LOOP[0][2], label: 'By open-loop ships', value: `${hrs(r.open)} h`, on: true }],
+                  foot: `${fmt(r.ships)} ships spent ${hrs(r.hours)} hours in ${words}, ${pct(r.hours, tot.hours)} of all scrubber-ship hours`,
+                })}>
+                  <td className={c.place}><button className={c.toggle} aria-expanded={on}><Chev open={on} />{r.l}</button></td>
+                  <td className={c.num}>{fmt(r.ships)}</td>
+                  <td className={c.num}>{fmt(r.never)}</td>
+                  <td className={c.num}>{fmt(r.passages)}</td>
+                  <td className={c.num}>{fmt(r.through)}</td>
+                  <td className={c.num}><b>{hrs(r.hours)}</b></td>
+                  <td className={c.place}><span className={c.typeShare}><span className={c.barTrack}><span className={c.barFill} style={{ width: `${(100 * r.hours) / topH}%` }} /></span><span className={c.typePct}>{r.hours && r.hours / tot.hours < 0.005 ? '<1%' : pct(r.hours, tot.hours)}</span></span></td>
+                  <td className={c.num}>{pct(r.open, r.hours)}</td>
+                </tr>,
+                on && <tr key={`${r.k}-ships`} className={c.shipsRow}><td colSpan={8}>
+                  <table className={c.ships}>
+                    <thead><tr><th>Ship</th><th>Scrubber</th><th className={c.num}>Passages</th><th className={c.num}>Passing through</th><th className={c.num}>Hours in {short} waters</th><th className={c.num}>Hours stopped</th></tr></thead>
+                    <tbody>{r.list.map((s) => (
+                      <tr key={s.id}>
+                        <td><a href={`/ships?v=${s.id}`} className={c.shipLink}>{s.name || 'Unnamed'}</a>{s.info?.kind?.label && <div className={c.sub}>{s.info.kind.label}</div>}</td>
+                        <td><LoopBadge info={s.info} /></td>
+                        <td className={c.num}>{fmt(s.w.passages)}</td>
+                        <td className={c.num}>{fmt(s.w.through)}{!s.w.called && <div className={c.sub}>only passed through</div>}</td>
+                        <td className={c.num}>{hrs(s.w.hours)}</td>
+                        <td className={c.num}>{hrs(s.w.stoppedHours)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                  <div className={c.shipsNote}>Source: {src}; scrubber type from the <Src k="gisis" />.</div>
+                </td></tr>,
+              ]
+            })}
+            <tr className={c.typeTotal}><td className={c.place}>All ship types</td><td className={c.num}>{fmt(tot.ships)}</td><td className={c.num}>{fmt(tot.never)}</td>
+              <td className={c.num}>{fmt(tot.passages)}</td><td className={c.num}>{fmt(tot.through)}</td><td className={c.num}><b>{hrs(tot.hours)}</b></td><td /><td className={c.num}>{pct(openH, tot.hours)}</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }
@@ -1092,7 +1258,7 @@ const Chev = ({ open }) => (
   </svg>
 )
 
-function Method({ data, world }) {
+function Method({ data, world, waters }) {
   const s = data.scrubberSet
   return (
     <section className={c.method} id="method">
@@ -1138,6 +1304,19 @@ function Method({ data, world }) {
           <dd>From hourly ship positions (<Src k="gfw" />), for months NOAA has not published and for terminals beyond the reach of NOAA’s
             receivers (Howe Sound and Texada Island). A stop counts at a terminal only when that terminal is the one nearby that fits the kind of
             ship; a stop that fits two neighboring terminals is not counted at either.</dd>
+        </>}
+        {waters && <>
+          <dt>Ships in the water</dt>
+          <dd>Time between a ship's AIS positions (<Src k="noaa" />) inside the Salish Sea: south to {waters.limits.south}°N and west to {Math.abs(waters.limits.west)}°W
+            at the mouth of the Strait of Juan de Fuca, north to {waters.limits.north}°N in the Strait of Georgia. Washington waters are the US side
+            and British Columbia waters the Canadian side of the US/Canada boundary through the Strait of Georgia, Boundary Pass, Haro Strait and the
+            Strait of Juan de Fuca, as published by the <Src k="boundary" /> (boundary B0098; legal authority: {waters.boundary.legal_authority}).
+            Only time between positions on the same side and no more than {waters.rule.gapMinutes} minutes apart is counted. A passage is a ship's
+            presence in an area's waters; leaving for {waters.rule.passageGapMinutes} minutes or less does not start a new one. A passage is
+            "passing through" when the ship was stopped (under {waters.rule.sogKn} knots) for less than {waters.rule.throughMaxStoppedMinutes} minutes in all and made no
+            terminal call and no anchorage stay in that area during it. Passenger, cargo and tanker ships only.
+            Counted for {monthName(waters.coverage.months[0], 'long')} – {monthName(waters.coverage.months.at(-1), 'long')}.{' '}
+            <a href={`/ships/source/${waters.coverage.recordId}`} target="_blank" rel="noopener noreferrer">Bake record</a></dd>
         </>}
         {world?.coverage?.ships > 0 && <>
           <dt>Port visits</dt>

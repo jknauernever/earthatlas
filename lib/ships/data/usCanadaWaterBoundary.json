@@ -1,0 +1,167 @@
+{
+ "id": "noaa-us-maritime-limits-b0098",
+ "name": "US/Canada boundary, Strait of Juan de Fuca, Haro Strait, Boundary Pass and Strait of Georgia",
+ "publisher": "NOAA Office of Coast Survey, U.S. Maritime Limits and Boundaries",
+ "homepage_url": "https://nauticalcharts.noaa.gov/data/us-maritime-limits-and-boundaries.html",
+ "retrieval_url": "https://maritimeboundaries.noaa.gov/arcgis/rest/services/MaritimeBoundaries/US_Maritime_Limits_Boundaries/MapServer/3/query?where=BOUND_ID%20IN%20(%27B0098%27,%27B0055%27)&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=7&f=geojson",
+ "retrieved": "2026-12-01",
+ "license": "US Government work (public domain)",
+ "features": {
+  "B0098": {
+   "note": "US/Canada boundary - Straits of Georgia",
+   "legal_authority": "International Boundary Commission",
+   "coordinates": [
+    [
+     -123.090698,
+     49.002058
+    ],
+    [
+     -123.3222396,
+     49.0020717
+    ],
+    [
+     -123.0084858,
+     48.831219
+    ],
+    [
+     -123.0084862,
+     48.7670987
+    ],
+    [
+     -123.2678783,
+     48.693994
+    ],
+    [
+     -123.21893,
+     48.5487093
+    ],
+    [
+     -123.1598743,
+     48.4535089
+    ],
+    [
+     -123.1151384,
+     48.4228312
+    ],
+    [
+     -123.2484366,
+     48.2840163
+    ],
+    [
+     -123.5412174,
+     48.2245536
+    ],
+    [
+     -123.6790647,
+     48.239997
+    ],
+    [
+     -124.0120569,
+     48.2966709
+    ],
+    [
+     -124.7272453,
+     48.4934453
+    ]
+   ]
+  },
+  "B0055": {
+   "note": "Unilateral US maritime boundary claim",
+   "legal_authority": "Federal Register, Vol. 60, No. 163, August 23, 1995",
+   "used": "its first two points only, to carry the line from B0098's west end (-124.727) past the Salish Sea west limit (-124.75)",
+   "coordinates": [
+    [
+     -124.7272453,
+     48.4934453
+    ],
+    [
+     -124.7516608,
+     48.497205
+    ]
+   ]
+  }
+ },
+ "limits": {
+  "south": 47.0,
+  "west": -124.75,
+  "east": -122.05,
+  "north": 49.6
+ },
+ "us_waters_ring": {
+  "note": "Closed ring around the US side inside the limits: the boundary line (B0098 from Point Roberts west along 49\u00b0N, then south and west to the mouth of the Strait of Juan de Fuca, plus one B0055 point), closed south and east outside the limits. A position inside the limits and inside this ring is in US (Washington) waters; inside the limits and outside it, Canadian (British Columbia) waters.",
+  "coordinates": [
+   [
+    -123.090698,
+    49.002058
+   ],
+   [
+    -123.3222396,
+    49.0020717
+   ],
+   [
+    -123.0084858,
+    48.831219
+   ],
+   [
+    -123.0084862,
+    48.7670987
+   ],
+   [
+    -123.2678783,
+    48.693994
+   ],
+   [
+    -123.21893,
+    48.5487093
+   ],
+   [
+    -123.1598743,
+    48.4535089
+   ],
+   [
+    -123.1151384,
+    48.4228312
+   ],
+   [
+    -123.2484366,
+    48.2840163
+   ],
+   [
+    -123.5412174,
+    48.2245536
+   ],
+   [
+    -123.6790647,
+    48.239997
+   ],
+   [
+    -124.0120569,
+    48.2966709
+   ],
+   [
+    -124.7272453,
+    48.4934453
+   ],
+   [
+    -124.7516608,
+    48.497205
+   ],
+   [
+    -124.7516608,
+    46.9
+   ],
+   [
+    -122.0,
+    46.9
+   ],
+   [
+    -122.0,
+    49.002058
+   ],
+   [
+    -123.090698,
+    49.002058
+   ]
+  ]
+ }
+}

@@ -76,6 +76,7 @@ import { normalizeStops, storeActivityEstimates } from '../lib/ships/activityEst
 import { storeTerminalCalls, BAKE_VERSION as CALLS_VERSION, TERMINAL_CALLS_SOURCE } from '../lib/ships/terminalCalls.js'
 import { storeDockCalls, DOCK_BAKE_VERSION, DOCK_CALLS_SOURCE } from '../lib/ships/dockCalls.js'
 import { storeAnchorageStays, STAY_BAKE_VERSION, ANCHORAGE_STAYS_SOURCE } from '../lib/ships/anchorageStays.js'
+import { storeWaterPresence, scrubberWaters, WATER_BAKE_VERSION, WATER_PRESENCE_SOURCE } from '../lib/ships/waterPresence.js'
 import { RECORDED_TERMINAL_CALLS_SOURCE, RECORDED_ANCHORAGE_STAYS_SOURCE } from '../lib/ships/recordedStops.js'
 import { startRun, finishRun, upsertSource } from '../lib/ships/store.js'
 import { importMcBatch } from '../lib/ships/mcMonths.js'
@@ -251,15 +252,27 @@ export default async function handler(req, res) {
         for await (const c of req) chunks.push(c)
         try { body = JSON.parse(Buffer.concat(chunks).toString() || '{}') } catch { return send(res, 400, { error: 'bad JSON' }) }
       }
-      const { kind, month, version, bake, rows, recorded = false } = body   // recorded: counted from recorded live AIS (lib/ships/recordedStops.js)
+      const { kind, month, version, bake, rows, recorded = false, part = 0, parts = 1 } = body   // recorded: counted from recorded live AIS (lib/ships/recordedStops.js); part / parts: kind 'water' only
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month || '')) return send(res, 400, { error: 'month must be YYYY-MM' })
       if (!Array.isArray(rows) || !bake || typeof bake !== 'object') return send(res, 400, { error: 'rows and bake required' })
-      const want = kind === 'terminal' ? CALLS_VERSION : kind === 'anchorage' ? STAY_BAKE_VERSION : kind === 'dock' ? DOCK_BAKE_VERSION : null
-      if (!want) return send(res, 400, { error: 'kind must be terminal, anchorage or dock' })
+      const want = kind === 'terminal' ? CALLS_VERSION : kind === 'anchorage' ? STAY_BAKE_VERSION : kind === 'dock' ? DOCK_BAKE_VERSION : kind === 'water' ? WATER_BAKE_VERSION : null
+      if (!want) return send(res, 400, { error: 'kind must be terminal, anchorage, dock or water' })
       if (version !== want) return send(res, 400, { error: `version ${version} is not the current ${want}` })
       const src = kind === 'terminal' ? TERMINAL_CALLS_SOURCE : kind === 'dock' ? DOCK_CALLS_SOURCE : ANCHORAGE_STAYS_SOURCE
       const pool = shipsPool()
       try {
+        // Ships in the water (lib/ships/waterPresence.js): NOAA months only; a month arrives in parts.
+        if (kind === 'water') {
+          if (recorded) return send(res, 400, { error: 'water presence is NOAA-only for now' })
+          const r = await withTx(pool, async (c) => {
+            await upsertSource(c, S, WATER_PRESENCE_SOURCE)
+            const runId = await startRun(c, S, WATER_PRESENCE_SOURCE.id, { bake_version: version, month, via: 'importAisMonth', part, parts })
+            const out = await storeWaterPresence(c, S, { pieces: rows, bake, runId, months: [month], part, parts })
+            await finishRun(c, S, runId, { status: 'succeeded', stats: { rows: rows.length, month, part, parts }, datasetVersion: version })
+            return out
+          })
+          return send(res, 200, { kind, month, ...r }, 'no-store')
+        }
         const r = await withTx(pool, async (c) => {
           if (kind === 'dock') await upsertSource(c, S, DOCK_CALLS_SOURCE)   // registered on its first import
           if (recorded && kind === 'dock') throw new Error('dock calls are NOAA-only for now')
@@ -327,6 +340,14 @@ export default async function handler(req, res) {
     if (op === 'scrubberTerminal') {
       try {
         return send(res, 200, await scrubberTerminalSummary(q, S, { key: p.get('key') || '', from: p.get('from') || '', to: p.get('to') || '' }),
+          'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400')
+      } catch (e) { return send(res, 400, { error: String(e.message) }) }
+    }
+    //   /api/ships?op=scrubberWaters&from=YYYY-MM&to=YYYY-MM → scrubber-fitted ships in each area's waters, with or without a call
+    //        (lib/ships/waterPresence.js): { loaded, rule, limits, boundary, coverage, ships: [{ vessel_id, areas: { US, CA, ALL } }], shipInfo }
+    if (op === 'scrubberWaters') {
+      try {
+        return send(res, 200, await scrubberWaters(q, S, { from: p.get('from') || '', to: p.get('to') || '' }),
           'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400')
       } catch (e) { return send(res, 400, { error: String(e.message) }) }
     }

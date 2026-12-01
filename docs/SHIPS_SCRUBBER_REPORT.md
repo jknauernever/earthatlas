@@ -60,3 +60,28 @@ Josh's decisions (2026-10-07):
 - **Cruise ships count every call** (a ship at Pier 91 every week = one call per week).
 - **Port-authority terminals are split from private docks** (refineries, private industrial docks): each terminal
   carries an ownership class (`port_authority` / `private`) with its source, and the report totals both separately.
+
+## Ships in the water (Josh 2026-12-01)
+
+Asked for by Jill Marrack (Islands Trust: scrubber-fitted ships by ship type per area "unrelated to specific ports") and Lovel Pratt
+(count ships that pass through without docking; time in WA State waters by Port of Vancouver traffic, and in Canadian waters by ships
+leaving WA ports). Code: `lib/ships/waterPresence.js` (rule, store, report read), `scripts/ships/bake-ais/water_presence.py`,
+`scripts/ships/water-presence.mjs`, migration 045, the "Ships in the water" step of `ships-noaa-month.yml`.
+
+- **Data:** NOAA MarineCadastre per-minute AIS, salish-v6 box. On the Blob index for 2025-01 → 2026-06. Recorded live AIS and GFW
+  hourly positions are not used (later months show "No data yet").
+- **Areas:** inside the Salish Sea limits (south 47.0°N, west -124.75°; east -122.05° and north 49.6°N are the AIS box). Washington
+  waters = US side, British Columbia waters = Canadian side of NOAA Office of Coast Survey "U.S. Maritime Limits and Boundaries"
+  boundary B0098 (legal authority: International Boundary Commission; US Government work), stored with its retrieval URL in
+  `lib/ships/data/usCanadaWaterBoundary.json`. NOAA's service says the lines are not the official depiction. The Columbia River and
+  the outer coast are not counted.
+- **Rule (wp1):** passenger, cargo and tanker AIS types (60–89). Time = seconds between consecutive positions on the same side no more
+  than 10 minutes apart, under way or stopped (< 0.5 kn); never filled across a silence, the boundary or midnight UTC. Passage = presence
+  in an area; away 60 minutes or less is the same passage. Passing through = stopped under 60 minutes in total AND no terminal call or
+  anchorage stay on that side during the passage (the stopped test covers berths that are not in the terminal list).
+- **Proof (2026-06-15, one day):** 341 large ships, 5,192 ship-hours (US 2,523, Canada 2,669); MSC ADONIS outbound from Vancouver shows
+  30 minutes in Washington waters at Turn Point and the outbound lane in the Strait of Juan de Fuca.
+- **Full run:** `ships-noaa-month` with `months` = the 18 months and `waters_only=true` (after migration 045 is on production).
+  A month goes to `op=importAisMonth` (kind `water`) in parts and counts only when the last part lands.
+- **Open:** the report's IMO guard compares a 7-digit IMO, but NOAA broadcasts arrive as `IMO9519779`, so the guard never fires
+  (calls and waters alike).

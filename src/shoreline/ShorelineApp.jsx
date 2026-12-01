@@ -30,7 +30,8 @@ import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BRANDS } from '../lib/brand.js'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor } from '../components/basemap/index.js'
+import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
 import { DatasetRow, LegendTurndown, LegendSwatchRow, LegendFlow, LegendToggleRow, SourcesFooter } from '../components/panel/index.js'
 import { NavAdminBar, NodeTools, RemovedList } from '../components/panel/NavAdmin.jsx'
 import { useSiteContent, resolveTree } from '../lib/siteContent.js'
@@ -151,6 +152,9 @@ export default function ShorelineApp() {
     ? { lat: initial.lat, lng: initial.lng, zoom: initial.z } : null
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })
+  // Seafloor depth (lib/seafloor.js) is on this site only when the address carries sf=1 (Josh 2026-12-01): no row in the
+  // panel turns it on or off. While on, it stays in the address and its source joins the sources list.
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })
   const [mapView, setMapView] = useState(initialCamera)
   const [off, setOff] = useState(initial.off)
   const [fishMode, setFishMode] = useState(initial.fc)
@@ -316,13 +320,14 @@ export default function ShorelineApp() {
     const sp = new URLSearchParams()
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
     if (off.size) sp.set('off', ALL_IDS.filter((id) => off.has(id)).join(','))
     if (fishMode !== DEFAULT_FISH_MODE) sp.set('fc', fishMode)
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, off, fishMode, mapReady])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, off, fishMode, mapReady])
 
   useEffect(() => {
     const prev = document.title
@@ -435,7 +440,7 @@ export default function ShorelineApp() {
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 
-          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={SHORELINE_SOURCES} poweredBy
+          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available && seafloor.on ? [...SHORELINE_SOURCES, SEAFLOOR_SOURCES_SECTION] : SHORELINE_SOURCES} poweredBy
             reports={[{ href: '/shoreline/reports', label: 'Shoreline data by island' }]} />
         </div>
       </MapSheet>

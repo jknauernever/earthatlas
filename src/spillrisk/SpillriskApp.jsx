@@ -27,7 +27,7 @@ import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
-import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
 import { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from '../permits/habitat.js'
 import { SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
@@ -425,7 +425,7 @@ export default function SpillriskApp() {
           {seafloor.available && <div className={p.section}><SeafloorRow site="spillrisk" seafloor={seafloor} /></div>}
 
           <div className={styles.notice}>EarthAtlas model runs, not NOAA’s. No cleanup simulated; B.C. not assessed.</div>
-          <SourcesFooter intro={SPILLRISK_SOURCES_INTRO} sections={seafloor.available ? [...SPILLRISK_SOURCES, SEAFLOOR_SOURCES_SECTION] : SPILLRISK_SOURCES} notes={SPILLRISK_SOURCES_NOTES} />
+          <SourcesFooter intro={SPILLRISK_SOURCES_INTRO} sections={seafloor.available ? [...SPILLRISK_SOURCES, seafloorSourcesSection(seafloor.index)] : SPILLRISK_SOURCES} notes={SPILLRISK_SOURCES_NOTES} />
         </div>
       </MapSheet>
     </div>

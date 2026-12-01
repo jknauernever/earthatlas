@@ -1,9 +1,10 @@
 // Seafloor depth tiles for the shared seafloor layer (src/lib/seafloor.js; bake: scripts/bake-seafloor/bake.py).
 //
-//   /api/seafloor-tiles?l=depth|shade|contours&v=<bake stamp>&z=<z>&x=<x>&y=<y>
+//   /api/seafloor-tiles?l=depth|shade|mdepth|mshade|gdepth|gshade|contours&v=<bake stamp>&z=<z>&x=<x>&y=<y>
 //
 // One PMTiles archive per layer per bake: depth and shade are PNG value tiles the browser colors with Mapbox
-// `raster-color`; contours are vector tiles (layers `ct` and `cs`). Same shape as api/spun-tiles.js (range-read the
+// `raster-color` (plain = the close-in tier, m = the regional tier, g = the world tier; see bake.py); contours are vector
+// tiles (layers `ct` and `cs`). Same shape as api/spun-tiles.js (range-read the
 // archive, hand back the stored tile). The stamp is in the file name, so a re-bake never overwrites a live archive under
 // the CDN's cache, and tiles cache hard.
 //
@@ -17,9 +18,9 @@ import { PMTiles, FetchSource } from 'pmtiles'
 const BLOB_PUBLIC_BASE =
   process.env.BLOB_PUBLIC_BASE || 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com'
 
-const LAYERS = new Set(['depth', 'shade', 'contours'])
+const LAYERS = new Set(['depth', 'shade', 'mdepth', 'mshade', 'gdepth', 'gshade', 'contours'])
 const STAMP = /^\d{8}(-sample)?$/
-// Land and open water outside the data are never stored; they must still decode.
+// Land, open water outside the data and the tiles a tier leaves to the tier above are never stored; they must still decode.
 const EMPTY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64')
 const FILE = (l, v) => `seafloor-${l}-${v}.pmtiles`
 const localPath = (l, v) => resolve(process.cwd(), `public/dev-data/seafloor/${FILE(l, v)}`)

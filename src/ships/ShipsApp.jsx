@@ -53,7 +53,7 @@ import { DatasetRow, SourcesFooter, LegendSwatchRow, LegendTurndown, useDockColu
 import { SHIPS_SOURCES, SHIPS_SOURCES_INTRO, SHIPS_SOURCES_NOTES } from './shipsSources.js'
 import styles from './ShipsApp.module.css'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
-import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { CERULEAN_APP } from '../../lib/ships/cerulean.js'
 import SlickCard, { NEAR_DISTS, NEAR_DEFAULT, NEAR_COLOR, distWords, beforeWords, topShip, rankedSources } from './SlickCard.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
@@ -3035,7 +3035,7 @@ export default function ShipsApp() {
                     British Columbia. Other countries’ registers will be added.
                   </>} />
                 <SeafloorRow site="ships" seafloor={seafloor} />
-              <SourcesFooter intro={SHIPS_SOURCES_INTRO} sections={seafloor.available ? [...SHIPS_SOURCES, SEAFLOOR_SOURCES_SECTION] : SHIPS_SOURCES} notes={SHIPS_SOURCES_NOTES}
+              <SourcesFooter intro={SHIPS_SOURCES_INTRO} sections={seafloor.available ? [...SHIPS_SOURCES, seafloorSourcesSection(seafloor.index)] : SHIPS_SOURCES} notes={SHIPS_SOURCES_NOTES}
                 changelog={{ href: '/ships/changelog', label: 'What’s new (changelog)' }}
                 reports={[{ href: GENERAL_REPORT.path, label: GENERAL_REPORT.title }, { href: SCRUBBER_REPORT.path, label: SCRUBBER_REPORT.title }]} />
                 {/* The oil-transfers and bunkering (anchorage) reports are unlisted (Josh 2026-11-10: Lovel controls, for now, who has

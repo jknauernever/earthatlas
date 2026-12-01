@@ -31,7 +31,7 @@ import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BRANDS } from '../lib/brand.js'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor } from '../components/basemap/index.js'
-import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, LegendTurndown, LegendSwatchRow, LegendFlow, LegendToggleRow, SourcesFooter } from '../components/panel/index.js'
 import { useSiteContent, resolveTree } from '../lib/siteContent.js'
 import { SITE, SHORELINE_TREE, GLYPHS, STYLE_LABELS, layerConfig, pinSpecOf } from './shorelineTree.js'
@@ -519,7 +519,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 
-          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available && seafloor.on ? [...SHORELINE_SOURCES, SEAFLOOR_SOURCES_SECTION] : SHORELINE_SOURCES} poweredBy
+          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available && seafloor.on ? [...SHORELINE_SOURCES, seafloorSourcesSection(seafloor.index)] : SHORELINE_SOURCES} poweredBy
             reports={[{ href: '/shoreline/reports', label: 'Shoreline data by island' }]} />
         </div>
       </MapSheet>

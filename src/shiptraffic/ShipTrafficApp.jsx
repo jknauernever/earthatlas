@@ -31,7 +31,7 @@ import { DatasetRow, LegendSwatchRow, SourcesFooter, Loading, SITE_RUNS_NOTE } f
 import TrackMonths, { TRACK_KINDS, fmtMonth } from '../ships/TrackControls.jsx'
 import shipsStyles from '../ships/ShipsApp.module.css'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
-import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import trackSource from '../ships/trackSource.json'
 import { AISSTREAM_URL, WSF_URL, LIVE_AIS_CREDIT_HTML, OPENWATERS_SOURCE_ENTRY } from '../ships/liveSources.js'
 import { RecordedFeeds } from '../ships/RecordedAisCredit.jsx'
@@ -649,7 +649,7 @@ export default function ShipTrafficApp() {
 
               <SeafloorRow site="shiptraffic" seafloor={seafloor} />
 
-              <SourcesFooter intro="Ship tracks, whale reports and where they overlap in the Salish Sea and beyond. Every value on the map links its own source; this is the full list." sections={seafloor.available ? [...SOURCES, SEAFLOOR_SOURCES_SECTION] : SOURCES} notes={NOTES} />
+              <SourcesFooter intro="Ship tracks, whale reports and where they overlap in the Salish Sea and beyond. Every value on the map links its own source; this is the full list." sections={seafloor.available ? [...SOURCES, seafloorSourcesSection(seafloor.index)] : SOURCES} notes={NOTES} />
             </>
           )}
         </div>

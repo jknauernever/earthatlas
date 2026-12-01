@@ -1,15 +1,17 @@
-# Seafloor depth bake for the shared seafloor layer (src/lib/seafloor.js; /ships, /shiptraffic, /spillrisk): NOAA NCEI
-# CUDEM 1/9 arc-second tiles for a region, read in pieces straight from NOAA's public S3 bucket, baked into depth tiles,
-# shading tiles and depth lines (scripts/bake-seafloor/bake.py), then published to Blob `seafloor/`
-# (scripts/bake-seafloor/upload.mjs). No commit or Vercel build. A run that fails or is refused by upload.mjs's gates
-# leaves the previous bake serving.
+# Seafloor depth bake for the shared seafloor layer (src/lib/seafloor.js; /ships, /shiptraffic, /spillrisk, /shoreline):
+# three stacked tiers of depth tiles, shading tiles and depth lines (scripts/bake-seafloor/bake.py), published to Blob
+# `seafloor/` (scripts/bake-seafloor/upload.mjs). No commit or Vercel build. A run that fails or is refused by
+# upload.mjs's gates leaves the previous bake serving.
 #
-# Run by hand only: Actions → seafloor-bake → Run workflow. Not scheduled: NOAA revises these tiles a few times a decade.
-# "limit" bakes only the first N CUDEM tiles as a check; a limited bake is marked a sample and is never uploaded.
+#   region salish  tiers h and m: NOAA CUDEM 1/9 arc-second (43 tiles read in pieces from NOAA's public S3 bucket) over
+#                  Natural Resources Canada's 10 m west coast model (one 7.3 GB download, fetch_nrcan.py), with GEBCO
+#                  under both.
+#   region world   tier g: GEBCO 2026, read in pieces from CEDA (about 11 GB of reads). Publish the region first: the
+#                  world tier leaves the region's tiles out, and upload.mjs refuses a world bake that would show a hole.
 #
-# Cost of a full salish-us run: 43 CUDEM tiles read from S3 (8.1 GB at the source, no key or quota), about 2 GB to Blob
-# (scaled from a one-tile run: 47 MB per CUDEM tile). Run time on a runner is not yet measured.
-# Secrets: CRON_SECRET (one-file upload passes from api/cron/seafloor-upload-token.js).
+# Run by hand only: Actions → seafloor-bake → Run workflow. Not scheduled: these sources are revised every year or
+# less. "blocks" bakes only those blocks as a check; such a bake is marked a sample and is never uploaded.
+# No keys or quotas at any source. Secrets: CRON_SECRET (one-file upload passes from api/cron/seafloor-upload-token.js).
 name: seafloor-bake
 
 on:
@@ -18,10 +20,10 @@ on:
       region:
         description: 'Region to bake'
         type: choice
-        options: [salish-us]
-        default: salish-us
-      limit:
-        description: 'Only the first N CUDEM tiles (a check; never uploaded). Empty = the whole region'
+        options: [salish, world]
+        default: salish
+      blocks:
+        description: 'Only these blocks, comma-separated x/y (z10 for salish, z4 for world; a check; never uploaded). Empty = the whole region'
         type: string
         default: ''
       dry_run:
@@ -44,7 +46,7 @@ jobs:
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       SEAFLOOR_TOKEN_URL: https://earthatlas.org/api/cron/seafloor-upload-token
       REGION: ${{ inputs.region }}
-      LIMIT: ${{ inputs.limit }}
+      BLOCKS: ${{ inputs.blocks }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,18 +79,29 @@ jobs:
       - name: Put tippecanoe on PATH
         run: echo "$HOME/tippecanoe-bin" >> "$GITHUB_PATH"
 
+      # The runner starts with about 14 GB free; the Canadian model alone is 7.9 GB. These preinstalled toolchains are not used.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h / | tail -1
+
+      - name: Fetch the Canadian model
+        if: ${{ inputs.region == 'salish' }}
+        run: /usr/bin/python3 scripts/bake-seafloor/fetch_nrcan.py --out "$RUNNER_TEMP/nrcan.tif"
+
       - name: Bake
         run: |
-          if [ -n "$LIMIT" ]; then
-            /usr/bin/python3 scripts/bake-seafloor/bake.py --region "$REGION" --limit "$LIMIT" --out bake-out
-          else
-            /usr/bin/python3 scripts/bake-seafloor/bake.py --region "$REGION" --out bake-out
-          fi
-          cat bake-out/index.json
+          set -- --region "$REGION" --out bake-out
+          if [ "$REGION" = "salish" ]; then set -- "$@" --nrcan "$RUNNER_TEMP/nrcan.tif"; fi
+          if [ -n "$BLOCKS" ]; then set -- "$@" --blocks "$BLOCKS"; fi
+          /usr/bin/python3 scripts/bake-seafloor/bake.py "$@"
+          /usr/bin/python3 -c "import json; d = json.load(open('bake-out/index.json')); [t.pop('footprint', None) for t in d.get('tiers', {}).values()]; print(json.dumps(d, indent=1))"
+          ls -la bake-out
+          df -h / | tail -1
 
       - name: Check the gates
-        if: ${{ inputs.limit == '' && inputs.dry_run }}
+        if: ${{ inputs.blocks == '' && inputs.dry_run }}
         run: node scripts/bake-seafloor/upload.mjs --dir bake-out --dry-run
       - name: Publish
-        if: ${{ inputs.limit == '' && !inputs.dry_run }}
+        if: ${{ inputs.blocks == '' && !inputs.dry_run }}
         run: node scripts/bake-seafloor/upload.mjs --dir bake-out

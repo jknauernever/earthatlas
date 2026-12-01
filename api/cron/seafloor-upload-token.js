@@ -10,7 +10,7 @@
  */
 import { generateClientTokenFromReadWriteToken } from '@vercel/blob/client'
 
-const ARCHIVE = /^seafloor\/seafloor-(depth|shade|contours)-\d{8}\.pmtiles$/   // never a "-sample" bake
+const ARCHIVE = /^seafloor\/seafloor-(depth|shade|mdepth|mshade|gdepth|gshade|contours)-\d{8}\.pmtiles$/   // never a "-sample" bake
 const INDEX = 'seafloor/index.json'
 
 export default async function handler(req, res) {

@@ -67,6 +67,13 @@ PG=$(brew --prefix libpq 2>/dev/null)/bin
 BACKUPS=~/Projects/earthatlas-backups
 
 backup() {
+  # Josh 2026-12-01: a Neon branch of the production database, made in the Neon console just before the run, may stand in for
+  # the dump (the full dump now takes over 25 minutes and the connection dropped twice). Opt-in per run, by the branch's name:
+  #   SHIPS_BACKUP_NEON_BRANCH=<branch name> zsh scripts/ships/prod.sh <command>
+  if [ -n "${SHIPS_BACKUP_NEON_BRANCH:-}" ]; then
+    echo "backup: Neon branch \"$SHIPS_BACKUP_NEON_BRANCH\" (no local dump; restore from that branch in the Neon console)"
+    return 0
+  fi
   mkdir -p $BACKUPS
   local f=$BACKUPS/ships-prod-$(date +%Y%m%d-%H%M%S)-before-$1.dump
   $PG/pg_dump "$(envval SHIPS_PROD_DATABASE_URL)" -n ships -Fc --no-owner --no-privileges -f "$f"

@@ -88,6 +88,9 @@ const SRC = {
   census: { name: 'U.S. Census Bureau (TIGER)', href: 'https://geocoding.geo.census.gov/geocoder/' },
   gfw: { name: 'Powered by Global Fishing Watch', href: 'https://globalfishingwatch.org' },
   gfwPorts: { name: 'Powered by Global Fishing Watch (port visits)', href: 'https://globalfishingwatch.org/our-apis/documentation/docs/v3/events' },
+  // Ship-type sources (lib/ships/taxonomy.js; Josh 2026-11-30), named as on the ship card (src/ships/shipsSources.js).
+  mrv: { name: 'EU MRV (EMSA THETIS-MRV)', href: 'https://mrv.emsa.europa.eu/#public/emission-report' },
+  ct: { name: 'Climate TRACE Emissions Inventory', href: 'https://climatetrace.org' },
   boundary: { name: 'NOAA Office of Coast Survey, U.S. Maritime Limits and Boundaries', href: 'https://nauticalcharts.noaa.gov/data/us-maritime-limits-and-boundaries.html' },
 }
 
@@ -677,7 +680,7 @@ function ByShipType({ view, active, onPick }) {
     <section className={c.card} id="types">
       <div className={c.cardHead}>
         <h2 className={c.h2}>By ship type</h2>
-        <div className={c.note}>Ship type from the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata) and the <Src k="mep" />;
+        <div className={c.note}>Ship type from <Src k="mrv">EU MRV emissions reports</Src>, the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata), <Src k="ct">Climate TRACE</Src> and the <Src k="mep" />;
           scrubber type from the <Src k="gisis" />. <span className={c.noPrint}>Select a type to list its ships.</span></div>
       </div>
       <table className={c.table}>
@@ -801,7 +804,7 @@ function Waters({ waters, geo, months }) {
 
       <div className={c.cardHead} style={{ marginTop: 14 }}>
         <h3 className={c.h3 || c.h2}>By ship type, in {words}</h3>
-        <div className={c.note}>Ship type from the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata) and the <Src k="mep" />;
+        <div className={c.note}>Ship type from <Src k="mrv">EU MRV emissions reports</Src>, the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata), <Src k="ct">Climate TRACE</Src> and the <Src k="mep" />;
           time from <Src k="noaa" />. <span className={c.noPrint}>Select a type to list its ships.</span></div>
       </div>
       <div className={c.tableWrap}>
@@ -1273,6 +1276,10 @@ function Method({ data, world, waters }) {
           (<Src k="gisis">IMO GISIS</Src>), {fmt(s.mep)} on the <Src k="mep" /> ({fmt(s.mep_inferred)} matched by name and size only, marked
           "inferred"). A ship on neither list may still have a scrubber. A call by a scrubber-fitted ship does not show that the scrubber was
           running at the berth.</dd>
+        <dt>Ship type</dt>
+        <dd>The type stated by a ship’s <Src k="mrv">EU MRV emissions report</Src> (the newest year’s) and its registry records. Where those name
+          none, <Src k="ct">Climate TRACE</Src>’s type for the ship; where that names none either, the ship’s category on the <Src k="mep" />.
+          The US Coast Guard’s “Freight Ship · General” counts as general cargo only when no other source names a type.</dd>
         <dt>Large-ship calls</dt>
         <dd>Calls by ships whose AIS ship type is passenger, cargo or tanker. Tugs, fishing boats and pleasure craft are not included in the report.</dd>
         <dt>Terminals and ownership</dt>

@@ -53,14 +53,23 @@ const LOOP = [
 ]
 const LOOP_LABEL = Object.fromEntries(LOOP.map(([k, l]) => [k, l]))
 const loopOfShip = (a) => a.info?.scrubber?.loop || 'not_reported'
-const KINDS_UI = [['cruise', 'Cruise and passenger'], ['container', 'Container'], ['tanker', 'Tankers'], ['bulk', 'Bulk and general cargo'], ['other', 'Other']]
+// Ship types for the "By ship type" table and the Ships filter (asked for by Islands Trust, 2026-11-30: scrubber-fitted ships by ship
+// type for each area). Read from each ship's type label (lib/ships/taxonomy.js classes; frozen editions hold the label, not the class id).
+// Ships whose records only say "cargo" or "tanker" keep their own rows instead of being guessed into a kind.
+const KINDS_UI = [
+  ['cruise', 'Cruise and passenger ships'], ['container', 'Container ships'], ['bulk', 'Bulk carriers'], ['general', 'General cargo ships'],
+  ['vehicle', 'Vehicle carriers and ro-ro'], ['cargo', 'Cargo ships, kind not stated'], ['oil', 'Oil and chemical tankers'],
+  ['gas', 'Gas carriers'], ['tanker', 'Tankers, kind not stated'], ['other', 'Other or not reported'],
+]
+const KIND_LABEL = Object.fromEntries(KINDS_UI)
 const kindOfShip = (a) => {
   const k = a.info?.kind
-  if (!k) return 'other'
+  const l = k?.label || ''
+  if (!k?.group) return 'other'
   if (k.group === 'passenger') return 'cruise'
-  if (/container/i.test(k.label || '')) return 'container'
-  if (k.group === 'tanker') return 'tanker'
-  if (k.group === 'cargo') return 'bulk'
+  if (k.group === 'cargo') return /container/i.test(l) ? 'container' : /bulk/i.test(l) ? 'bulk' : /vehicle|ro-?ro/i.test(l) ? 'vehicle'
+    : /general|multi|reefer|refrigerated|heavy|livestock/i.test(l) ? 'general' : 'cargo'
+  if (k.group === 'tanker') return /lng|lpg|gas/i.test(l) ? 'gas' : /oil|chemical|bunker/i.test(l) ? 'oil' : 'tanker'
   return 'other'
 }
 const operatorOf = (a) => a.info?.operator?.name || null
@@ -103,6 +112,7 @@ function readUrl() {
     open: (sp.get('open') || '').split(',').filter(Boolean),
     m: ok(sp.get('m')) ? sp.get('m') : null,
     op: sp.get('op') || null,
+    kind: KINDS_UI.some(([k]) => k === sp.get('type')) ? sp.get('type') : null,   // ship type picked in "By ship type" / the Ships filter
     focus: sp.get('focus') || null,
     t: sp.get('t') || null,   // a terminal to open in the place table (the terminal card's link)
   }
@@ -136,6 +146,7 @@ export default function ScrubberReport() {
     if (st.open.length) sp.set('open', st.open.join(','))
     if (st.m) sp.set('m', st.m)
     if (st.op) sp.set('op', st.op)
+    if (st.kind) sp.set('type', st.kind)
     if (st.focus) sp.set('focus', st.focus)
     if (API !== '/api/ships') sp.set('data', 'prod')
     const qs = sp.toString()
@@ -218,11 +229,11 @@ export default function ScrubberReport() {
         <div className={c.controls}>
           <div className={c.seg} role="tablist" aria-label="Area">
             {GEOS.map(([g, l]) => (
-              <button key={g} role="tab" aria-selected={st.geo === g} className={st.geo === g ? c.segOn : c.segBtn} onClick={() => set({ geo: g, open: [], focus: null, op: null })}>{l}</button>
+              <button key={g} role="tab" aria-selected={st.geo === g} className={st.geo === g ? c.segOn : c.segBtn} onClick={() => set({ geo: g, open: [], focus: null, op: null, kind: null })}>{l}</button>
             ))}
           </div>
           <label className={c.focus}>Focus Geography:
-            <select value={st.focus || ''} onChange={(e) => set({ focus: e.target.value || null, open: [], op: null, m: null })}>
+            <select value={st.focus || ''} onChange={(e) => set({ focus: e.target.value || null, open: [], op: null, kind: null, m: null })}>
               <option value="">Whole area</option>
               {focusOpts.map(([g, xs]) => <optgroup key={g} label={g}>{xs.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}
             </select>
@@ -256,6 +267,9 @@ export default function ScrubberReport() {
               sub={`${fmt((view.byOwn.terminals?.scrubber_calls || 0) + (view.byOwn.terminals?.est_calls || 0))} at other terminals, ${fmt((view.byOwn.refineries?.scrubber_calls || 0) + (view.byOwn.refineries?.est_calls || 0))} at refinery docks`} src={<Src k="usace">dock owner: USACE</Src>} />
             <LoopTile view={view} />
           </section>
+
+          {view.shipList.length > 0 && Object.keys(view.info).length > 0 &&
+            <ByShipType view={view} active={st.kind} onPick={(kind) => { set({ kind }); if (kind) document.getElementById('ships')?.scrollIntoView({ behavior: 'smooth' }) }} />}
 
           <section className={`${c.card} ${c.flow} ${c.wide}`}>
             <div className={c.cardHead}>
@@ -300,7 +314,7 @@ export default function ScrubberReport() {
 
           {view.shipList.length > 0 && Object.keys(view.info).length > 0 && <>
             <Operators view={view} onPick={(op) => { set({ op }); document.getElementById('ships')?.scrollIntoView({ behavior: 'smooth' }) }} />
-            <Ships view={view} months={data.period.months} op={st.op} setOp={(op) => set({ op })} />
+            <Ships view={view} months={data.period.months} op={st.op} setOp={(op) => set({ op })} kind={st.kind} setKind={(kind) => set({ kind })} />
           </>}
 
           <WorldPorts world={world} geo={st.geo} />
@@ -627,6 +641,54 @@ function LoopTile({ view }) {
   )
 }
 
+/** Scrubber-fitted ships and their calls by ship type, for the area (and place focus) on screen. Select a row to list its ships. */
+function ByShipType({ view, active, onPick }) {
+  const tip = useChartTip()
+  const g = new Map()
+  for (const a of view.shipList) {
+    const k = kindOfShip(a)
+    const e = g.get(k) || g.set(k, { ships: 0, calls: 0, loops: {}, loopCalls: {} }).get(k)
+    const lp = loopOfShip(a)
+    e.ships++; e.calls += a.calls
+    e.loops[lp] = (e.loops[lp] || 0) + 1
+    e.loopCalls[lp] = (e.loopCalls[lp] || 0) + a.calls
+  }
+  const rows = KINDS_UI.filter(([k]) => g.has(k)).map(([k, l]) => ({ k, l, ...g.get(k) }))
+  const all = rows.reduce((n, r) => n + r.calls, 0), ships = view.shipList.length
+  const open = rows.reduce((n, r) => n + (r.loopCalls.open || 0), 0)
+  const top = Math.max(1, ...rows.map((r) => r.calls))
+  const tipOf = (r) => tip({
+    head: r.l,
+    rows: LOOP.filter(([k]) => r.loops[k]).map(([k, l, col]) => ({ color: col, label: l, value: `${fmt(r.loops[k])} ships · ${fmt(r.loopCalls[k])} calls`, on: true })),
+    foot: `${fmt(r.ships)} ships made ${fmt(r.calls)} calls, ${pct(r.calls, all)} of all scrubber-ship calls`,
+  })
+  return (
+    <section className={c.card} id="types">
+      <div className={c.cardHead}>
+        <h2 className={c.h2}>By ship type</h2>
+        <div className={c.note}>Ship type from the ships’ registry records (via <Src k="gfwPorts">Global Fishing Watch</Src>, US Coast Guard, Wikidata) and the <Src k="mep" />;
+          scrubber type from the <Src k="gisis" />. <span className={c.noPrint}>Select a type to list its ships.</span></div>
+      </div>
+      <table className={c.table}>
+        <thead><tr><th className={c.thPlace}>Ship type</th><th className={c.num}>Scrubber-fitted ships</th><th className={c.num}>Scrubber-ship calls</th>
+          <th className={c.thPlace}>Share of calls</th><th className={c.num}>By open-loop ships</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.k} className={`${c.opRow} ${active === r.k ? c.typeOn : ''}`} onClick={() => onPick(active === r.k ? null : r.k)} {...tipOf(r)}>
+              <td className={c.place}><button className={c.toggle} aria-pressed={active === r.k}>{r.l}</button></td>
+              <td className={c.num}>{fmt(r.ships)}</td>
+              <td className={c.num}><b>{fmt(r.calls)}</b></td>
+              <td className={c.place}><span className={c.typeShare}><span className={c.barTrack}><span className={c.barFill} style={{ width: `${(100 * r.calls) / top}%` }} /></span><span className={c.typePct}>{r.calls && r.calls / all < 0.005 ? '<1%' : pct(r.calls, all)}</span></span></td>
+              <td className={c.num}>{pct(r.loopCalls.open || 0, r.calls)}</td>
+            </tr>
+          ))}
+          <tr className={c.typeTotal}><td className={c.place}>All ship types</td><td className={c.num}>{fmt(ships)}</td><td className={c.num}><b>{fmt(all)}</b></td><td /><td className={c.num}>{pct(open, all)}</td></tr>
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
 function Operators({ view, onPick }) {
   const [all, setAll] = useState(false)
   const g = new Map()
@@ -666,8 +728,7 @@ function Operators({ view, onPick }) {
   )
 }
 
-function Ships({ view, months, op, setOp }) {
-  const [kind, setKind] = useState(null)
+function Ships({ view, months, op, setOp, kind, setKind }) {
   const [loop, setLoop] = useState(null)
   const list = view.shipList.filter((a) => (!kind || kindOfShip(a) === kind) && (!loop || loopOfShip(a) === loop) && (!op || operatorOf(a) === op))
   const count = (f) => view.shipList.filter(f).length
@@ -675,7 +736,7 @@ function Ships({ view, months, op, setOp }) {
     const n = count((a) => of(a) === k)
     return n ? <button key={k} className={cur === k ? c.presetOn : c.preset} onClick={() => setCur(cur === k ? null : k)}>{l} <span className={c.chipN}>{n}</span></button> : null
   })
-  const filters = [kind && KINDS_UI.find(([k]) => k === kind)?.[1], loop && LOOP_LABEL[loop], op].filter(Boolean)
+  const filters = [kind && KIND_LABEL[kind], loop && LOOP_LABEL[loop], op].filter(Boolean)
   return (
     <section className={`${c.card} ${c.flow}`} id="ships">
       <div className={c.cardHead}>

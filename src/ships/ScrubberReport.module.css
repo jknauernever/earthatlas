@@ -185,6 +185,13 @@
 .loop::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--loop); }
 .opRow { cursor: pointer; }
 .opRow:hover td { background: #f8fafc; }
+/* By ship type: share-of-calls bar + the picked row + the totals row */
+.typeShare { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.typeShare .barTrack { flex: 1; }
+.typePct { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: #0f172a; }
+.typeOn td { background: #eff6ff; }
+.typeOn .toggle { font-weight: 700; }
+.typeTotal td { border-top: 2px solid #e5e7eb; background: #f1f5f9; font-weight: 700; }
 .filters { display: grid; gap: 6px; margin: 4px 0 12px; }
 .filterRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .filterLabel { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7280; font-weight: 600; width: 82px; }

@@ -24,7 +24,7 @@ import { shipsPool, DEFAULT_SCHEMA, withTx, withRetry } from '../../lib/ships/db
 import { startRun, finishRun, sha256 } from '../../lib/ships/store.js'
 import { sheetRows, sharedStrings } from '../../lib/ships/xlsx.js'
 import {
-  groupWorkbook, mrvAssertions, importMrvChunk, finishMrvYear, storeFileHeader, ensureMrvSource, MRV_SOURCE, FILES_URL, fileUrl,
+  groupWorkbook, mrvAssertions, mrvTypeAssertions, importMrvChunk, finishMrvYear, storeFileHeader, ensureMrvSource, MRV_SOURCE, FILES_URL, fileUrl,
 } from '../../lib/ships/euMrv.js'
 
 const RAW = 'scripts/ships/mrv/raw'
@@ -102,7 +102,7 @@ try {
       generated: m?.generationDate ?? null, sha256: sha256(buf), bytes: buf.length }
     const { groups, layout, header } = groupWorkbook(readWorkbook(lf.file), { year: lf.year })
     const pick = groups.filter((g) => (only ? only.has(g.imo) : knownImos ? knownImos.has(g.imo) : true))
-    const claims = pick.flatMap((g) => mrvAssertions(g, layout, file))
+    const claims = pick.flatMap((g) => [...mrvAssertions(g, layout, file), ...mrvTypeAssertions(g, layout, file)])
     console.log(`${lf.year} v${lf.version}: ${groups.length} ship-years (${groups.filter((g) => g.rows.some((r) => r.kind === 'partial')).length} with partial rows) → importing ${pick.length}, ${claims.length} claims`)
     if (dry || !pick.length) continue
     const runId = await startRun(pool, schema, MRV_SOURCE.id, { file: file.name, year: file.year, version: file.version, sha256: file.sha256, ships: only ? [...only] : known ? 'known' : 'all' })

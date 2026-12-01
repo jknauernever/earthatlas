@@ -333,6 +333,26 @@ abstains. When the boat's own words map, the business words abstain (a water tax
 water taxi). Every vote is low rank: like a registry refinement (§4 rule 4b) it names the class inside the group the
 ranked sources settled, after registry votes, and never changes the group.
 
+### 3h. EU MRV ship type (`lib/ships/euMrv.js` `mrvTypeAssertions`) — added 2026-11-30, **ranked**
+
+Raw claim: `vessel_type`, `value_norm = MRV_<type, letters and digits upper-cased>`, evidence `verified_report`, observed over the
+report's period; one per reporting year. The newest year's type is the vote (`classifyClaims`); older years stay as claims.
+Mapping: `MRV_TYPES` in `lib/ships/taxonomy.js`. "Passenger ship", "Combination carrier" and "Container/ro-ro cargo ship" vote the
+group only; "Other ship types" abstains.
+
+### 3i. Climate TRACE ship type (`lib/ships/ctShipTypes.js`) — added 2026-11-30, **fills in only**
+
+Raw claim: `vessel_type`, `value_norm = CT_<type as given>`, evidence `inferred`, read from the Climate TRACE port stays already
+placed at terminals (`terminal_ct_stays`); one entity per ship (`ct_ship`, key = the asset identifier), attached by the registry
+IMO in the identifier only. Mapping: `CT_TYPES` / `fromCtType`. It never votes on the group while another source does (rule 4b2).
+
+### 3j. Coast Guard "Freight Ship · General" — changed 2026-11-30, **last resort**
+
+Mapped outright to general cargo on 2026-10-07 (so grain and bulk docks counted ships like POWER GLOBE). The Coast Guard files
+nearly every foreign freight ship under it: of 171 scrubber-fitted ships carrying it that EU MRV or Climate TRACE also name, 154 are
+bulk carriers, 12 container ships, 4 vehicle carriers and 1 a general cargo ship (production, 2026-11-30). It now votes "cargo" and
+supplies "general cargo" only when no other source names a kind (rule 4c; the result carries `fallback: true`).
+
 ## 4. Combining sources (decided 2026-09-25 — `combine()` / `classifyClaims()`)
 
 For a vessel, from its active `vessel_type` claims (for a time window; "now" keeps
@@ -382,6 +402,11 @@ government 285, not-a-vessel 111, port service 56, naval 30, research 12, offsho
 
 (Before the ranking decision, over only the 1,776 vessels with a Wikidata type:
 595 specific / 1,047 group only / 117 conflicts.)
+
+Added 2026-11-30 (Josh): 3b, classes that are one kind at two levels of detail are not a conflict (oil / chemical / oil-chemical
+tankers read as an oil / chemical tanker; a bare gas carrier gives way to the one LPG or LNG carrier named); 4b2, Climate TRACE
+fills in a class after registries and the operator; 4c, the Coast Guard catch-all fills in last. Full text: `combine()` in
+`lib/ships/taxonomy.js`.
 
 ## 5. Decisions (Josh, 2026-09-25)
 

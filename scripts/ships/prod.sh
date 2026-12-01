@@ -15,6 +15,7 @@
 #   zsh scripts/ships/prod.sh upload-offshore    upload the baked offshore facilities (PMTiles + GeoJSON, scripts/ships/bake-offshore) to Vercel Blob
 #   zsh scripts/ships/prod.sh register-sources   back up, then record the SkyTruth Cerulean + offshore register sources in ships.sources
 #   zsh scripts/ships/prod.sh import-ct-stays    Climate TRACE port stays → terminals (needs migration 018 + the voyage bake's ct-stays file)
+#   zsh scripts/ships/prod.sh import-ct-ship-types  back up, then Climate TRACE ship types → type claims, read from the port stays already in the database (no download)
 #   zsh scripts/ships/prod.sh import-official-ports  back up, then official port lists (DFO harbours, USACE port areas, Transport Canada) for the Salish box
 #   zsh scripts/ships/prod.sh import-gisis       back up, then IMO GISIS scrubber notifications + ISPS port facilities (from the saved CSVs)
 #   zsh scripts/ships/prod.sh import-eu-mrv      back up, then EU MRV verified ship emissions for ships we hold (from the saved XLSX files; needs migration 019)
@@ -120,6 +121,12 @@ case "${1:-}" in
     need SHIPS_PROD_DATABASE_URL
     backup import-eu-mrv
     prod_node scripts/ships/import-eu-mrv.mjs --known "${@:2}"
+    ;;
+  import-ct-ship-types)
+    # Reads prod's own terminal_ct_stays; attaches by registry IMO only (lib/ships/ctShipTypes.js). Josh 2026-11-30.
+    need SHIPS_PROD_DATABASE_URL
+    backup import-ct-ship-types
+    prod_node scripts/ships/import-ct-ship-types.mjs --all "${@:2}"
     ;;
   import-mep)
     need SHIPS_PROD_DATABASE_URL

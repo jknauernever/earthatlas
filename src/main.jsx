@@ -208,6 +208,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/spillrisk" element={<SpillriskApp />} />
           <Route path="/risks/reports/land-value" element={<LandValueReport />} />
           <Route path="/shoreline" element={<ShorelineApp />} />
+          <Route path="/friends-staging" element={<ShorelineApp key="friends-staging" site="friends-staging" staging />} />
           <Route path="/shoreline/reports" element={<Suspense fallback={null}><ShorelineReport /></Suspense>} />
           <Route path="/birdsong" element={<BirdsongApp />} />
           <Route path="/happywhale" element={<HappyWhaleApp />} />

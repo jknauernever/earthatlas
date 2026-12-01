@@ -22,6 +22,9 @@ Admin role + two-step verification + an authenticator unlock (same gate as `/adm
 - Client: `src/lib/siteContent.js` (fetch, `resolveTree`, admin hook), `src/components/panel/NavAdmin.jsx` (the editing UI), per site a tree of defaults (`src/shoreline/shorelineTree.js`).
 - Node ids (`kelp`, `mods/docks`, `fish/tier-3`) are database keys: never rename one.
 
+## Staging site: `/friends-staging`
+The same page as `/shoreline` (`<ShorelineApp site="friends-staging" staging />` in `src/main.jsx`) with its own site id, so panel edits and popup images made there never touch `/shoreline`. For the Friends of the San Juans team to try changes (Josh 2026-12-01). Unlisted: no link, not in the sitemap, `noindex`. It starts from the code defaults, not from `/shoreline`'s stored edits.
+
 ## Per-record editing (later)
 `content.media.record_id` is already there (null = the whole dataset). Per-record images and fields hang off the same tables and the same tools.
 

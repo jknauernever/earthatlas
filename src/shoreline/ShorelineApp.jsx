@@ -136,7 +136,10 @@ function hitsAt(map, point, fishMode, tol = 6) {
 
 const FRIENDS_BRAND = BRANDS.find((b) => b.id === 'friends')
 
-export default function ShorelineApp() {
+// site: whose panel edits this page reads and writes (content.nav_node.site). staging: /friends-staging, the same map
+// with its own panel edits, where the Friends of the San Juans team tries changes (Josh 2026-12-01). It is unlisted:
+// not linked, not in the sitemap, and search engines are asked not to index it.
+export default function ShorelineApp({ site = SITE, staging = false }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const ctlRef = useRef(null)
@@ -163,7 +166,7 @@ export default function ShorelineApp() {
   const zoom = mapView?.zoom ?? DEFAULT_VIEW.zoom
   fishModeRef.current = fishMode
   // Admin-edited panel (order, names, text, colors, icons, zooms, removed, popup images): src/lib/siteContent.js
-  const sc = useSiteContent(SITE)
+  const sc = useSiteContent(site)
   const [editing, setEditing] = useState(false)
   const tree = useMemo(() => resolveTree(SHORELINE_TREE, sc.content), [sc.content])
   const cfg = useMemo(() => layerConfig(tree), [tree])
@@ -331,9 +334,14 @@ export default function ShorelineApp() {
 
   useEffect(() => {
     const prev = document.title
-    document.title = 'Salish Sea Explorer: Shoreline Ecosystems — San Juan County · EarthAtlas'
-    return () => { document.title = prev }
-  }, [])
+    document.title = `${staging ? 'Staging · ' : ''}Salish Sea Explorer: Shoreline Ecosystems — San Juan County · EarthAtlas`
+    let robots = null
+    if (staging) {
+      robots = document.createElement('meta'); robots.name = 'robots'; robots.content = 'noindex, nofollow'
+      document.head.appendChild(robots)
+    }
+    return () => { document.title = prev; robots?.remove() }
+  }, [staging])
 
   if (!mapboxToken) return <div className={q.container}><div className={q.tokenError}>Missing <code>VITE_MAPBOX_TOKEN</code>.</div></div>
 
@@ -399,7 +407,7 @@ export default function ShorelineApp() {
 
       {/* Friends of the San Juans' tool on every host: their logo in the chip, "Powered by EarthAtlas" in the panel */}
       <SiteBrand styles={q} brand={FRIENDS_BRAND}>
-        <span className={q.subBadge}>Shoreline Ecosystems</span>
+        <span className={q.subBadge}>{staging ? 'Shoreline Ecosystems · Staging' : 'Shoreline Ecosystems'}</span>
       </SiteBrand>
 
       <MapSearch className={q.searchBox}>

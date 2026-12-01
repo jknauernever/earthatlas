@@ -30,7 +30,7 @@ import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
 import { BRANDS } from '../lib/brand.js'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
 import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, LegendTurndown, LegendSwatchRow, LegendFlow, LegendToggleRow, SourcesFooter } from '../components/panel/index.js'
 import { useSiteContent, resolveTree } from '../lib/siteContent.js'
@@ -165,8 +165,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     ? { lat: initial.lat, lng: initial.lng, zoom: initial.z } : null
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })
-  // Seafloor depth (lib/seafloor.js) is on this site only when the address carries sf=1 (Josh 2026-12-01): no row in the
-  // panel turns it on or off. While on, it stays in the address and its source joins the sources list.
+  // Seafloor depth (lib/seafloor.js): on by default with its row in the panel, as on every site (Josh 2026-12-01, later the same day than the sf=1-only rule it replaces).
   const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })
   const [mapView, setMapView] = useState(initialCamera)
   const [off, setOff] = useState(initial.off)
@@ -516,10 +515,11 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
                   legend={legendOf(n)} info={info(n)} />
               )
             })}
+            <SeafloorRow site="shoreline" seafloor={seafloor} />
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 
-          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available && seafloor.on ? [...SHORELINE_SOURCES, seafloorSourcesSection(seafloor.index)] : SHORELINE_SOURCES} poweredBy
+          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available ? [...SHORELINE_SOURCES, seafloorSourcesSection(seafloor.index)] : SHORELINE_SOURCES} poweredBy
             reports={[{ href: '/shoreline/reports', label: 'Shoreline data by island' }]} />
         </div>
       </MapSheet>

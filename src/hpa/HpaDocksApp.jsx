@@ -23,7 +23,8 @@ import MapSearch from '../components/MapSearch.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { SourcesFooter, SITE_RUNS_NOTE } from '../components/panel'
 import q from '../quakes/QuakesApp.module.css'
 import styles from './HpaDocksApp.module.css'
@@ -376,6 +377,7 @@ export default function HpaDocksApp() {
   // basemap is its own style (county photos from z10 over a flat water fill), which the shared photos must not
   // rearrange — so the hook runs only while the Satellite style is the one actually loaded.
   const photos = useMapPhotos(mapRef, { mapReady: mapReady && basemap === 'satellite' && appliedBasemapRef.current === 'satellite', basemap })
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera)
   const [selected, setSelected] = useState(initial.p || null) // site_id of the open popup
   const [selectedDock, setSelectedDock] = useState(initial.d || null) // facility_id of the open dock popup
@@ -696,6 +698,7 @@ export default function HpaDocksApp() {
     const sp = new URLSearchParams()
     if (basemap !== DEFAULT_BASEMAP) sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) {
       sp.set('lat', mapView.lat.toFixed(4))
       sp.set('lng', mapView.lng.toFixed(4))
@@ -707,7 +710,7 @@ export default function HpaDocksApp() {
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, selected, selectedDock, showOsm, mapReady])
+  }, [basemap, photos.photo, mapView, selected, selectedDock, showOsm, mapReady, seafloor.on, seafloor.available])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -848,7 +851,8 @@ export default function HpaDocksApp() {
                 {addStatus && <div className={styles.infoMeta}>{addStatus}</div>}
               </div>
             )}
-            <SourcesFooter sections={sourcesSections} notes={[SITE_RUNS_NOTE]}
+            <SeafloorRow site="sanjuan-docks" seafloor={seafloor} />
+            <SourcesFooter sections={seafloor.available ? [...sourcesSections, seafloorSourcesSection(seafloor.index)] : sourcesSections} notes={[SITE_RUNS_NOTE]}
               intro={fused && (
                 <a className={styles.friendsCredit} href={FRIENDS_PAGE} target="_blank" rel="noopener noreferrer">
                   <img src={FRIENDS_BADGE} srcSet={FRIENDS_LOGO_SRCSET} alt="" />Dock survey data courtesy of Friends of the San Juans

@@ -25,7 +25,8 @@ import MapSearch from '../components/MapSearch.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import SourcesFooter from '../components/panel/SourcesFooter.jsx'
 import { STATUS_WORDS, statusKey } from '../ships/permitStatus.js'
 import { fetchPermitsJson } from './permitsData.js'
@@ -389,6 +390,7 @@ export default function PermitsApp() {
   // basemap is its own style, which the shared photos must not rearrange — so the hook runs only while the
   // Satellite style is the one actually loaded.
   const photos = useMapPhotos(mapRef, { mapReady: mapReady && basemap === 'satellite' && appliedBasemapRef.current === 'satellite', basemap })
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera)
   const [selected, setSelected] = useState(initial.r || null)
   // Impaired waters and shellfish areas start off (Josh 2026-10-14); a shared link carries its own choice (off=none = all on).
@@ -584,6 +586,7 @@ export default function PermitsApp() {
     const sp = new URLSearchParams()
     if (basemap !== DEFAULT_BASEMAP) sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
     if (selected) sp.set('r', selected)
     const offKey = [...off].sort().join(',')
@@ -593,7 +596,7 @@ export default function PermitsApp() {
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, selected, off, mapReady, y0, y1, allTime, qf])
+  }, [basemap, photos.photo, mapView, selected, off, mapReady, y0, y1, allTime, qf, seafloor.on, seafloor.available])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -724,7 +727,8 @@ export default function PermitsApp() {
               </div>
             </div>
 
-            <SourcesFooter intro={PERMITS_SOURCES_INTRO} sections={PERMITS_SOURCES} notes={PERMITS_SOURCES_NOTES} />
+            <SeafloorRow site="permits" seafloor={seafloor} />
+            <SourcesFooter intro={PERMITS_SOURCES_INTRO} sections={seafloor.available ? [...PERMITS_SOURCES, seafloorSourcesSection(seafloor.index)] : PERMITS_SOURCES} notes={PERMITS_SOURCES_NOTES} />
           </>
         )}
       </div>

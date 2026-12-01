@@ -28,7 +28,8 @@ import MapSheet from '../components/MapSheet.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, LegendSwatchRow, SourcesFooter } from '../components/panel/index.js'
 import {
   SCENARIOS, SLR_LEVELS, STORMS, SCENARIO_COLORS, scenarioOf, TILES_VERSION,
@@ -157,6 +158,7 @@ export default function RisksApp() {
 
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera)
   const [scenarioId, setScenarioId] = useState(initial.s)
   const [all, setAll] = useState(initial.all)
@@ -420,6 +422,7 @@ export default function RisksApp() {
     const sp = new URLSearchParams()
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
     if (scenarioId !== DEFAULT_SCENARIO) sp.set('s', scenarioId)
     if (all) sp.set('all', '1')
@@ -428,7 +431,7 @@ export default function RisksApp() {
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, scenarioId, all, layersOff, opacity, mapReady])
+  }, [basemap, photos.photo, mapView, scenarioId, all, layersOff, opacity, mapReady, seafloor.on, seafloor.available])
 
   useEffect(() => {
     const prev = document.title
@@ -604,11 +607,12 @@ export default function RisksApp() {
               legend={<LegendSwatchRow swatch={<span className={p.legendSq} style={{ background: COLORS.erosion }} />}>Erodes by {all ? '2060 / 2100' : EROSION_YEARS[scenario.slr]} · <span className={p.legendSq} style={{ display: 'inline-block', verticalAlign: '-1px', background: 'transparent', boxShadow: `inset 0 0 0 2px ${COLORS.erosion}` }} /> buildings within 100 ft</LegendSwatchRow>}
               info={<>ESA’s projected erosion zones: the band inland of today’s shoreline that erosion is projected to take by 2060 and by 2100, from each stretch’s shore type (feeder bluff, transport zone, accretion, pocket beach) and its historic erosion rate, increased for sea-level rise. The report pairs 2060 with the moderate and 2100 with the high sea-level rise scenario. Buildings within 100 ft of the projected line are outlined in purple (filled where the flood doesn’t reach them); hover one for its distance, measured by EarthAtlas from the county’s footprint to ESA’s line. Dots: the six places the report names as at higher risk (the south ends of San Juan and Lopez islands, Waldron’s northeast coast, Blakely’s east point, Decatur’s southeast side). {ext(EROSION_ZONES_URL, 'County map service')} · {ext(EROSION_SERVICE_URL, 'higher-risk places')} · {ext(reportPage(30), 'report, p. 25')}</>} />
             </>}
+            <SeafloorRow site="risks" seafloor={seafloor} />
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 
           <div className={styles.notice}>{regionHere ? 'USGS, FEMA and county data: no warranty (see sources).' : 'County data: educational use only, no warranty (see sources).'}</div>
-          <SourcesFooter intro={RISKS_SOURCES_INTRO} sections={RISKS_SOURCES} notes={RISKS_SOURCES_NOTES} />
+          <SourcesFooter intro={RISKS_SOURCES_INTRO} sections={seafloor.available ? [...RISKS_SOURCES, seafloorSourcesSection(seafloor.index)] : RISKS_SOURCES} notes={RISKS_SOURCES_NOTES} />
         </div>
       </MapSheet>
     </div>

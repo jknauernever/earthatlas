@@ -23,7 +23,7 @@ import GeoSearch from '../components/GeoSearch.jsx'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import {
   fetchSpeciesConfig,
@@ -195,6 +195,7 @@ export default function HappyWhaleApp() {
   const [selectedInd, setSelectedInd] = useState(() => (Number.isFinite(initial.ind) ? initial.ind : null))
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })   // the photo picker shared by every site (components/basemap)
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [showMethodology, setShowMethodology] = useState(false)
   const [speciesExpanded, setSpeciesExpanded] = useState(false)
   const [mapView, setMapView] = useState(initialCamera)
@@ -525,6 +526,7 @@ export default function HappyWhaleApp() {
     if (selectedInd != null) sp.set('ind', String(selectedInd))
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) {
       sp.set('lat', mapView.lat.toFixed(3))
       sp.set('lng', mapView.lng.toFixed(3))
@@ -532,7 +534,7 @@ export default function HappyWhaleApp() {
     }
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage) // per-view social card
-  }, [species, preset, center, radius, selectedInd, basemap, photos.photo, mapView, mapReady])
+  }, [species, preset, center, radius, selectedInd, basemap, photos.photo, mapView, mapReady, seafloor.on, seafloor.available])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -759,6 +761,8 @@ export default function HappyWhaleApp() {
               Rings mark photo-identified whales — click one to open its story
               and journey.
             </div>
+
+            <SeafloorRow site="happywhale" seafloor={seafloor} />
 
             <button type="button" className={styles.methodology} onClick={() => setShowMethodology(true)}>
               ⓘ How this is sourced

@@ -67,6 +67,15 @@ if (world) {
   files = ['depth', 'shade', 'contours'].map((k) => baked.files[k]).concat([`seafloor-mdepth-${baked.version}.pmtiles`, `seafloor-mshade-${baked.version}.pmtiles`])
   summary = `bake ${baked.version}: ${baked.cudemTiles.length} CUDEM tiles, ${top} tier-h tiles at zoom ${h.maxzoom}, ${midTop} tier-m tiles at zoom ${m.maxzoom}`
 }
+// Archives are named by the stamp and their tiles cache at the CDN for a week under it. Re-using a live stamp would
+// overwrite archives the site is reading and leave old tiles cached under the new bake (found 2026-12-01: a second bake
+// on the day of the first).
+const stamp = world ? baked.tiers.g.version : baked.version
+const liveStamps = world ? [live?.tiers?.g?.version] : [live?.version, live?.tiers?.h?.version, live?.tiers?.m?.version]   // the world's files carry other names
+if (liveStamps.includes(stamp)) {
+  if (!dryRun) refuse(`stamp ${stamp} is the live bake's; run again with another stamp (workflow input "stamp")`)
+  console.log(`NOTE: a real run would be refused: stamp ${stamp} is the live bake's`)
+}
 for (const f of files) if (!existsSync(join(dir, f)) || statSync(join(dir, f)).size < 1e5) refuse(`missing or empty archive: ${f}`)
 
 console.log(summary)

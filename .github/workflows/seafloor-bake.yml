@@ -26,6 +26,10 @@ on:
         description: 'Only these blocks, comma-separated x/y (z10 for salish, z4 for world; a check; never uploaded). Empty = the whole region'
         type: string
         default: ''
+      stamp:
+        description: 'Bake stamp, YYYYMMDD (default: today, UTC). Must differ from the live bake: files are named by it and tiles cache for a week'
+        type: string
+        default: ''
       dry_run:
         description: 'Bake and run the gates; upload nothing'
         type: boolean
@@ -47,6 +51,7 @@ jobs:
       SEAFLOOR_TOKEN_URL: https://earthatlas.org/api/cron/seafloor-upload-token
       REGION: ${{ inputs.region }}
       BLOCKS: ${{ inputs.blocks }}
+      STAMP: ${{ inputs.stamp }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -94,6 +99,7 @@ jobs:
           set -- --region "$REGION" --out bake-out
           if [ "$REGION" = "salish" ]; then set -- "$@" --nrcan "$RUNNER_TEMP/nrcan.tif"; fi
           if [ -n "$BLOCKS" ]; then set -- "$@" --blocks "$BLOCKS"; fi
+          if [ -n "$STAMP" ]; then set -- "$@" --stamp "$STAMP"; fi
           /usr/bin/python3 scripts/bake-seafloor/bake.py "$@"
           /usr/bin/python3 -c "import json; d = json.load(open('bake-out/index.json')); [t.pop('footprint', None) for t in d.get('tiers', {}).values()]; print(json.dumps(d, indent=1))"
           ls -la bake-out

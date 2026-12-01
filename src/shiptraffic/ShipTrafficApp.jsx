@@ -30,7 +30,8 @@ import MapSheet from '../components/MapSheet.jsx'
 import { DatasetRow, LegendSwatchRow, SourcesFooter, Loading, SITE_RUNS_NOTE } from '../components/panel/index.js'
 import TrackMonths, { TRACK_KINDS, fmtMonth } from '../ships/TrackControls.jsx'
 import shipsStyles from '../ships/ShipsApp.module.css'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
 import trackSource from '../ships/trackSource.json'
 import { AISSTREAM_URL, WSF_URL, LIVE_AIS_CREDIT_HTML, OPENWATERS_SOURCE_ENTRY } from '../ships/liveSources.js'
 import { RecordedFeeds } from '../ships/RecordedAisCredit.jsx'
@@ -209,6 +210,7 @@ export default function ShipTrafficApp() {
   }) // [] = every kind
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })   // the photo picker shared by every site (components/basemap)
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera || { lat: DEFAULT_VIEW.center[1], lng: DEFAULT_VIEW.center[0], zoom: DEFAULT_VIEW.zoom })
 
   const range = useMemo(() => {
@@ -535,12 +537,13 @@ export default function ShipTrafficApp() {
     if (kinds.length) sp.set('tk', kinds.join(','))
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     sp.set('lat', mapView.lat.toFixed(3)); sp.set('lng', mapView.lng.toFixed(3)); sp.set('z', mapView.zoom.toFixed(1))
     if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('ovl') === 'local') sp.set('ovl', 'local') // keep the dev flag
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [months.length, sel, visible, kinds, basemap, photos.photo, mapView, mapReady])
+  }, [months.length, sel, visible, kinds, basemap, photos.photo, seafloor.on, seafloor.available, mapView, mapReady])
 
   // ─── Basemap ─────────────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -644,7 +647,9 @@ export default function ShipTrafficApp() {
                 info={<>A ~1 km square is a risk area when, per month on average, at least {RISK_WHALES} whales were seen in it and at least {RISK_SHIPS} ships crossed it. Whales, not reports: one group reported by several people counts once, in every square within 1 km of where it was reported; whales placed only roughly count across the ~10 km area they could be in. Click anywhere on the water for that square's numbers. Recomputed daily.</>}
               />
 
-              <SourcesFooter intro="Ship tracks, whale reports and where they overlap in the Salish Sea and beyond. Every value on the map links its own source; this is the full list." sections={SOURCES} notes={NOTES} />
+              <SeafloorRow site="shiptraffic" seafloor={seafloor} />
+
+              <SourcesFooter intro="Ship tracks, whale reports and where they overlap in the Salish Sea and beyond. Every value on the map links its own source; this is the full list." sections={seafloor.available ? [...SOURCES, SEAFLOOR_SOURCES_SECTION] : SOURCES} notes={NOTES} />
             </>
           )}
         </div>

@@ -1,0 +1,94 @@
+# Seafloor depth bake for the shared seafloor layer (src/lib/seafloor.js; /ships, /shiptraffic, /spillrisk): NOAA NCEI
+# CUDEM 1/9 arc-second tiles for a region, read in pieces straight from NOAA's public S3 bucket, baked into depth tiles,
+# shading tiles and depth lines (scripts/bake-seafloor/bake.py), then published to Blob `seafloor/`
+# (scripts/bake-seafloor/upload.mjs). No commit or Vercel build. A run that fails or is refused by upload.mjs's gates
+# leaves the previous bake serving.
+#
+# Run by hand only: Actions → seafloor-bake → Run workflow. Not scheduled: NOAA revises these tiles a few times a decade.
+# "limit" bakes only the first N CUDEM tiles as a check; a limited bake is marked a sample and is never uploaded.
+#
+# Cost of a full salish-us run: 43 CUDEM tiles read from S3 (8.1 GB at the source, no key or quota), about 2 GB to Blob
+# (scaled from a one-tile run: 47 MB per CUDEM tile). Run time on a runner is not yet measured.
+# Secrets: CRON_SECRET (one-file upload passes from api/cron/seafloor-upload-token.js).
+name: seafloor-bake
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: 'Region to bake'
+        type: choice
+        options: [salish-us]
+        default: salish-us
+      limit:
+        description: 'Only the first N CUDEM tiles (a check; never uploaded). Empty = the whole region'
+        type: string
+        default: ''
+      dry_run:
+        description: 'Bake and run the gates; upload nothing'
+        type: boolean
+        default: true
+
+concurrency:
+  group: seafloor-bake
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      SEAFLOOR_TOKEN_URL: https://earthatlas.org/api/cron/seafloor-upload-token
+      REGION: ${{ inputs.region }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # GDAL with its Python bindings comes from apt, so the bake runs on the runner's own python3.
+      - name: Install GDAL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdal-bin python3-gdal python3-numpy python3-pil
+          /usr/bin/python3 -m pip install --quiet --break-system-packages pmtiles
+          /usr/bin/python3 -c "from osgeo import gdal; import pmtiles, PIL, numpy; print('GDAL', gdal.__version__)"
+
+      - name: Restore tippecanoe
+        id: tippecanoe-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/tippecanoe-bin
+          key: tippecanoe-2.79.0-${{ runner.os }}
+      - name: Build tippecanoe 2.79.0
+        if: steps.tippecanoe-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -qq libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j4
+          mkdir -p ~/tippecanoe-bin && cp /tmp/tippecanoe/tippecanoe ~/tippecanoe-bin/
+      - name: Put tippecanoe on PATH
+        run: echo "$HOME/tippecanoe-bin" >> "$GITHUB_PATH"
+
+      - name: Bake
+        run: |
+          if [ -n "$LIMIT" ]; then
+            /usr/bin/python3 scripts/bake-seafloor/bake.py --region "$REGION" --limit "$LIMIT" --out bake-out
+          else
+            /usr/bin/python3 scripts/bake-seafloor/bake.py --region "$REGION" --out bake-out
+          fi
+          cat bake-out/index.json
+
+      - name: Check the gates
+        if: ${{ inputs.limit == '' && inputs.dry_run }}
+        run: node scripts/bake-seafloor/upload.mjs --dir bake-out --dry-run
+      - name: Publish
+        if: ${{ inputs.limit == '' && !inputs.dry_run }}
+        run: node scripts/bake-seafloor/upload.mjs --dir bake-out

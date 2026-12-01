@@ -26,7 +26,8 @@ import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import ShareControl from '../components/ShareControl.jsx'
 import MapClip from '../components/clip/MapClip.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
 import { DatasetRow, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
 import { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from '../permits/habitat.js'
 import { SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
@@ -122,6 +123,7 @@ export default function SpillriskApp() {
 
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   const photos = useMapPhotos(mapRef, { mapReady, basemap })
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera)
   const [index, setIndex] = useState(null)
   const [loadError, setLoadError] = useState(null)
@@ -265,6 +267,7 @@ export default function SpillriskApp() {
     const sp = new URLSearchParams()
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
     if (pointId !== DEFAULT_POINT) sp.set('p', pointId)
     if (windowId !== DEFAULT_WINDOW) sp.set('w', windowId)
@@ -272,7 +275,7 @@ export default function SpillriskApp() {
     writeUrlQuery(sp.toString())
     if (mapReady && !playing) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, mapView, pointId, windowId, h, mapReady, playing])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, pointId, windowId, h, mapReady, playing])
 
   useEffect(() => {
     const prev = document.title
@@ -419,8 +422,10 @@ export default function SpillriskApp() {
             </div>
           )}
 
+          {seafloor.available && <div className={p.section}><SeafloorRow site="spillrisk" seafloor={seafloor} /></div>}
+
           <div className={styles.notice}>EarthAtlas model runs, not NOAA’s. No cleanup simulated; B.C. not assessed.</div>
-          <SourcesFooter intro={SPILLRISK_SOURCES_INTRO} sections={SPILLRISK_SOURCES} notes={SPILLRISK_SOURCES_NOTES} />
+          <SourcesFooter intro={SPILLRISK_SOURCES_INTRO} sections={seafloor.available ? [...SPILLRISK_SOURCES, SEAFLOOR_SOURCES_SECTION] : SPILLRISK_SOURCES} notes={SPILLRISK_SOURCES_NOTES} />
         </div>
       </MapSheet>
     </div>

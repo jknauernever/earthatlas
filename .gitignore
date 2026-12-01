@@ -76,3 +76,7 @@ public/spills-data/gas-*
 
 # /shoreline county downloads + bake outputs (scripts/shoreline) — re-fetchable, never commit; outputs go to Blob
 data/shoreline/
+
+# Seafloor depth bake: local Python environment and one-tile proof files (scripts/bake-seafloor)
+scripts/bake-seafloor/.venv/
+data/bathy-proof/

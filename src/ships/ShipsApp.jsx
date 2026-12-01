@@ -52,7 +52,8 @@ import { SCRUBBER_REPORT, GENERAL_REPORT } from './scrubberReportDefaults.js'
 import { DatasetRow, SourcesFooter, LegendSwatchRow, LegendTurndown, useDockColumns, LoadingInline } from '../components/panel'
 import { SHIPS_SOURCES, SHIPS_SOURCES_INTRO, SHIPS_SOURCES_NOTES } from './shipsSources.js'
 import styles from './ShipsApp.module.css'
-import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
+import { SEAFLOOR_SOURCES_SECTION } from '../lib/seafloor.js'
 import { CERULEAN_APP } from '../../lib/ships/cerulean.js'
 import SlickCard, { NEAR_DISTS, NEAR_DEFAULT, NEAR_COLOR, distWords, beforeWords, topShip, rankedSources } from './SlickCard.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
@@ -695,6 +696,7 @@ export default function ShipsApp() {
   const [basemap, setBasemap] = useState(() => (BASEMAPS.some((b) => b.id === initial.bm) ? initial.bm : 'satellite'))
   // Photos on the satellite map (Josh 2026-10-18): ONE choice, and the map shows exactly that (components/basemap, shared by every site).
   const photos = useMapPhotos(mapRef, { mapReady, basemap, initialPhoto: initial.ph })
+  const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initial.lat != null && initial.lng != null && initial.z != null ? { lat: initial.lat, lng: initial.lng, zoom: initial.z } : null)
   const captureShareImage = () => (mapRef.current ? captureMapImage(mapRef.current) : Promise.resolve(null))
 
@@ -2488,11 +2490,12 @@ export default function ShipsApp() {
     if (kinds.length) sp.set('k', kinds.join(','))
     if (basemap !== 'satellite') sp.set('bm', basemap)
     writePhoto(sp, photos.photo)
+    writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(3)); sp.set('lng', mapView.lng.toFixed(3)); sp.set('z', mapView.zoom.toFixed(1)) }
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectsOn, photos.photo, termShips?.key, identityOn, tracksOn, darkOn, mpaOn, srkwOn, slicksOn, offshoreOn, offRemoved, slickKinds, slickDist, slickId, ownAllYears, portsOn, portId, portMonth, portFolded, portTab, terminalKey, terminalFolded, terminalTab, anchorageKey, anchorageFolded, anchorageTab, trackSel, trackKinds, trackClasses, scrubOnly, vesselId, cardTab, cardFolded, query, kinds, basemap, mapView, mapReady])
+  }, [projectsOn, photos.photo, seafloor.on, seafloor.available, termShips?.key, identityOn, tracksOn, darkOn, mpaOn, srkwOn, slicksOn, offshoreOn, offRemoved, slickKinds, slickDist, slickId, ownAllYears, portsOn, portId, portMonth, portFolded, portTab, terminalKey, terminalFolded, terminalTab, anchorageKey, anchorageFolded, anchorageTab, trackSel, trackKinds, trackClasses, scrubOnly, vesselId, cardTab, cardFolded, query, kinds, basemap, mapView, mapReady])
 
   const toggleIdentity = () => {
     const next = !identityOn
@@ -3031,7 +3034,8 @@ export default function ShipsApp() {
                     domain). Click one for its record: name, operator, status and dates. There are no offshore platforms in the Salish Sea or off
                     British Columbia. Other countries’ registers will be added.
                   </>} />
-              <SourcesFooter intro={SHIPS_SOURCES_INTRO} sections={SHIPS_SOURCES} notes={SHIPS_SOURCES_NOTES}
+                <SeafloorRow site="ships" seafloor={seafloor} />
+              <SourcesFooter intro={SHIPS_SOURCES_INTRO} sections={seafloor.available ? [...SHIPS_SOURCES, SEAFLOOR_SOURCES_SECTION] : SHIPS_SOURCES} notes={SHIPS_SOURCES_NOTES}
                 changelog={{ href: '/ships/changelog', label: 'What’s new (changelog)' }}
                 reports={[{ href: GENERAL_REPORT.path, label: GENERAL_REPORT.title }, { href: SCRUBBER_REPORT.path, label: SCRUBBER_REPORT.title }]} />
                 {/* The oil-transfers and bunkering (anchorage) reports are unlisted (Josh 2026-11-10: Lovel controls, for now, who has

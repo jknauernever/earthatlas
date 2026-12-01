@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ACCOUNTS_LIVE } from '../accounts/live.js'
 import { rememberAdmin } from '../lib/siteContent.js'
-import { handoffUrl, hostKind, mainOrigin } from '../accounts/crossSite.js'
+import { handoffUrl, hostKind, mainOrigin, signInHref } from '../accounts/crossSite.js'
 import s from './AccountAvatar.module.css'
 
 /**
@@ -10,9 +10,12 @@ import s from './AccountAvatar.module.css'
  * know if I'm logged in?"). Their photo, else their initials on a color picked from their name. Click → menu:
  * name + email, Your account, Admin (admins), Sign out.
  *
+ * Signed out, the same slot holds a person icon that goes to the sign-in page and comes back to this page
+ * (Josh 2026-11-17: "a visible way to login"; icon only, his pick). Not on the account pages, which are the sign-in.
+ *
  * Visitors cost nothing: the session is only looked up when the `earthatlas.signed_in` hint cookie is there (set and
- * cleared with the session cookie by api/auth.js), or on the account / admin pages. While shown, <html> carries
- * `ea-signed-in`, which moves every site's right-edge controls down by --ea-avatar-inset (src/index.css).
+ * cleared with the session cookie by api/auth.js), or on the account / admin pages. While the avatar or the sign-in icon shows, <html>
+ * carries `ea-signed-in`, which moves every site's right-edge controls down by --ea-avatar-inset (src/index.css).
  */
 const HINT = 'earthatlas.signed_in'
 const hasHint = () => document.cookie.split(';').some((c) => c.trim().startsWith(`${HINT}=1`))
@@ -62,6 +65,7 @@ function colorOf(user) {
 export default function AccountAvatar() {
   const { pathname } = useLocation()
   const [user, setUser] = useState(null)
+  const [checking, setChecking] = useState(() => ACCOUNTS_LIVE && hasHint())   // no sign-in icon flash while a session loads
   const [open, setOpen] = useState(false)
   const [broken, setBroken] = useState(false)
   const boxRef = useRef(null)
@@ -73,8 +77,9 @@ export default function AccountAvatar() {
     if (!ACCOUNTS_LIVE) return
     const startHref = new URL(LOAD_HREF).pathname === pathname ? LOAD_HREF : window.location.href
     const askHandoff = asksSignIn(startHref)
-    if (!hasHint() && !accountPage && !askHandoff) { setUser(null); return }
+    if (!hasHint() && !accountPage && !askHandoff) { setUser(null); setChecking(false); return }
     let live = true
+    setChecking(true)
     fetch('/api/auth/get-session', { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j) => {
@@ -84,15 +89,17 @@ export default function AccountAvatar() {
         if (!u && askHandoff && firstTryThisMinute()) { window.location.replace(handoffUrl(startHref)); return }
         if (u?.role === 'admin') rememberAdmin(true)
         setUser(u)
+        setChecking(false)
       })
     return () => { live = false }
   }, [pathname, accountPage])
 
-  // The right-edge controls make room while the avatar shows
+  const signInIcon = ACCOUNTS_LIVE && !user && !checking && !accountPage && !storyPage
+  // The right-edge controls make room while the avatar or the sign-in icon shows
   useEffect(() => {
-    document.documentElement.classList.toggle('ea-signed-in', !!user)
+    document.documentElement.classList.toggle('ea-signed-in', !!user || signInIcon)
     return () => document.documentElement.classList.remove('ea-signed-in')
-  }, [user])
+  }, [user, signInIcon])
 
   // Close on outside click / Escape
   useEffect(() => {
@@ -104,14 +111,31 @@ export default function AccountAvatar() {
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
   }, [open])
 
+  if (signInIcon) {
+    // Map pages keep their view in the address, so the way back is read at click time
+    return (
+      <div className={s.box}>
+        <a className={`${s.avatar} ${s.signIn}`} href={signInHref()} aria-label="Sign in" title="Sign in"
+          onClick={(e) => { e.currentTarget.href = signInHref() }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" />
+          </svg>
+        </a>
+      </div>
+    )
+  }
   if (!user || storyPage) return null
   const base = accountBase()
   const signOut = async () => {
     await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
     dropHint()
+    rememberAdmin(false)
     setUser(null)
     setOpen(false)
+    // A fresh page load, so every signed-in control on the page (Edit panel, Edit collections, open editors) goes
+    // with the session (Josh 2026-11-17: "Edit collections" stayed after signing out)
     if (accountPage) window.location.href = '/'
+    else window.location.reload()
   }
   const label = user.name || user.email
   return (

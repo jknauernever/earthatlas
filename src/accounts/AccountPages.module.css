@@ -130,6 +130,8 @@
 .mt8 { margin-top: 8px; }
 
 /* Admin: /admin/users (AdminUsersPage.jsx) */
+/* Long pages whose content grows (admin tools, account settings): the card stays put at the top and grows down */
+.pageTop { justify-content: flex-start; }
 .adminCard { max-width: 1040px; }
 .creditAdmin { max-width: 1040px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 16px; }
@@ -175,3 +177,69 @@
 .msgBody { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; margin: 0 0 10px; color: var(--ink); }
 .msg .actions { margin-bottom: 0; }
 .msg a.smallGhost { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* ---------- /admin/users list + record (docs/mockups/admin-users-redesign.html) ---------- */
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--muted); }
+.right { text-align: right; }
+.usersTable { table-layout: fixed; }
+.usersTable td { height: 60px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usersTable td:last-child { overflow: visible; text-align: right; }
+.person { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who { min-width: 0; display: flex; flex-direction: column; }
+.who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who > span { font-size: 13px; color: var(--muted); }
+.whoName { color: var(--ink); font-weight: 500; text-decoration: none; }
+.whoName:hover { text-decoration: underline; }
+.miniBig { width: 34px; height: 34px; flex: none; }
+.miniHuge { width: 64px; height: 64px; font-size: 26px; flex: none; }
+.st::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; }
+.warnLine { display: block; color: #7a5a0e; font-size: 12.5px; }
+.menuWrap { position: relative; display: inline-block; }
+.kebab { width: 34px; height: 34px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.rowLink:hover .kebab, .kebabOpen, .recActs .kebab { border-color: var(--border); background: #fff; color: var(--ink); }
+.kebab:focus-visible { outline: 2px solid var(--moss); outline-offset: 1px; }
+.menu { position: fixed; width: 270px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(26,22,16,.18); padding: 6px; z-index: 20; text-align: left; white-space: normal; }
+.menuHead { font-size: 12px; color: var(--muted); padding: 6px 10px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menuItem { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 6px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; min-height: 32px; }
+.menuItem:hover, .menuItem:focus { background: #f3efe7; outline: none; }
+.menuItem small { display: block; color: var(--muted); font-size: 12.5px; }
+.menuDanger { color: #8b2e12; }
+.menuSep { height: 1px; background: #efe9df; margin: 6px 4px; }
+.back { display: inline-block; margin-bottom: 14px; color: var(--moss); font-size: 14px; text-decoration: none; }
+.back:hover { text-decoration: underline; }
+.recHead { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.recName { font-family: 'Fraunces', Georgia, serif; font-weight: 500; font-size: 28px; margin: 0 0 4px; color: var(--ink); }
+.recSub { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 14px; }
+.recActs { display: flex; gap: 8px; align-items: center; }
+.chip { font-size: 12.5px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; color: var(--ink); background: #faf7f2; }
+.warnBox { margin: 14px 0 6px; background: #f8eed2; color: #7a5a0e; border: 1px solid #e8d49a; border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.h2Row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.h2Row button { font-family: var(--font-sans); }
+.sl { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; border-top: 1px solid #efe9df; }
+.slRow { display: contents; }
+.slRow > div { padding: 12px 0; border-bottom: 1px solid #efe9df; font-size: 15px; }
+.slKey { color: var(--muted); padding-right: 12px !important; }
+.slAct { text-align: right; display: flex; gap: 14px; justify-content: flex-end; align-items: flex-start; padding-left: 12px !important; }
+.device { display: block; }
+.device + .device { margin-top: 6px; }
+.rolesTable { table-layout: fixed; }
+.rolesTable td { vertical-align: top; padding: 10px 8px; }
+.activity { list-style: none; margin: 0; padding: 0; border-top: 1px solid #efe9df; }
+.activity li { display: grid; grid-template-columns: 170px minmax(0, 1fr) 110px; gap: 12px; padding: 9px 0; border-bottom: 1px solid #efe9df; font-size: 14px; }
+.dangerZone { border: 1px solid #c97a5c; border-radius: 10px; }
+.dzRow { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 16px; }
+.dzRow + .dzRow, .dzForm + .dzRow { border-top: 1px solid #efe9df; }
+.dzForm { padding: 0 16px 16px; }
+@media (max-width: 640px) {
+  .sl { grid-template-columns: 1fr auto; }
+  .slKey { grid-column: 1 / -1; padding-bottom: 0 !important; border-bottom: 0 !important; }
+  .activity li { grid-template-columns: 1fr; gap: 2px; }
+  .usersTable col:nth-child(4), .usersTable th:nth-child(4), .usersTable td:nth-child(4) { display: none; }
+}
+.accessPick { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.accessOpt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; cursor: pointer; background: #fff; }
+.accessOpt input { margin-top: 3px; accent-color: var(--moss); }
+.accessOpt small { display: block; color: var(--muted); font-size: 13px; }
+.accessOn { border-color: var(--moss); background: #f3f6f0; }
+.toolbar > form { flex: 1 1 100%; order: 10; }

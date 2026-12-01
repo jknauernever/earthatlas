@@ -23,6 +23,11 @@
  *       GET  content?site            → a site's panel content + removed images (lib/content/siteContent.js)
  *       POST content-action { site, action, ... }   (edit, reset, order, remove, restore, media*)
  *       POST content-upload?site&node&caption&credit&creditHref&width&height  (body = image bytes)
+ *   GET /api/auth/ea/roles?site — the caller's own standing on one subsite (lib/accounts/siteRoles.js), never cached
+ *   GET /api/auth/ea/collections?site — public: published collections + entries shown on a subsite (CDN-cached ~1 min)
+ *   POST /api/auth/ea/collections/web-photo — editors: one photo fetched from a public web address (lib/content/webPhoto.js)
+ *   /api/auth/ea/collections/* — editing (lib/content/collections.js; permission per subsite, writes same-origin only):
+ *     GET manage?site · GET history?entry · POST action · POST photo?entry=… (WebP bytes)
  *   GET /api/auth/ea/content?site — the public read of a site's panel content (CDN-cached ~1 min)
  *
  * Better Auth's own /api/auth/admin/* routes are closed to the web: they would skip the 2FA unlock and
@@ -34,6 +39,8 @@ import { isPartnerHost, startHandoff } from '../lib/accounts/handoff.js'
 import { audit, requestIp } from '../lib/accounts/audit.js'
 import { ContactError, submitContact } from '../lib/accounts/contact.js'
 import { adminSiteContent, contentAction, siteContent, uploadMedia } from '../lib/content/siteContent.js'
+import { CollectionError, collectionAction, collectionsForSite, collectionsOverview, entryHistory, manageCollections, uploadPhoto, fetchWebPhoto } from '../lib/content/collections.js'
+import { RoleError, siteStanding, rolesOf, SUBSITES } from '../lib/accounts/siteRoles.js'
 import { AdminError, adminAction, adminStanding, auditLog, contactMessages, getUser, listUsers, lock, unlock } from '../lib/accounts/admin.js'
 
 const SECURITY_HEADERS = {
@@ -124,7 +131,7 @@ async function adminApi(req, sub) {
       if (s.state !== 'unlocked') throw new AdminError(s.state === 'signed-out' ? 401 : 403, 'Admin tools are locked.', s.state.toUpperCase().replace('-', '_'))
       const p = Object.fromEntries(url.searchParams)
       if (sub === 'users') return Response.json(await listUsers(p))
-      if (sub === 'user') return Response.json(await getUser(p.id))
+      if (sub === 'user') return Response.json(await getUser(p.id, p))
       if (sub === 'messages') return Response.json(await contactMessages(p))
       return Response.json(await auditLog(p))
     }
@@ -134,6 +141,36 @@ async function adminApi(req, sub) {
     console.error('[accounts] admin error', e)
     return Response.json({ message: 'Something went wrong. Please try again.' }, { status: 500 })
   }
+}
+
+async function collectionsApi(req, sub) {
+  const url = new URL(req.url)
+  const GET = req.method === 'GET', POST = req.method === 'POST'
+  const fail = (e) => {
+    if (e instanceof CollectionError || e instanceof RoleError) return Response.json({ message: e.message, code: e.code }, { status: e.status })
+    console.error('[collections] error', e)
+    return Response.json({ message: 'Something went wrong. Please try again.' }, { status: 500 })
+  }
+  if (POST && !(await sameOrigin(req))) return Response.json({ message: 'Forbidden.' }, { status: 403 })
+  try {
+    if (sub === '' && GET) {
+      // Public and the same for everyone: the CDN keeps it ~1 minute.
+      const out = Response.json(await collectionsForSite(url.searchParams.get('site')))
+      out.headers.set('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=600')
+      return out
+    }
+    const priv = (body) => { const out = Response.json(body); out.headers.set('Cache-Control', 'private, no-store'); return out }
+    if (sub === 'manage' && GET) return priv(await manageCollections(req.headers, url.searchParams.get('site')))
+    if (sub === 'history' && GET) return priv(await entryHistory(req.headers, url.searchParams.get('entry')))
+    if (sub === 'overview' && GET) return priv(await collectionsOverview(req.headers, Object.fromEntries(url.searchParams)))
+    if (sub === 'action' && POST) { const body = await req.json().catch(() => ({})); return priv(await collectionAction(req.headers, body.action, body, url.origin)) }
+    if (sub === 'web-photo' && POST) {
+      const p = await fetchWebPhoto(req.headers, await req.json().catch(() => ({})))
+      return new Response(p.buf, { headers: { 'content-type': p.type, 'x-photo-host': p.host, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
+    }
+    if (sub === 'photo' && POST) return priv(await uploadPhoto(req.headers, url.searchParams, Buffer.from(await req.arrayBuffer())))
+    return Response.json({ message: 'Not found.' }, { status: 404 })
+  } catch (e) { return fail(e) }
 }
 
 // The account-deletion email link. Better Auth answers a refused link with raw JSON (signed out: 404
@@ -173,6 +210,30 @@ export async function handleAuth(req) {
       console.error('[contact] error', e)
       return withHeaders(Response.json({ message: 'Something went wrong. Please try again.' }, { status: 500 }))
     }
+  }
+  if (pathname === '/api/auth/ea/roles' && req.method === 'GET') {
+    // Only ever about the caller. With ?site: their level + sign-in state there; without: every live role they hold.
+    try {
+      const site = new URL(req.url).searchParams.get('site')
+      let body
+      if (site) {
+        const st = await siteStanding(req.headers, site)
+        body = { site, level: st.level, state: st.state }
+      } else {
+        const session = await getAuth().api.getSession({ headers: req.headers })
+        body = session ? { admin: session.user.role === 'admin', roles: await rolesOf(session.user.id), subsites: SUBSITES } : { admin: false, roles: [] }
+      }
+      const out = Response.json(body)
+      out.headers.set('Cache-Control', 'private, no-store')
+      return withHeaders(out)
+    } catch (e) {
+      if (e instanceof RoleError) return withHeaders(Response.json({ message: e.message, code: e.code }, { status: e.status }))
+      console.error('[roles] error', e)
+      return withHeaders(Response.json({ message: 'Something went wrong. Please try again.' }, { status: 500 }))
+    }
+  }
+  if (pathname === '/api/auth/ea/collections' || pathname.startsWith('/api/auth/ea/collections/')) {
+    return withHeaders(await collectionsApi(req, pathname.slice('/api/auth/ea/collections'.length).replace(/^\//, '')))
   }
   if (pathname === '/api/auth/ea/content' && req.method === 'GET') {
     // Public and the same for everyone: the CDN keeps it ~1 minute, so a page load almost never reaches the database.

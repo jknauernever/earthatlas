@@ -34,9 +34,10 @@ export function swatchHtml(kind, accent, fill, icon) {
 
 function photoHtml(photos) {
   const slides = photos.map((p, i) => {
-    const cap = p.caption || p.credit
-      ? `<div class="fp-cap">${p.caption ? escapeHtml(p.caption) : ''}${p.caption && p.credit ? ' · ' : ''}${p.credit ? `<i>${p.creditHref ? `<a href="${escapeHtml(p.creditHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.credit)}</a>` : escapeHtml(p.credit)}</i>` : ''}</div>` : ''
-    return `<div class="fp-slide"${i === 0 ? '' : ' hidden'}><img src="${escapeHtml(p.url)}" alt=""${i < 2 ? '' : ' loading="lazy"'} data-fp-onerror="${i === 0 ? 'hide-photo' : 'remove-slide'}">${cap}</div>`
+    // note: an extra quiet line, e.g. "Photo taken Nov 3, 2026" (collections)
+    const cap = p.caption || p.credit || p.note
+      ? `<div class="fp-cap">${p.caption ? escapeHtml(p.caption) : ''}${p.caption && p.credit ? ' · ' : ''}${p.credit ? `<i>${p.creditHref ? `<a href="${escapeHtml(p.creditHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(p.credit)}</a>` : escapeHtml(p.credit)}</i>` : ''}${p.note ? `<span class="fp-cap-note">${escapeHtml(p.note)}</span>` : ''}</div>` : ''
+    return `<div class="fp-slide"${i === 0 ? '' : ' hidden'}><img src="${escapeHtml(p.url)}" alt=""${i < 2 ? '' : ' loading="lazy"'} data-fp-view tabindex="0" role="button" aria-label="${escapeHtml(`View ${p.caption ? `“${p.caption}”` : 'this photo'} larger`)}" title="View larger" data-fp-onerror="${i === 0 ? 'hide-photo' : 'remove-slide'}">${cap}</div>`
   }).join('')
   const album = photos.length > 1
     ? `<button type="button" class="fp-arrow fp-prev" data-fp-album="prev" aria-label="Previous photo">&#8249;</button>
@@ -53,9 +54,9 @@ function blockHtml(cls, b) {
 
 /**
  * o: { accent, layerName, swatch ('line'|'fill'|'point'), swatchColor, swatchIcon, title, subtitle,
- *      photos [{url, caption, credit}], stats [{value, unit, label}], chips [{label, tone: 'warn'|'teal'|'on'}], lead (trusted),
+ *      photos [{url, caption, credit, creditHref, note}], stats [{value, unit, label}], chips [{label, tone: 'warn'|'teal'|'on'}], lead (trusted),
  *      story / action {kicker, html (trusted), button {label, href}, source {credit, url}}, body (trusted),
- *      fields [{label, value}], detailsOpen, detailsExpanded (keep the "All details" toggle but start it open), source {credit, url}, friends (bool: show the Friends logo), footerButtons }
+ *      fields [{label, value}], detailsOpen, detailsExpanded (keep the "All details" toggle but start it open), source {credit, url}, friends (bool: show the Friends logo), footNote (trusted HTML, small line under the source), footerButtons }
  */
 export function buildPopupCard(o) {
   const photos = o.photos?.filter((p) => !!p?.url) ?? []
@@ -91,6 +92,7 @@ export function buildPopupCard(o) {
       ${o.body ?? ''}
       ${details}
       <div class="fp-foot">${src}${logo}</div>
+      ${o.footNote ? `<div class="fp-footnote">${o.footNote}</div>` : ''}
       ${btns}
     </div>
   </div>`
@@ -115,8 +117,84 @@ export function buildChooserCard(rows) {
   </div></div>`
 }
 
+// ---------- large photo viewer ----------
+// Clicking a card's photo (or Enter / Space on it) opens the card's photos large, over the page: arrows and ← → step
+// through them, swiping works on touch screens, and ✕, Esc or a click outside the photo closes it. Closing leaves
+// the card's own album on the photo last viewed and hands the keyboard back to it. One viewer at a time.
+let viewer = null
+function openPhotoViewer(photo, startImg) {
+  closePhotoViewer()
+  const slides = Array.from(photo.querySelectorAll('.fp-slide')).filter((s) => s.querySelector('img'))
+  if (!slides.length) return
+  const items = slides.map((s) => ({ slide: s, url: s.querySelector('img').currentSrc || s.querySelector('img').src, cap: s.querySelector('.fp-cap')?.innerHTML || '' }))
+  let at = Math.max(0, slides.indexOf(startImg.closest('.fp-slide')))
+  const many = items.length > 1
+  const el = document.createElement('div')
+  el.className = 'fp-viewer'
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', many ? `Photos (${items.length})` : 'Photo')
+  el.innerHTML = `<button type="button" class="fp-viewer-x" data-fp-viewer="close" aria-label="Close photos" title="Close (Esc)">&#10005;</button>
+    ${many ? `<button type="button" class="fp-viewer-arrow fp-viewer-prev" data-fp-viewer="prev" aria-label="Previous photo">&#8249;</button>
+    <button type="button" class="fp-viewer-arrow fp-viewer-next" data-fp-viewer="next" aria-label="Next photo">&#8250;</button>` : ''}
+    <figure class="fp-viewer-fig"><img class="fp-viewer-img" alt=""><figcaption class="fp-viewer-cap"></figcaption></figure>
+    ${many ? '<div class="fp-viewer-count" aria-live="polite"></div>' : ''}`
+  const img = el.querySelector('.fp-viewer-img'), cap = el.querySelector('.fp-viewer-cap'), count = el.querySelector('.fp-viewer-count')
+  const show = (i) => {
+    at = (i + items.length) % items.length
+    img.src = items[at].url
+    cap.innerHTML = items[at].cap   // already-escaped caption markup from the card
+    cap.hidden = !items[at].cap
+    if (count) count.textContent = `${at + 1} / ${items.length}`
+  }
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePhotoViewer() }
+    else if (many && e.key === 'ArrowRight') { e.preventDefault(); show(at + 1) }
+    else if (many && e.key === 'ArrowLeft') { e.preventDefault(); show(at - 1) }
+    else if (e.key === 'Tab') {   // keep the keyboard inside the viewer
+      const f = Array.from(el.querySelectorAll('button')), i = f.indexOf(document.activeElement)
+      e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus()
+    }
+  }
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-fp-viewer]')
+    if (b?.dataset.fpViewer === 'prev') show(at - 1)
+    else if (b?.dataset.fpViewer === 'next') show(at + 1)
+    else if (b || !e.target.closest('.fp-viewer-img, .fp-viewer-cap')) closePhotoViewer()
+  })
+  let sw = null
+  el.addEventListener('touchstart', (e) => { sw = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }, { passive: true })
+  el.addEventListener('touchend', (e) => {
+    if (!sw || !many) return
+    const t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) show(at + (dx < 0 ? 1 : -1))
+    sw = null
+  }, { passive: true })
+  document.addEventListener('keydown', onKey, true)
+  const scroll = document.documentElement.style.overflow
+  document.documentElement.style.overflow = 'hidden'
+  viewer = { el, onKey, scroll, back: startImg, done: () => {
+    // leave the card on the photo last viewed
+    if (photo.isConnected) {
+      slides.forEach((s, i) => { s.hidden = i !== at })
+      const n = photo.querySelector('.fp-count b'); if (n) n.textContent = String(at + 1)
+    }
+    return items[at].slide.querySelector('img')
+  } }
+  show(at)
+  document.body.appendChild(el)
+  el.querySelector('.fp-viewer-x').focus()
+}
+function closePhotoViewer() {
+  if (!viewer) return
+  const v = viewer; viewer = null
+  document.removeEventListener('keydown', v.onKey, true)
+  document.documentElement.style.overflow = v.scroll
+  const back = v.done()
+  v.el.remove()
+  if (back?.isConnected) back.focus({ preventScroll: true })
+}
+
 let installed = false
-/** One delegated listener for every card on the page: album arrows, the details toggle, image fallbacks. Idempotent. */
+/** One delegated listener for every card on the page: album arrows (and swiping the photo on touch screens), the large photo viewer, the details toggle, image fallbacks. Idempotent. */
 export function installPopupCardHandlers() {
   if (installed || typeof document === 'undefined') return
   installed = true
@@ -135,6 +213,8 @@ export function installPopupCardHandlers() {
       if (n) n.textContent = String(next + 1)
       return
     }
+    const big = t.closest('[data-fp-view]')
+    if (big) { e.preventDefault(); openPhotoViewer(big.closest('.fp-photo'), big); return }
     const tg = t.closest('[data-fp-details]')
     if (tg) {
       e.preventDefault()
@@ -145,6 +225,22 @@ export function installPopupCardHandlers() {
       tg.classList.toggle('open', !table.hidden)
     }
   })
+  // Enter / Space on a card photo opens the large viewer, as a click does
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target?.matches?.('[data-fp-view]')) { e.preventDefault(); openPhotoViewer(e.target.closest('.fp-photo'), e.target) }
+  })
+  // Swipe the album on touch screens: a mostly-sideways drag of 40 px or more presses the matching arrow
+  let swipe = null
+  document.addEventListener('touchstart', (e) => {
+    const photo = e.target?.closest?.('.fp-photo')
+    swipe = photo && e.touches.length === 1 && photo.querySelector('.fp-next') ? { photo, x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+  }, { passive: true })
+  document.addEventListener('touchend', (e) => {
+    if (!swipe) return
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.5) swipe.photo.querySelector(dx < 0 ? '.fp-next' : '.fp-prev')?.click()
+    swipe = null
+  }, { passive: true })
   // `error` doesn't bubble: capture phase
   document.addEventListener('error', (e) => {
     const img = e.target

@@ -18,7 +18,7 @@ function Shell({ title, children, wide = false }) {
   return (
     <main className={s.page}>
       <div className={`${s.card} ${wide ? s.wide : ''}`}>
-        <Link to="/" className={s.brand}>EarthAtlas</Link>
+        <a href="/" className={s.brand}>EarthAtlas</a>
         <h1 className={s.title}>{title}</h1>
         {children}
       </div>
@@ -77,13 +77,16 @@ const Honeypot = ({ value, onChange }) => (
   </div>
 )
 
-/** ?next= after sign-in: a same-site path only. API paths (the partner-domain handoff) need a full page load. */
+/** ?next= after sign-in: a same-site path only. */
 function useNext() {
   const [params] = useSearchParams()
   const nav = useNavigate()
   const raw = params.get('next')
   const next = raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/account'
-  const go = () => (next.startsWith('/api/') ? window.location.assign(next) : nav(next))
+  // Only account/admin pages are reached in-app. Anywhere else gets a full page load: the account pages carry a strict
+  // Content-Security-Policy that stays with the document, and it blocks a map page's tiles (Josh 2026-11-17: blank map
+  // after signing in from the map's sign-in icon).
+  const go = () => (/^\/(account|admin)(\/|$|\?)/.test(next) ? nav(next) : window.location.assign(next))
   return { next, go }
 }
 
@@ -171,6 +174,7 @@ function SignInForm() {
       </form>
       <p className={s.links}><Link to="/account/forgot">Forgot your password?</Link></p>
       {g.cfg?.signupsOpen && <p className={s.links}>New here? <Link to="/account/signup">Create an account</Link></p>}
+      {g.cfg && !g.cfg.signupsOpen && <p className={s.links}>Accounts are by invitation for now. If you were invited, use the link in your invitation email.</p>}
     </Shell>
   )
 }
@@ -365,7 +369,7 @@ export function DeletedPage() {
   return (
     <Shell title="Account deleted">
       <p className={s.text}>Your EarthAtlas account and the information stored with it have been permanently deleted. Thanks for being part of EarthAtlas.</p>
-      <p className={s.links}><Link to="/">Back to EarthAtlas</Link></p>
+      <p className={s.links}><a href="/">Back to EarthAtlas</a></p>
     </Shell>
   )
 }
@@ -415,7 +419,7 @@ export function ContactPage() {
     return (
       <Shell title="Message sent">
         <p className={s.text}>Thanks, {name.trim().split(' ')[0]}. Your message is on its way to the EarthAtlas team. If it needs an answer, we'll reply to <strong>{email}</strong>.</p>
-        <p className={s.links}><Link to="/">Back to EarthAtlas</Link></p>
+        <p className={s.links}><a href="/">Back to EarthAtlas</a></p>
       </Shell>
     )
   }

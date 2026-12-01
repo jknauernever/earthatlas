@@ -81,7 +81,9 @@ leaving WA ports). Code: `lib/ships/waterPresence.js` (rule, store, report read)
   anchorage stay on that side during the passage (the stopped test covers berths that are not in the terminal list).
 - **Proof (2026-06-15, one day):** 341 large ships, 5,192 ship-hours (US 2,523, Canada 2,669); MSC ADONIS outbound from Vancouver shows
   30 minutes in Washington waters at Turn Point and the outbound lane in the Strait of Juan de Fuca.
-- **Full run:** `ships-noaa-month` with `months` = the 18 months and `waters_only=true` (after migration 045 is on production).
+- **Live 2026-12-01:** migration 045 on production; all 18 months (2025-01 → 2026-06) counted by `ships-noaa-month` run 46715164528
+  (`waters_only=true`): 272,934 rows. New NOAA months are counted by the same workflow's weekly run. To recount months, dispatch it
+  with `months` and `waters_only=true`.
   A month goes to `op=importAisMonth` (kind `water`) in parts and counts only when the last part lands.
 - **Open:** the report's IMO guard compares a 7-digit IMO, but NOAA broadcasts arrive as `IMO9519779`, so the guard never fires
   (calls and waters alike).

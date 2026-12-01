@@ -273,14 +273,22 @@ def bake_contours(local, tiles, work, out):
                     os.remove(p)
             gdal.Translate(tif, ds)
             subprocess.run(['gdal_contour', '-q', *args, '-a', 'elev', '-f', 'GeoJSON', tif, raw], check=True)
-            subprocess.run(['ogr2ogr', '-q', '-f', 'GeoJSONSeq', '-t_srs', 'EPSG:4326', '-where', 'elev < 0',
+            # No -where here: a block whose water crosses none of the levels gives a layer with no `elev` field at all, and
+            # ogr2ogr then fails on the filter (the first full run, 2026-12-01). The elev < 0 test is done on each line below.
+            subprocess.run(['ogr2ogr', '-q', '-f', 'GeoJSONSeq', '-t_srs', 'EPSG:4326',
                             '-simplify', str(res * 0.75), '-lco', 'COORDINATE_PRECISION=5', ll, raw], check=True)
+            if not os.path.exists(ll):
+                continue
             with open(ll) as f:
                 for line in f:
                     line = line.strip().lstrip('\x1e')
-                    if line:
-                        handles[layer].write(line + '\n')
-                        counts[layer] += 1
+                    if not line:
+                        continue
+                    elev = (json.loads(line).get('properties') or {}).get('elev')
+                    if elev is None or elev >= 0:
+                        continue
+                    handles[layer].write(line + '\n')
+                    counts[layer] += 1
     for h in handles.values():
         h.close()
     log(f'  contour lines: {counts["ct"]} at 10 m, {counts["cs"]} shallow')

@@ -1,6 +1,7 @@
-// Seafloor depth, shared by every map that shows it (/ships, /shiptraffic, /spillrisk; /shoreline with sf=1). One layer, one
-// look (Josh 2026-11-30): a 45% see-through depth tint with relief shading, so docks, buoys and boats in the photo stay
-// visible, and depth lines only at zoom 13 and closer (every 10 m, and every 2 m down to 20 m).
+// Seafloor depth, shared by every map that shows it (on by default on /ships, /shoreline, /shiptraffic, /happywhale,
+// /spillrisk, /risks, /permits and /sanjuan-docks). One layer, one look: a depth tint with relief shading, nearly solid
+// zoomed out and thinning to about 45% close in so docks, buoys and boats in the photo stay visible (see DEPTH_RAMP), and
+// depth lines only at zoom 13 and closer (every 10 m, and every 2 m down to 20 m).
 //
 // Data comes in up to three stacked tiers, baked by scripts/bake-seafloor/bake.py into PMTiles archives that
 // api/seafloor-tiles.js serves, plus an index.json naming them:
@@ -19,6 +20,8 @@
 //
 // Localhost reads a test bake from public/dev-data/seafloor. Production reads the index the seafloor-bake workflow
 // publishes to Blob. Without an index the layer reports itself unavailable and no site shows its row.
+
+import { liftShoreClippedAerials } from './localAerials.js'
 
 const PROD_INDEX = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/seafloor/index.json'
 const INDEX_URL = import.meta.env.DEV ? '/dev-data/seafloor/index.json' : PROD_INDEX
@@ -76,16 +79,26 @@ export function loadSeafloorIndex() {
 // Absolute, as Mapbox's worker needs for tile templates.
 const tileUrl = (version, layer) => `${ORIGIN}/api/seafloor-tiles?l=${layer}&v=${version}&z={z}&x={x}&y={y}`
 
-const TIER_IDS = ['g', 'm', 'h']
+// Each tier is drawn as up to two sources. A tier stores no tile where the tier above takes over at its top zoom, and the
+// endpoint answers those with an empty tile. Left in one source, Mapbox keeps the empty top-zoom tiles it loaded while
+// zoomed in and draws them over the tier's own coarser tiles after zooming back out: a tint-less block where you had been
+// looking (found on production 2026-12-02). So the top zoom, the only one with such holes, is a source of its own ('x'),
+// shown only from the zoom where the tier above also starts; the zooms below it are whole and end there.
+const TIER_IDS = ['g', 'gx', 'm', 'mx', 'h']
 const LAYERS = [...TIER_IDS.map((t) => `seafloor-depth-${t}`), ...TIER_IDS.map((t) => `seafloor-shade-${t}`), 'seafloor-cs', 'seafloor-ct', 'seafloor-cs-l', 'seafloor-ct-l']
 const SOURCES = [...TIER_IDS.map((t) => `seafloor-depth-${t}`), ...TIER_IDS.map((t) => `seafloor-shade-${t}`), 'seafloor-lines']
 
 // Mapbox's raster-color read these tiles at 255/256 of their true value in the one-tile test (measured against the tile
 // bytes, mapbox-gl 3.24), so the mix is scaled back. Re-measure after a mapbox-gl upgrade.
 const K = 256 / 255
+// How solid the tint is follows the depth and the zoom (Josh 2026-12-02). Zoomed out it is nearly solid everywhere (80% in
+// the shallows to 92% in deep water), because the photo underneath has glare, cloud and straight joins between images that
+// showed through as pale rectangles. From zoom 12 it thins, to 55% of that by zoom 15 (about 45% over the shallows, the
+// look approved 2026-11-30), so docks, buoys and boats in the photo still show close in.
 const DEPTH_RAMP = ['interpolate', ['linear'], ['raster-value'],
-  0, 'rgba(0,0,0,0)', 0.3, 'rgba(63,143,176,0)', 0.6, 'rgba(63,143,176,1)', 10, 'rgba(47,122,156,1)', 30, 'rgba(34,98,127,1)',
-  60, 'rgba(26,78,104,1)', 120, 'rgba(18,60,82,1)', 250, 'rgba(12,44,62,1)', 400, 'rgba(7,28,41,1)']
+  0, 'rgba(0,0,0,0)', 0.3, 'rgba(63,143,176,0)', 0.6, 'rgba(63,143,176,0.8)', 10, 'rgba(47,122,156,0.85)', 30, 'rgba(34,98,127,0.9)',
+  60, 'rgba(26,78,104,0.92)', 120, 'rgba(18,60,82,0.92)', 250, 'rgba(12,44,62,0.92)', 400, 'rgba(7,28,41,0.92)']
+const DEPTH_OPACITY = ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 0.55]
 const SHADE_RAMP = ['interpolate', ['linear'], ['raster-value'],
   0, 'rgba(4,18,28,0.75)', 180, 'rgba(4,18,28,0)', 181, 'rgba(150,210,235,0)', 255, 'rgba(150,210,235,0.28)']
 const LINE = '#9bd3ea'
@@ -95,30 +108,44 @@ const depthText = ['concat', ['to-string', ['abs', ['get', 'elev']]], ' m']
 /** Under the style's roads and labels, so it sits over the photos and under everything a site draws. */
 const slot = (map) => (map.getStyle()?.layers || []).find((l) => (l.type === 'line' || l.type === 'symbol') && !LAYERS.includes(l.id))?.id
 
+/** The parts a tier is drawn as (see TIER_IDS): { id, tier, tileMin, tileMax, layerMin?, layerMax? }. */
+function tierParts(tiers) {
+  return tiers.flatMap((tier, i) => {
+    const up = tiers[i + 1]
+    // 256 px raster tiles: Mapbox rounds, so it draws tile zoom z from map zoom z - 1.5 (seen on screen 2026-12-02: zoom-13
+    // tiles of the close-in tier were loaded at map zoom 11.8).
+    if (!up || up.minzoom !== tier.maxzoom || tier.maxzoom <= tier.minzoom) return [{ id: tier.id, tier, tileMin: tier.minzoom, tileMax: tier.maxzoom }]
+    const top = tier.maxzoom
+    return [{ id: tier.id, tier, tileMin: tier.minzoom, tileMax: top - 1, layerMax: top - 1.5 }, { id: `${tier.id}x`, tier, tileMin: top, tileMax: top, layerMin: top - 1.5 }]
+  })
+}
+
 /** Draw the layer (call on every style.load while it is on). Safe to call again: it re-seats the layers over the photos. */
 export function addSeafloor(map, index) {
   if (!map || !index) return false
   const before = slot(map)
   const tiers = seafloorTiers(index)
-  const raster = (tier, layer) => {
-    const credit = SEAFLOOR_SOURCES[tier.source]
-    return { type: 'raster', tiles: [tileUrl(tier.version, layer)], tileSize: 256, minzoom: tier.minzoom, maxzoom: tier.maxzoom, ...(tier.bounds ? { bounds: tier.bounds } : {}),
+  const parts = tierParts(tiers)
+  const raster = (part, layer) => {
+    const tier = part.tier, credit = SEAFLOOR_SOURCES[tier.source]
+    return { type: 'raster', tiles: [tileUrl(tier.version, layer)], tileSize: 256, minzoom: part.tileMin, maxzoom: part.tileMax, ...(tier.bounds ? { bounds: tier.bounds } : {}),
       attribution: `<a href="${credit.href}" target="_blank" rel="noopener">Seafloor depth: ${credit.credit}</a>` }
   }
-  for (const tier of tiers) {
-    if (!map.getSource(`seafloor-depth-${tier.id}`)) map.addSource(`seafloor-depth-${tier.id}`, raster(tier, tier.depth))
-    if (!map.getSource(`seafloor-shade-${tier.id}`)) map.addSource(`seafloor-shade-${tier.id}`, raster(tier, tier.shade))
+  for (const part of parts) {
+    if (!map.getSource(`seafloor-depth-${part.id}`)) map.addSource(`seafloor-depth-${part.id}`, raster(part, part.tier.depth))
+    if (!map.getSource(`seafloor-shade-${part.id}`)) map.addSource(`seafloor-shade-${part.id}`, raster(part, part.tier.shade))
   }
+  const zooms = (part) => ({ ...(part.layerMin != null ? { minzoom: part.layerMin } : {}), ...(part.layerMax != null ? { maxzoom: part.layerMax } : {}) })
   const lines = index.files?.contours && index.contours
   if (lines && !map.getSource('seafloor-lines')) map.addSource('seafloor-lines', { type: 'vector', tiles: [tileUrl(index.version, 'contours')], bounds: index.contours.bounds || index.bounds,
     minzoom: index.contours.minzoom, maxzoom: index.contours.maxzoom })
   const fifty = ['==', ['%', ['get', 'elev'], 50], 0]
   const defs = [
-    ...tiers.map((tier) => ({ id: `seafloor-depth-${tier.id}`, type: 'raster', source: `seafloor-depth-${tier.id}`, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0.45, 'raster-resampling': 'linear',
+    ...parts.map((part) => ({ id: `seafloor-depth-${part.id}`, type: 'raster', source: `seafloor-depth-${part.id}`, ...zooms(part), paint: { 'raster-fade-duration': 0, 'raster-opacity': DEPTH_OPACITY, 'raster-resampling': 'linear',
       'raster-color-mix': [255 * 6553.6 * K, 255 * 25.6 * K, 255 * 0.1 * K, 0], 'raster-color-range': [0, 400], 'raster-color': DEPTH_RAMP } })),
     // Shading eases to nothing by zoom 15 (Josh 2026-11-30): close in it exaggerates fine stripes in NOAA's grid, and the depth lines carry the shape there. The bake also smooths the elevation lightly before shading.
     // Only the red channel is read: blue carries the source id.
-    ...tiers.map((tier) => ({ id: `seafloor-shade-${tier.id}`, type: 'raster', source: `seafloor-shade-${tier.id}`, paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 1, 15, 0],
+    ...parts.map((part) => ({ id: `seafloor-shade-${part.id}`, type: 'raster', source: `seafloor-shade-${part.id}`, ...zooms(part), paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear', 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 1, 15, 0],
       'raster-color-mix': [255 * K, 0, 0, 0], 'raster-color-range': [0, 255], 'raster-color': SHADE_RAMP } })),
     ...(lines ? [
       { id: 'seafloor-cs', type: 'line', source: 'seafloor-lines', 'source-layer': 'cs', minzoom: SEAFLOOR_CONTOURS_FROM, paint: { 'line-color': LINE, 'line-opacity': 0.4, 'line-width': 0.5 } },
@@ -132,6 +159,7 @@ export function addSeafloor(map, index) {
     if (map.getLayer(def.id)) map.moveLayer(def.id, before)
     else map.addLayer(def, before)
   }
+  liftShoreClippedAerials(map)   // photos that fade out offshore sit over the tint, under the depth lines
   return true
 }
 

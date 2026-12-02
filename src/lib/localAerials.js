@@ -16,7 +16,7 @@ export const LOCAL_AERIALS_SHOW_FROM = 11
 const ORIGIN = typeof window !== 'undefined' ? window.location.origin : ''
 export const sjcAerialsSource = {
   type: 'raster',
-  tiles: [`${ORIGIN}/api/aerial-tiles?src=sjc&v=2&z={z}&x={x}&y={y}`],   // v=2: solid-fill rule (2026-10-17); a new address, so no speckled tile is served from cache
+  tiles: [`${ORIGIN}/api/aerial-tiles?src=sjc&v=4&z={z}&x={x}&y={y}`],   // v=4: open water faded out by 300 ft off the land (2026-12-02); a new address, so no whole tile is served from cache
   tileSize: 256,
   bounds: [-123.25, 48.4, -122.7, 48.81],
   minzoom: SJC_AERIALS_MINZOOM,
@@ -88,9 +88,12 @@ const NANAIMO_LICENCE = 'https://nanaimo.ca/your-government/maps-data/open-data-
 // blocks stair-step across the water and carry their own sun glare.
 export const LOCAL_AERIALS = [
   { key: 'sjc', id: 'sjc-aerials', name: 'San Juan County', year: 2025, years: Object.keys(SJC_MAKER).map(Number),
+    // The relay fades these photos out by 300 ft off the land, so they sit OVER the seafloor depth tint (Josh 2026-12-02):
+    // docks, boats and the shallows stay crisp beside the shore, and the tint takes over as the photo fades.
+    shoreClipped: true,
     // Every year goes through /api/aerial-tiles, which clears the county's fill (2025 keeps its original, cached URL).
     sourceFor: (y) => (y === 2025 ? sjcAerialsSource : { ...sjcAerialsSource,
-      tiles: [`${ORIGIN}/api/aerial-tiles?src=sjc&yr=${y}&v=2&z={z}&x={x}&y={y}`],
+      tiles: [`${ORIGIN}/api/aerial-tiles?src=sjc&yr=${y}&v=4&z={z}&x={x}&y={y}`],
       attribution: `<a href="${SJC_SERVICE(y)}${y === 1932 ? '/0' : ''}" target="_blank" rel="noopener">${y} aerials: San Juan County${SJC_MAKER[y] ? ` / ${SJC_MAKER[y]}` : ''}</a>` }) },
   // Metro Vancouver (GVRD) 2018, 7.5 cm, the whole region incl. the Fraser delta. Its licence allows use "in publications,
   // reports, and the like provided that the GVRD is acknowledged as the source" (item info, linked in the credit); added on
@@ -153,6 +156,23 @@ function photoSlot(map) {
   return { before: layers.slice(photo + 1).find((l) => !ours(l.id))?.id }
 }
 
+const SEAFLOOR_RASTER = /^seafloor-(depth|shade)-/
+const isShoreClipped = (id) => LOCAL_AERIALS.some((a) => a.shoreClipped && (id === a.id || id.startsWith(`${a.id}-`)))
+/** Where a shore-clipped photo layer goes: just above the seafloor depth tint and shading when they are on the map. */
+function overSeafloor(map, fallback) {
+  const layers = map.getStyle()?.layers || []
+  const last = layers.findLastIndex((l) => SEAFLOOR_RASTER.test(l.id))
+  if (last < 0) return fallback
+  return layers.slice(last + 1).find((l) => !isShoreClipped(l.id))?.id
+}
+/** Re-seat the shore-clipped photos over the seafloor tint (src/lib/seafloor.js calls this after it places its layers). */
+export function liftShoreClippedAerials(map) {
+  const ids = (map.getStyle()?.layers || []).map((l) => l.id).filter(isShoreClipped)
+  if (!ids.length) return
+  const before = overSeafloor(map, null)
+  if (before !== null) for (const id of ids) map.moveLayer(id, before)
+}
+
 /** The layer drawn for a source in the chosen year ('off' = none). The default year keeps the source's own id. */
 const layerIdFor = (a, year) => (year === a.year ? a.id : `${a.id}-${year}`)
 const yearFor = (a, choice) => {
@@ -204,8 +224,9 @@ export function addLocalAerials(map, choice = null) {
     if (y === 'off') continue
     const id = layerIdFor(a, y), source = a.sourceFor(y)
     if (!map.getSource(id)) map.addSource(id, source)
-    if (map.getLayer(id)) map.moveLayer(id, slot.before)
-    else map.addLayer({ id, type: 'raster', source: id, minzoom: Math.max(LOCAL_AERIALS_SHOW_FROM, source.minzoom), layout: { visibility: 'none' } }, slot.before)
+    const before = a.shoreClipped ? overSeafloor(map, slot.before) : slot.before
+    if (map.getLayer(id)) map.moveLayer(id, before)
+    else map.addLayer({ id, type: 'raster', source: id, minzoom: Math.max(LOCAL_AERIALS_SHOW_FROM, source.minzoom), layout: { visibility: 'none' } }, before)
   }
   if (!map.__localAerialsSync) { map.__localAerialsSync = () => syncLocalAerials(map); map.on('moveend', map.__localAerialsSync) }
   syncLocalAerials(map)

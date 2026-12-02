@@ -4,6 +4,8 @@
  *   GET /api/aerial-tiles?src=sjc&z={z}&x={x}&y={y}  → 256 px WebP with transparency
  *   GET /api/aerial-tiles?src=sjc&yr=2013&z=…           → an earlier year (Josh 2026-10-16: the /ships year picker)
  *
+ * Also clears the photos' open water: only land and the water beside it stay, fading out from 100 ft to 300 ft offshore (see `offshoreMeters` below).
+ *
  * San Juan County's 2025 aerials (src/lib/localAerials.js) paint a flat blue-grey (#3f6073) wherever the photos end, and
  * the county server ignores transparent=true, so on /ships its coverage box showed as a big light-blue rectangle over the
  * water. This fetches the county's lossless PNG for the tile, turns that fill colour transparent where it forms solid areas
@@ -13,6 +15,7 @@
  * Node runtime (sharp).
  */
 import sharp from 'sharp'
+import { nearLandMask } from '../lib/seafloorLand.js'
 
 let emptyWebp = null
 const emptyTile = async () => (emptyWebp ??= await sharp({ create: { width: 256, height: 256, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).webp({ lossless: true }).toBuffer())
@@ -27,6 +30,10 @@ const SOURCES = {
     tol: 2,                   // PNG is lossless: the fill is exact, so a near-zero tolerance never eats photo pixels
     edgeFill: [253, 253, 253], // earlier years' white background: cleared only where connected to the tile edge
     bounds: [-123.25, 48.4, -122.7, 48.81],
+    // Keep the photos to the land and this much water beside it (Josh 2026-12-02: 300 ft, so docks, marinas and moorings
+    // stay; whole to a third of that, then fading); farther out Mapbox's imagery shows. The photos' open water is lighter than Mapbox's and showed as rectangles
+    // under the seafloor tint. Land comes from the seafloor depth tiles (lib/seafloorLand.js).
+    offshoreMeters: 91.44,
   },
 }
 
@@ -125,10 +132,21 @@ export default async function handler(req, res) {
   const [fr, fg, fb] = src.fill
   clearSolidFill(data, info.width, info.height, [fr, fg, fb], src.tol)
   if (src.edgeFill && yr !== src.defaultYear) clearEdgeFill(data, info.width, info.height, src.edgeFill)
+  // Open water goes transparent. If the depth tiles cannot be read the tile is served whole, and only briefly cached.
+  let clipped = true
+  if (src.offshoreMeters) {
+    try {
+      const keep = await nearLandMask(z, x, y, src.offshoreMeters)
+      for (let p = 0; p < keep.length; p++) if (keep[p] < data[p * 4 + 3]) data[p * 4 + 3] = keep[p]
+    } catch (e) {
+      clipped = false
+      console.error('[aerial-tiles] land mask', z, x, y, e?.message)
+    }
+  }
   let kept = 0
   for (let i = 3; i < data.length; i += 4) if (data[i]) kept++
   res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=604800')
+  res.setHeader('Cache-Control', clipped ? 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=604800' : 'public, max-age=60, s-maxage=300')
   // Nothing but fill: a fully transparent tile, so Mapbox shows its own imagery. (Not 204: Mapbox tries to decode the
   // empty body as an image and logs "could not be decoded" for every such tile.)
   if (!kept) { res.statusCode = 200; res.setHeader('Content-Type', 'image/webp'); return res.end(await emptyTile()) }

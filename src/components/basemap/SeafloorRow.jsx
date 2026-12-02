@@ -52,7 +52,7 @@ export default function SeafloorRow({ site, seafloor }) {
         <DepthAtPointer seafloor={seafloor} />
       </>}
       info={<>
-        The shape of the seafloor: a see-through tint, lighter where shallow and darker where deep, with shading on its slopes.
+        The shape of the seafloor: a blue tint, lighter where shallow and darker where deep, with shading on its slopes. It is nearly solid when zoomed out and thins as you zoom in, so docks and boats in the photo still show.
         Zoomed in to {SEAFLOOR_CONTOURS_FROM} and closer, depth lines every 10 m, and every 2 m down to 20 m.{' '}
         {ids.length > 1
           ? 'Each source measures depth from its own zero, so depths step a little where two meet; the readout under the pointer names the source and its zero.'

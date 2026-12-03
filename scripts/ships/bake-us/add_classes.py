@@ -53,6 +53,11 @@ CLASS_RULES = 'us-v2-cls1'
 # (the map's `within` filter can't cut a line). z9-10 are then rebuilt from the pack too, with build_us_tracks.py's props.
 CUT_RULES = 'us-v2-cls5'    # cls5 (cls2 + z3-4 uncut); cls2 = the first cut, which left z3-4 empty in the box
 LAND_RULES = 'us-v2-cls6'   # cls6 = cls1/cls5 + the over-land rules on every line, z9-10 and the pack rebuilt (--land)
+# cls7 = a cls6 month with only its ship classes read again from the type lookup (2026-12-03, after EU MRV and Climate
+# TRACE became ship-kind sources): same lines, same pack, no --land. Its own stamp because tiles are cached for 30 days
+# by address, so a refresh may never reuse a published name. Raise the number for the next refresh.
+REFRESH_RULES = 'us-v2-cls7'
+REFRESH_OF = ('us-v2-cls6', 'us-v2-cls7')
 PARKED_M = 100              # build_us_tracks.py's: a piece left shorter than this is a moored boat's jitter
 PACK_SHARDS = 1024
 SALISH_BBOX = json.load(open(os.path.join(HERE, '..', '..', '..', 'src', 'ships', 'trackSource.json')))['bbox']
@@ -326,7 +331,9 @@ def main():
     subprocess.run(['tile-join', '-o', pm, '-f', '--no-tile-size-limit', *parts], check=True)
     for f in (*parts, nd, nd_full):
         os.remove(f)
-    manifest = {'month': ym, 'rules': LAND_RULES if a.land else CUT_RULES if a.cut_salish else CLASS_RULES,
+    # A month already published with the over-land rules keeps them (its pack is the filtered one); this run only re-read classes.
+    refresh = not a.land and (entry.get('classes') or {}).get('rules') in REFRESH_OF
+    manifest = {'month': ym, 'rules': REFRESH_RULES if refresh else LAND_RULES if a.land else CUT_RULES if a.cut_salish else CLASS_RULES,
                 'land': (land_rules.describe() | {'stats': land_st, 'lines': pw.lines, 'vessels': len(pw.vessels),
                                                  'pack_bytes': os.path.getsize(os.path.join(wd, 'tracks.pack'))}) if a.land else None,
                 'cut_box': SALISH_BBOX if a.cut_salish else None, 'from_tiles': entry['tiles'], 'from_pack': entry['pack'],

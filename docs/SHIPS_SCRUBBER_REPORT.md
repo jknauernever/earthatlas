@@ -87,3 +87,13 @@ leaving WA ports). Code: `lib/ships/waterPresence.js` (rule, store, report read)
   A month goes to `op=importAisMonth` (kind `water`) in parts and counts only when the last part lands.
 - **Open:** the report's IMO guard compares a 7-digit IMO, but NOAA broadcasts arrive as `IMO9519779`, so the guard never fires
   (calls and waters alike).
+
+## NOAA months only, and a period that follows NOAA (Josh 2026-12-03, "for now")
+
+- `NOAA_ONLY` in `lib/ships/scrubberReport.js`: the live report counts only the months of the terminal-calls bake that NOAA covers
+  (`noaaMonths`: `months` less `recorded_months`). No recorded-live-AIS months, no GFW estimates, so the terminals NOAA's receivers
+  don't reach (Howe Sound, Texada) are not in it. `false` brings all of that back; nothing was deleted.
+- `op=scrubberReport` and `op=scrubberTerminal` take no `to` = through NOAA's newest month (`coverage.latest`); a `to` past it stops there.
+  The page keeps `to` out of its address unless the reader picks an earlier month, so the default view grows when `ships-noaa-month`
+  (Mondays, GitHub Actions) imports a new month: calls, and ships in the water (rule wp1), in the same run.
+- Frozen editions are untouched.

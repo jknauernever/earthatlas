@@ -104,14 +104,15 @@ const monthsBetween = (a, b) => {
   while (y < y2 || (y === y2 && m <= m2)) { out.push(`${y}-${String(m).padStart(2, '0')}`); [y, m] = m === 12 ? [y + 1, 1] : [y, m + 1] }
   return out
 }
-const MONTH_OPTIONS = monthsBetween('2025-01', '2026-12')
+// Until the report loads; then the pickers hold the months NOAA has published (coverage.noaa).
+const MONTH_OPTIONS = monthsBetween(SCRUBBER_REPORT.from, SCRUBBER_REPORT.to)
 
 function readUrl() {
   const sp = new URLSearchParams(window.location.search)
   const ok = (v) => /^\d{4}-(0[1-9]|1[0-2])$/.test(v || '')
   return {
     from: ok(sp.get('from')) ? sp.get('from') : DEFAULT.from,
-    to: ok(sp.get('to')) ? sp.get('to') : DEFAULT.to,
+    to: ok(sp.get('to')) ? sp.get('to') : null,   // null = through NOAA's latest month, so the report grows when NOAA publishes one
     geo: sp.get('geo') === 'ALL' ? 'SALISH' : GEOS.some(([g]) => g === sp.get('geo')) ? sp.get('geo') : DEFAULT.geo,   // ALL = the old "All terminals"
     open: (sp.get('open') || '').split(',').filter(Boolean),
     m: ok(sp.get('m')) ? sp.get('m') : null,
@@ -146,7 +147,7 @@ export default function ScrubberReport() {
   useEffect(() => {
     const sp = new URLSearchParams()
     if (st.from !== DEFAULT.from) sp.set('from', st.from)
-    if (st.to !== DEFAULT.to) sp.set('to', st.to)
+    if (st.to) sp.set('to', st.to)
     if (st.geo !== DEFAULT.geo) sp.set('geo', st.geo)
     if (st.open.length) sp.set('open', st.open.join(','))
     if (st.m) sp.set('m', st.m)
@@ -168,9 +169,14 @@ export default function ScrubberReport() {
         }).catch((e) => setErr(String(e)))
       return
     }
-    fetch(`${API}?op=scrubberReport&from=${st.from}&to=${st.to}`)
+    fetch(`${API}?op=scrubberReport&from=${st.from}${st.to ? `&to=${st.to}` : ''}`)
       .then((r) => r.json()).then((j) => (j.error ? setErr(j.error) : setData(j))).catch((e) => setErr(String(e)))
   }, [edition, st.from, st.to])
+  // The period's last month: the one picked, else the report's own (NOAA's latest). A picked month NOAA hasn't published falls back to that.
+  const latest = data?.coverage?.latest || null
+  const toM = edition ? st.to : (st.to && !(latest && st.to > latest) ? st.to : data?.period?.to || null)
+  const monthOpts = data?.coverage?.noaa?.length ? data.coverage.noaa : MONTH_OPTIONS
+  useEffect(() => { if (!edition && st.to && latest && st.to > latest) set({ to: null }) }, [edition, st.to, latest])
   useEffect(() => {
     setDays(null)
     if (!st.m) return
@@ -187,16 +193,18 @@ export default function ScrubberReport() {
   useEffect(() => {
     setWorld(null)
     if (edition) { if (data?.world && !st.focus) setWorld(data.world[st.geo] || null); return }   // an edition holds whole areas only
-    fetch(`${API}?op=scrubberWorldPorts&from=${st.from}&to=${st.to}&geo=${st.geo}${focusKeys ? `&terminals=${encodeURIComponent(focusKeys)}` : ''}`)
+    if (!toM) return
+    fetch(`${API}?op=scrubberWorldPorts&from=${st.from}&to=${toM}&geo=${st.geo}${focusKeys ? `&terminals=${encodeURIComponent(focusKeys)}` : ''}`)
       .then((r) => r.json()).then((j) => setWorld(j.error ? null : j)).catch(() => {})
-  }, [edition, data, st.from, st.to, st.geo, st.focus, focusKeys])
+  }, [edition, data, st.from, toM, st.geo, st.focus, focusKeys])
 
   useEffect(() => {
     setWaters(null)
     if (edition) { if (data?.waters?.loaded) setWaters(data.waters); return }   // an edition frozen before this count has none
-    fetch(`${API}?op=scrubberWaters&from=${st.from}&to=${st.to}`)
+    if (!toM) return
+    fetch(`${API}?op=scrubberWaters&from=${st.from}&to=${toM}`)
       .then((r) => r.json()).then((j) => setWaters(j.error || !j.loaded ? null : j)).catch(() => {})
-  }, [edition, data, st.from, st.to])
+  }, [edition, data, st.from, toM])
 
   const view = useMemo(() => (data ? build(data, st.geo, st.focus) : null), [data, st.geo, st.focus])
   const focusOpts = useMemo(() => (data ? focusOptions(data, st.geo) : []), [data, st.geo])
@@ -236,7 +244,7 @@ export default function ScrubberReport() {
 
         {data && <ReportFacts data={data} geo={st.geo} ed={ed} edition={edition} areaLine={fw?.[1]}
           query={(() => { const q = new URLSearchParams(); if (st.geo !== DEFAULT.geo) q.set('geo', st.geo); if (st.focus) q.set('focus', st.focus)
-            if (!edition && (st.from !== DEFAULT.from || st.to !== DEFAULT.to)) { q.set('from', st.from); q.set('to', st.to) }
+            if (!edition && (st.from !== DEFAULT.from || st.to)) { q.set('from', st.from); if (st.to) q.set('to', st.to) }
             const x = q.toString(); return x ? `?${x}` : '' })()} />}
         <div className={c.controls}>
           <div className={c.seg} role="tablist" aria-label="Area">
@@ -251,12 +259,12 @@ export default function ScrubberReport() {
             </select>
           </label>
           {!edition && <div className={c.period}>
-            <label>From <select value={st.from} onChange={(e) => set({ from: e.target.value, m: null, to: e.target.value > st.to ? e.target.value : st.to })}>
-              {MONTH_OPTIONS.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
-            <label>to <select value={st.to} onChange={(e) => set({ to: e.target.value, m: null, from: e.target.value < st.from ? e.target.value : st.from })}>
-              {MONTH_OPTIONS.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
+            <label>From <select value={st.from} onChange={(e) => set({ from: e.target.value, m: null, to: st.to && e.target.value > st.to ? e.target.value : st.to })}>
+              {monthOpts.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
+            <label>to <select value={toM || ''} onChange={(e) => set({ to: e.target.value === latest ? null : e.target.value, m: null, from: e.target.value < st.from ? e.target.value : st.from })}>
+              {monthOpts.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select></label>
             <div className={c.presets}>
-              {[['Jan 2025 – Jun 2026', '2025-01', '2026-06'], ['2025', '2025-01', '2025-12'], ['First half 2026', '2026-01', '2026-06']].map(([l, f, t]) => (
+              {[[`${monthName(DEFAULT.from)} – ${latest ? monthName(latest) : 'latest'}`, DEFAULT.from, null], ['2025', '2025-01', '2025-12'], ['First half 2026', '2026-01', '2026-06']].map(([l, f, t]) => (
                 <button key={l} className={st.from === f && st.to === t ? c.presetOn : c.preset} onClick={() => set({ from: f, to: t, m: null })}>{l}</button>
               ))}
             </div>
@@ -1293,11 +1301,11 @@ function Method({ data, world, waters }) {
         <dd><b>Salish Sea</b> means the Washington and British Columbia terminals on Puget Sound, the Strait of Juan de Fuca, the San Juan
           and Gulf Islands and the Strait of Georgia; Washington’s outer coast (Grays Harbor) and the Columbia River are counted under
           Washington only. NOAA’s minute-by-minute positions reach just north of Howe Sound; terminals farther north (Squamish, Woodfibre,
-          Texada Island) are counted from hourly positions (≈).</dd>
+          Texada Island) are {data.estimated ? 'counted from hourly positions (≈)' : 'not in this report'}.</dd>
         <dt>NOAA data</dt>
         {(() => { const rec = new Set(data.coverage.recorded || []); const noaa = data.coverage.months.filter((m) => !rec.has(m)); return <>
         <dd>{noaa.length ? `${monthName(noaa[0], 'long')} – ${monthName(noaa.at(-1), 'long')}` : 'None in this period'}.
-          NOAA publishes its minute-by-minute positions about three months after the fact.</dd>
+          NOAA publishes its minute-by-minute positions about three months after the fact.{data.coverage.noaa && ' The report counts only months NOAA has published, and adds each new month when it appears.'}</dd>
         {rec.size > 0 && <>
           <dt>Recorded live AIS</dt>
           <dd>{`${monthName([...rec][0], 'long')} – ${monthName([...rec].at(-1), 'long')}`}, which NOAA hasn’t published yet: the same rule on EarthAtlas’s own

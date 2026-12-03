@@ -192,7 +192,7 @@ export default function TerminalCard({ terminalKey, months, month, onMonth, onCl
   useEffect(() => {
     let dead = false
     setScrub(null)
-    fetch(`/api/ships?op=scrubberTerminal&key=${encodeURIComponent(terminalKey)}&from=${SCRUBBER_REPORT.from}&to=${SCRUBBER_REPORT.to}`)
+    fetch(`/api/ships?op=scrubberTerminal&key=${encodeURIComponent(terminalKey)}&from=${SCRUBBER_REPORT.from}`)   // no `to`: through NOAA's latest month, as the report
       .then((r) => (r.ok ? r.json() : null)).then((d) => { if (!dead) setScrub(d) }).catch(() => {})
     return () => { dead = true }
   }, [terminalKey])

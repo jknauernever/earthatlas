@@ -231,7 +231,7 @@ export default function ScrubberReport() {
           How often ships fitted with exhaust gas cleaning systems, better known as scrubbers, called at ports, terminals and refinery docks,
           month by month. A call is a ship stopped at a berth, counted minute by minute from <Src k="noaa">NOAA's AIS ship positions</Src>.
           A ship counts as scrubber-fitted when it is in the <Src k="gisis">IMO's scrubber notifications</Src> or
-          on the <Src k="mep">MEP Alliance lists</Src>. A call by a scrubber-fitted ship does not show that the scrubber was running at the berth.
+          on the <Src k="mep">MEP Alliance lists</Src>. A ship being scrubber-fitted does not show whether its scrubber was in use.
         </p>
 
         {data && <ReportFacts data={data} geo={st.geo} ed={ed} edition={edition} areaLine={fw?.[1]}
@@ -1274,8 +1274,8 @@ function Method({ data, world, waters }) {
         <dt>Scrubber-fitted</dt>
         <dd>{fmt(s.vessels)} ships in EarthAtlas: {fmt(s.gisis)} with a scrubber notified to the IMO under MARPOL Annex VI Regulation 4.2
           (<Src k="gisis">IMO GISIS</Src>), {fmt(s.mep)} on the <Src k="mep" /> ({fmt(s.mep_inferred)} matched by name and size only, marked
-          "inferred"). A ship on neither list may still have a scrubber. A call by a scrubber-fitted ship does not show that the scrubber was
-          running at the berth.</dd>
+          "inferred"). A ship on neither list may still have a scrubber. A ship being scrubber-fitted does not show whether
+          its scrubber was in use, at a berth or under way.</dd>
         <dt>Ship type</dt>
         <dd>The type stated by a ship’s <Src k="mrv">EU MRV emissions report</Src> (the newest year’s) and its registry records. Where those name
           none, <Src k="ct">Climate TRACE</Src>’s type for the ship; where that names none either, the ship’s category on the <Src k="mep" />.

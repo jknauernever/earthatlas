@@ -275,6 +275,7 @@ export default function ScrubberReport() {
         {!data && !err && <ShipLoader kind="report" />}
 
         {view && <>
+          <AreaNote geo={st.geo} estimated={!!data.estimated} />
           <Coverage data={data} view={view} />
 
           <section className={c.tiles} aria-label="Headline numbers">
@@ -1026,6 +1027,22 @@ function Legend() {
   return <div className={c.legend}>{TYPES.map(([k, l, col]) => <span key={k}><i style={{ background: col }} />{l}</span>)}</div>
 }
 
+// What the picked area leaves out (British Columbia, and the Salish Sea's British Columbia side); the full text is #limits in the method.
+function AreaNote({ geo, estimated }) {
+  if (geo !== 'BC' && geo !== 'SALISH') return null
+  const more = <a href="#limits">Limits in British Columbia and the Salish Sea</a>
+  return (
+    <div className={c.coverage}>
+      {geo === 'BC'
+        ? <div><b>British Columbia</b> here means the British Columbia side of the Salish Sea, north to 49.6°N, just past Howe Sound. That is as
+          far as <Src k="noaa">NOAA’s ship positions</Src> reach. Squamish, Woodfibre and Texada Island are {estimated ? 'estimated from hourly positions (≈)' : 'not counted'},
+          and the rest of the British Columbia coast is not in this report. Ship-hours and scrubber counts are minimums. See {more}.</div>
+        : <div>British Columbia terminals and waters are counted north to 49.6°N, just past Howe Sound, as far
+          as <Src k="noaa">NOAA’s ship positions</Src> reach. See {more}.</div>}
+    </div>
+  )
+}
+
 function Coverage({ data, view }) {
   const missing = data.coverage.missing.filter((m) => !view.estMonths.has(m))
   const span = (ms) => (ms.length === 1 ? monthName(ms[0], 'long') : `${monthName(ms[0])} – ${monthName(ms.at(-1))}`)
@@ -1300,8 +1317,16 @@ function Method({ data, world, waters }) {
         <dt>Area</dt>
         <dd><b>Salish Sea</b> means the Washington and British Columbia terminals on Puget Sound, the Strait of Juan de Fuca, the San Juan
           and Gulf Islands and the Strait of Georgia; Washington’s outer coast (Grays Harbor) and the Columbia River are counted under
-          Washington only. NOAA’s minute-by-minute positions reach just north of Howe Sound; terminals farther north (Squamish, Woodfibre,
-          Texada Island) are {data.estimated ? 'counted from hourly positions (≈)' : 'not in this report'}.</dd>
+          Washington only.</dd>
+        <dt id="limits">Limits in British Columbia and the Salish Sea</dt>
+        <dd>Every count in this report comes from ship positions published by <Src k="noaa" />, which reach north to 49.6°N, just past Howe
+          Sound. <b>British Columbia</b> in this report therefore means the British Columbia side of the Salish Sea: Vancouver, the Fraser River,
+          the Gulf Islands, Nanaimo, Victoria and the Strait of Georgia up to that line. Terminals farther north (Squamish, Woodfibre, Texada
+          Island) are {data.estimated ? 'counted from hourly positions (≈)' : 'not counted'}, and the rest of the British Columbia coast is not in this report.
+          {waters && <> Ship-hours count only the time between positions no more than {waters.rule.gapMinutes} minutes apart. Where a ship’s positions
+          were not received, that time is not counted, so ship-hours are a minimum.</>}
+          {' '}A ship counts as scrubber-fitted only when it is on the IMO list or the MEP Alliance list, so the scrubber counts are also a minimum.
+          The scrubber type (open loop, closed loop or hybrid) is shown only where the ship’s IMO notification states it.</dd>
         <dt>NOAA data</dt>
         {(() => { const rec = new Set(data.coverage.recorded || []); const noaa = data.coverage.months.filter((m) => !rec.has(m)); return <>
         <dd>{noaa.length ? `${monthName(noaa[0], 'long')} – ${monthName(noaa.at(-1), 'long')}` : 'None in this period'}.

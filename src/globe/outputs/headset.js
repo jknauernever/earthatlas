@@ -28,7 +28,7 @@
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
-import { createMapTable, TABLE_MIN_ZOOM } from './mapTable.js'
+import { createMapScreen, SCREEN_MIN_ZOOM } from './mapScreen.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
@@ -367,12 +367,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   // ─── The map table: the close-in stage ───────────────────────────────────
   // Needs the websites' map (the Mapbox painter of the tiled-Earth proof). Without it, zoom stays on the globe.
   let table = null
-  const tableFor = () => (table ||= globeScene.tiles?.mapbox ? createMapTable({ rig, mapbox: globeScene.tiles.mapbox }) : null)
+  const tableFor = () => (table ||= globeScene.tiles?.mapbox ? createMapScreen({ rig, mapbox: globeScene.tiles.mapbox }) : null)
   const tableOn = () => !!table?.active
   function showTable(view) {
     globe.visible = false
     table.open(view, yOffset)
-    placePanels(0.5)                                       // beside you, above the table's near corners
+    placePanels(0.5)                                       // close in beside you, in front of the screen
     infoDirty = true
   }
   function hideTable() {
@@ -447,7 +447,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
           // arrive just below the table's range, so the same stick carries on out (or back in)
           globe.updateMatrixWorld(true)
           const cosLat = Math.sqrt(Math.max(0.0025, 1 - change.place.y * change.place.y))
-          const k = (2 ** (TABLE_MIN_ZOOM - 0.5) * 512) / (2 * Math.PI * cosLat * HEADSET_PX_PER_RAD * globeScene.surfaceRadius)
+          const k = (2 ** (SCREEN_MIN_ZOOM - 0.5) * 512) / (2 * Math.PI * cosLat * HEADSET_PX_PER_RAD * globeScene.surfaceRadius)
           if (k > 1 && surfaceAlong(_head, _ahead, _hit)) { globe.position.sub(_hit).multiplyScalar(k).add(_hit); setZoom(k) }
         }
       } else {
@@ -613,7 +613,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     globe.visible = true
     // asked to open at a place (the page's `at=lon,lat,zoom`): straight to the map table when it is close enough
     const at = hooks.startAt
-    if (at && tableFor() && at.zoom >= TABLE_MIN_ZOOM + 0.5) showTable(at)
+    if (at && tableFor() && at.zoom >= SCREEN_MIN_ZOOM + 0.5) showTable(at)
     infoDirty = cardDirty = true
     hooks.onSession?.(true)
   })

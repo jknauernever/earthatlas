@@ -1,22 +1,24 @@
 /**
- * The map table: the close-in stage of the VR view.
+ * The map screen: the close-in stage of the VR view.
  *
  * Zoomed in past city scale, a globe is the wrong shape: the place you are looking at is a patch of wall and the rest
- * of the planet curves away around you. So the view hands off to a flat map on a table in front of you, a few metres
- * across, that you stand at and lean over.
+ * of the planet curves away around you. So the view hands off to a flat map shown on a very large curved screen that
+ * wraps half way around you (180 degrees by default; `curve=120` and the like in the address to compare), floor to
+ * well overhead, like a projection in a curved theater. (A table you lean over was tried first; Josh, 10 Dec 2026:
+ * it should feel like a big projection of the data, with some curve.)
  *
- * What is on the table is the websites' own map: a hidden Mapbox map (lent by the tile painter in
- * tiles/proofLayers.js) draws the whole view, and its picture is the table's texture. Every layer that map has comes
- * along, with nothing re-created here.
+ * What is on the screen is the websites' own map: a hidden Mapbox map (lent by the tile painter in
+ * tiles/proofLayers.js) draws the whole view, and its picture is the screen's texture. Every layer that map has
+ * comes along, with nothing re-created here.
  *
- * Drawing a Mapbox map is too slow to do every frame in a headset. So the table moves at once, by sliding and scaling
- * the picture it already has, and the map redraws a few times a second and when you stop. In a headset the page's
- * own animation clock is stopped while VR shows, so the map is drawn by hand from this frame loop.
+ * Drawing a Mapbox map is too slow to do every frame in a headset. So the screen moves at once, by sliding and
+ * scaling the picture it already has, and the map redraws a few times a second and when you stop. In a headset the
+ * page's own animation clock is stopped while VR shows, so the map is drawn by hand from this frame loop.
  *
- *   const table = createMapTable({ rig, mapbox })
- *   await table.open({ lon, lat, zoom }, yOffset)
- *   table.frame(dt, ms, hands)        → 'leave' when zoomed out past the table's range
- *   table.close()
+ *   const screen = createMapScreen({ rig, mapbox })
+ *   await screen.open({ lon, lat, zoom }, yOffset)
+ *   screen.frame(dt, ms, hands)       → 'leave' when zoomed out past the screen's range
+ *   screen.close()
  *
  * Controls (the same hands as the globe): left stick forward and back zooms on the spot the left controller points
  * at; a held grip or left trigger drags the map with the hand; the right stick slides it.
@@ -24,24 +26,29 @@
 import * as THREE from 'three'
 
 const HEADSET = /OculusBrowser|Quest|Pico/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent)
-const MAP_PX = HEADSET ? 1536 : 2048       // the hidden map's size, in CSS pixels
-const SIZE = 2.4                           // metres across
-const HEIGHT = 0.92                        // metres: the table's center above the floor
-const AHEAD = 1.35                         // metres in front of where you stand
-const TILT = 0.38                          // radians the far edge is raised, so the map faces you a little
-export const TABLE_MIN_ZOOM = 8.5          // zoom out past this and the view returns to the globe
-export const TABLE_MAX_ZOOM = 21
+const CURVE = (() => { const v = Number(new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).get('curve')); return v >= 40 && v <= 300 ? v : 180 })()
+const ARC = (CURVE * Math.PI) / 180        // how far round you the screen wraps
+const RADIUS = 2.6                         // metres from where you stand to the screen
+const ASPECT = 2.5                         // width (along the curve) over height
+const MAP_W = HEADSET ? 2048 : 2560        // the hidden map's size, in CSS pixels
+const MAP_H = Math.round(MAP_W / ASPECT)
+const WIDTH = ARC * RADIUS, HEIGHT = WIDTH / ASPECT
+const CENTER_Y = Math.max(1.5, HEIGHT / 2 + 0.12)   // metres above the floor: the bottom edge just clears it
+const GRAB = 1.3                           // metres of hand travel that drags the map one screen-width
+export const SCREEN_MIN_ZOOM = 8.5          // zoom out past this and the view returns to the globe
+export const SCREEN_MAX_ZOOM = 21
 const ZOOM_RATE = 3.2                      // levels a second at full stick
-const SLIDE_RATE = 0.7                     // table-widths a second at full stick
+const SLIDE_RATE = 0.7                     // screen-heights a second at full stick
 const DEAD = 0.18
 const REDRAW_MS = 140                      // while moving, ask the map for a new picture this often
-const UPLOAD_MS = 90                       // and copy its picture to the table at most this often
+const UPLOAD_MS = 90                       // and copy its picture to the screen at most this often
 
 const mercX = (lon) => (lon + 180) / 360
 const mercY = (lat) => (1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2
 const lonOf = (x) => x * 360 - 180
 const latOf = (y) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI
-const spanOf = (zoom) => MAP_PX / (512 * 2 ** zoom)       // how much of the world's width the table shows
+const spanOf = (zoom) => MAP_W / (512 * 2 ** zoom)        // how much of the world's width the screen shows, side to side
+const TALL = MAP_H / MAP_W                                // and top to bottom, as a share of that
 
 const VERT = /* glsl */ `
   varying vec2 vUv;
@@ -57,18 +64,25 @@ const FRAG = /* glsl */ `
     vec2 uv = (vUv - 0.5) * uScale + 0.5 + uOffset;
     vec3 color = vec3(0.035, 0.05, 0.08);
     if (uHas > 0.5 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) color = texture2D(uMap, uv).rgb;
-    // a soft rim, so the table has an edge
+    // a soft rim, so the screen has an edge
     vec2 e = min(vUv, 1.0 - vUv);
-    color *= smoothstep(0.0, 0.012, min(e.x, e.y)) * 0.75 + 0.25;
+    color *= smoothstep(0.0, 0.004, min(e.x, e.y * 2.5)) * 0.75 + 0.25;
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
   }
 `
 
-export function createMapTable({ rig, mapbox }) {
+export function createMapScreen({ rig, mapbox }) {
   const uniforms = { uMap: { value: null }, uScale: { value: 1 }, uOffset: { value: new THREE.Vector2() }, uHas: { value: 0 } }
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms }))
-  mesh.rotation.x = -Math.PI / 2 + TILT
+  // a strip bent round the viewer: u runs along the curve, left to right as seen from the middle
+  const geometry = new THREE.PlaneGeometry(1, 1, 96, 1)
+  const pos = geometry.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const a = pos.getX(i) * ARC
+    pos.setXYZ(i, RADIUS * Math.sin(a), pos.getY(i) * HEIGHT, -RADIUS * Math.cos(a))
+  }
+  geometry.computeBoundingSphere()
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, side: THREE.DoubleSide }))
   mesh.visible = false
   rig.add(mesh)
   const inverse = new THREE.Matrix4()
@@ -76,21 +90,26 @@ export function createMapTable({ rig, mapbox }) {
   let map = null, texture = null, active = false, opening = false
   const want = { x: 0.5, y: 0.5, zoom: 10 }          // the view asked for (mercator center, Mapbox zoom)
   const asked = { x: 0.5, y: 0.5, zoom: 10 }         // the view the map was last told to draw
-  const pictured = { x: 0.5, y: 0.5, zoom: 10 }      // the view the table's picture shows
+  const pictured = { x: 0.5, y: 0.5, zoom: 10 }      // the view the screen's picture shows
   let moved = true, askedAt = 0, drawing = false, lastRender = 0, fresh = false, uploadedAt = 0
   const stats = { redraws: 0, byHand: 0 }
   const onRender = () => { lastRender = performance.now(); fresh = true; stats.redraws++ }
   const onIdle = () => { drawing = false }
 
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Quaternion()
-  /** Where a controller's ray meets the table, as a position across it (0..1 each way), or null. */
+  /** Where a controller's ray meets the screen, as a position across it (0..1 each way), or null. */
   function pointed(hand, out) {
     _o.copy(hand.origin).applyMatrix4(inverse)
     _d.copy(hand.dir).transformDirection(inverse)
-    if (Math.abs(_d.z) < 1e-5) return null
-    const t = -_o.z / _d.z
+    const A = _d.x * _d.x + _d.z * _d.z
+    if (A < 1e-8) return null
+    const B = 2 * (_o.x * _d.x + _o.z * _d.z), C = _o.x * _o.x + _o.z * _o.z - RADIUS * RADIUS
+    const disc = B * B - 4 * A * C
+    if (disc < 0) return null
+    const t = (-B + Math.sqrt(disc)) / (2 * A)             // the far crossing: you stand inside the curve
     if (t <= 0) return null
-    const u = (_o.x + _d.x * t) / SIZE + 0.5, v = (_o.y + _d.y * t) / SIZE + 0.5
+    const x = _o.x + _d.x * t, y = _o.y + _d.y * t, z = _o.z + _d.z * t
+    const u = Math.atan2(x, -z) / ARC + 0.5, v = y / HEIGHT + 0.5
     if (u < 0 || u > 1 || v < 0 || v > 1) return null
     return out.set(u, v)
   }
@@ -113,13 +132,13 @@ export function createMapTable({ rig, mapbox }) {
       if (active || opening) return
       opening = true
       want.x = mercX(lon); want.y = mercY(Math.max(-84, Math.min(84, lat)))
-      want.zoom = Math.max(TABLE_MIN_ZOOM + 0.5, Math.min(TABLE_MAX_ZOOM, zoom))
-      mesh.position.set(0, HEIGHT + yOffset, -AHEAD)
+      want.zoom = Math.max(SCREEN_MIN_ZOOM + 0.5, Math.min(SCREEN_MAX_ZOOM, zoom))
+      mesh.position.set(0, CENTER_Y + yOffset, 0)
       mesh.updateMatrixWorld(true)
       inverse.copy(mesh.matrixWorld).invert()
       uniforms.uHas.value = 0
       mesh.visible = true
-      map = await mapbox.lend(MAP_PX)
+      map = await mapbox.lend(MAP_W, MAP_H)
       if (!opening) { mapbox.takeBack(); map = null; return }      // closed while the map was being borrowed
       map.on('render', onRender); map.on('idle', onIdle)
       texture = new THREE.CanvasTexture(map.getCanvas())
@@ -142,7 +161,7 @@ export function createMapTable({ rig, mapbox }) {
       texture.dispose(); texture = null
     },
 
-    /** One frame. Returns 'leave' when zoomed out past the table's range. */
+    /** One frame. Returns 'leave' when zoomed out past the screen's range. */
     frame(dt, ms, hands) {
       if (!active) return null
       const span = spanOf(want.zoom)
@@ -151,7 +170,7 @@ export function createMapTable({ rig, mapbox }) {
         // a held grip or left trigger: the map follows the hand
         if (h.grabbing) {
           _p.copy(h.space.position).sub(h.prev).applyQuaternion(_q.copy(mesh.quaternion).invert())
-          if (_p.lengthSq() > 1e-10) { want.x -= (_p.x / SIZE) * span; want.y += (_p.y / SIZE) * span; moved = true }
+          if (_p.lengthSq() > 1e-10) { want.x -= (_p.x / GRAB) * span; want.y += (_p.y / GRAB) * span; moved = true }
           h.prev.copy(h.space.position)
         }
         const pad = h.source?.gamepad
@@ -159,18 +178,18 @@ export function createMapTable({ rig, mapbox }) {
         const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
         if (h.source.handedness === 'left') {
           if (Math.abs(sy) > DEAD && !h.zoomHeld) {
-            const next = Math.min(TABLE_MAX_ZOOM, want.zoom - sy * ZOOM_RATE * dt)
-            if (next < TABLE_MIN_ZOOM) leave = true
+            const next = Math.min(SCREEN_MAX_ZOOM, want.zoom - sy * ZOOM_RATE * dt)
+            if (next < SCREEN_MIN_ZOOM) leave = true
             else if (next !== want.zoom) {
               // keep the pointed spot under the pointer
               const at = pointed(h, _uv), s1 = spanOf(next)
-              if (at) { want.x += (at.x - 0.5) * (span - s1); want.y -= (at.y - 0.5) * (span - s1) }
+              if (at) { want.x += (at.x - 0.5) * (span - s1); want.y -= (at.y - 0.5) * (span - s1) * TALL }
               want.zoom = next; moved = true
             }
           }
         } else if (Math.abs(sx) > DEAD || Math.abs(sy) > DEAD) {
-          want.x += (Math.abs(sx) > DEAD ? sx : 0) * SLIDE_RATE * span * dt
-          want.y += (Math.abs(sy) > DEAD ? sy : 0) * SLIDE_RATE * span * dt
+          want.x += (Math.abs(sx) > DEAD ? sx : 0) * SLIDE_RATE * span * TALL * dt
+          want.y += (Math.abs(sy) > DEAD ? sy : 0) * SLIDE_RATE * span * TALL * dt
           moved = true
         }
       }
@@ -186,12 +205,12 @@ export function createMapTable({ rig, mapbox }) {
         texture.needsUpdate = true
         uniforms.uHas.value = 1
       }
-      // until then, slide and scale the picture already on the table
+      // until then, slide and scale the picture already on the screen
       const s0 = spanOf(pictured.zoom), s1 = spanOf(want.zoom)
       let dx = want.x - pictured.x
       dx -= Math.round(dx)
       uniforms.uScale.value = s1 / s0
-      uniforms.uOffset.value.set(dx / s0, -(want.y - pictured.y) / s0)
+      uniforms.uOffset.value.set(dx / s0, -(want.y - pictured.y) / (s0 * TALL))
       return leave ? 'leave' : null
     },
 

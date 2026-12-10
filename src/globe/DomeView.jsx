@@ -24,7 +24,6 @@ import { capFeatures } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import s from './Globe.module.css'
 import { tilesFromUrl } from './tiles/proofLayers.js'
-import { threeGlobeFromUrl } from './tiles/threeGlobeTest.js'
 
 const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
 const CHROME_MS = 3500
@@ -87,8 +86,6 @@ export default function DomeView({ layer }) {
     scene.setLayer(d)
     const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
     setProof(proof)
-    const libTest = threeGlobeFromUrl(scene)          // ?lib=…: a test of three-globe's layers
-    if (import.meta.env.DEV && libTest) window.__eaLibTest = libTest
     sceneRef.current = scene
     const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
       hooks: { onSession: (on) => setInVR(on) } })
@@ -98,7 +95,7 @@ export default function DomeView({ layer }) {
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
     if (import.meta.env.DEV) window.__eaDome = { scene, output }   // for checks from the console
-    return () => { alive = false; proof?.dispose(); libTest?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+    return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d, options])
 
   // Load, then reload on the layer's interval while the dome is showing now.

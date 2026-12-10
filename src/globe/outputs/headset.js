@@ -255,18 +255,22 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (!list) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 32px ${FONT}`; ctx.fillText('Loading…', x, 160); layers.texture.needsUpdate = true; return }
     // switches, two to a row, in the websites' group order
     const bw = (w - 20) / 2, bh = 70
-    list.forEach((l, i) => {
-      const bx = x + (i % 2) * (bw + 20), by = 124 + Math.floor(i / 2) * (bh + 14), on = lay.isOn(l.id), busy = lay.isLoading(l.id)
+    // the page's own point layer (earthquakes) leads the list; its legend is on the main panel
+    const d = state.descriptor
+    const switches = d && hooks.onTogglePoints ? [{ id: '', name: d.title, hue: rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2) }, ...list] : list
+    switches.forEach((l, i) => {
+      const bx = x + (i % 2) * (bw + 20), by = 124 + Math.floor(i / 2) * (bh + 14)
+      const on = l.id ? lay.isOn(l.id) : state.pointsOn !== false, busy = l.id ? lay.isLoading(l.id) : false
       ctx.fillStyle = on ? l.hue : 'rgba(255,255,255,0.1)'; roundRect(ctx, bx, by, bw, bh, 18); ctx.fill()
       ctx.strokeStyle = on ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 18); ctx.stroke()
       const text = busy ? `${l.name}…` : l.name
       let size = 30; ctx.font = `600 ${size}px ${FONT}`
       while (size > 20 && ctx.measureText(text).width > bw - 28) { size -= 2; ctx.font = `600 ${size}px ${FONT}` }
       ctx.fillStyle = on ? '#0b1020' : '#fff'; ctx.textAlign = 'center'; ctx.fillText(text, bx + bw / 2, by + bh / 2 + size * 0.36); ctx.textAlign = 'left'
-      layers.buttons.push({ id: `layer:${l.id}`, x: bx, y: by, w: bw, h: bh })
+      layers.buttons.push({ id: l.id ? `layer:${l.id}` : 'points', x: bx, y: by, w: bw, h: bh })
     })
     // a legend and its source for each layer that is on, as many as fit
-    let y = 124 + Math.ceil(list.length / 2) * (bh + 14) + 34
+    let y = 124 + Math.ceil(switches.length / 2) * (bh + 14) + 34
     for (const l of list) {
       if (!lay.isOn(l.id) || y > H - 130) continue
       ctx.fillStyle = '#fff'; ctx.font = `600 30px ${FONT}`; ctx.fillText(l.name, x, y)
@@ -363,6 +367,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       else if (id === 'north') northUp()
       else if (id === 'close') hooks.onSelect?.(null)
       else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
+      else if (id === 'points') hooks.onTogglePoints?.()
       else if (id.startsWith('layer:')) lay?.setLayer(id.slice(6), !lay.isOn(id.slice(6)))
       return
     }
@@ -743,6 +748,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     setState(next) {
       if (next.descriptor !== state.descriptor || next.title !== state.title || next.pointsOn !== state.pointsOn || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
         || next.countText !== state.countText || next.live !== state.live || Math.abs((next.progress ?? 1) - state.progress) > 0.004) infoDirty = true
+      if (next.pointsOn !== state.pointsOn || next.descriptor !== state.descriptor) layersDirty = true
       if (next.selected !== state.selected || next.descriptor !== state.descriptor) cardDirty = true
       state = { ...state, ...next }
     },

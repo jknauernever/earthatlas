@@ -119,6 +119,7 @@ export default function ScreenView({ layer, site = null }) {
         layers: proof?.mapbox ? proof : null,            // the catalog's layers, switchable from the VR panel
         onSession: (on) => { xr.current.t = null; setInVR(on) },
         onTogglePlay: () => liveRef.current.toggle(),
+        onTogglePoints: () => setOn((v) => !v),          // the Earthquakes switch on the VR Layers panel
         onSpeed: (x) => setSpeed(x),
         onLive: () => liveRef.current.goLive(),
         tick: (ms) => liveRef.current.tick(ms),

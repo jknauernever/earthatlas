@@ -10,6 +10,7 @@
  *   update(realSeconds)             once per frame, before rendering
  *   pick(ray, tolerance)            which marker a world-space ray points at
  *   select(id)                      ring the selected marker
+ *   setInside(on)                   wrap the Earth around a viewer at its center (see setInside)
  *
  * Everything hangs off `globe`, a group of radius 1 at the origin, so an output can place and scale the whole
  * thing (arm's length in a headset, toward the front of a dome) without touching what is in it.
@@ -113,6 +114,7 @@ export class GlobeScene {
     this.clock = { t: Date.now(), windowMs: 7 * 864e5, fade: 'age', pulseMs: 0 }
     this.selectedIndex = -1
     this.layerVisible = true
+    this.inside = false
     this._dirty = true
     this._bornUntil = 0
     this._real = 0
@@ -134,6 +136,28 @@ export class GlobeScene {
     this.earthMaterial.needsUpdate = true
   }
 
+  /**
+   * Inside view: the viewer stands at the center and the Earth is all around them. Seen from inside, a globe's
+   * map is a mirror image (east on the left), so the whole globe is mirrored left to right, which makes it read
+   * the right way round. The Earth's surface is drawn a little beyond the markers, since "in front of the
+   * surface" now means toward the center.
+   */
+  setInside(on) {
+    this.inside = !!on
+    this.earthMaterial.side = on ? THREE.BackSide : THREE.FrontSide
+    this.earthMaterial.needsUpdate = true
+    this.earth.scale.setScalar(on ? 1.012 : 1)
+    this.glow.visible = !on
+    this.resetTransform()
+  }
+
+  /** Put the globe back at the origin, unturned, at radius 1 (mirrored in the inside view). Outputs call this when they let go of it. */
+  resetTransform() {
+    this.globe.position.set(0, 0, 0)
+    this.globe.quaternion.identity()
+    this.globe.scale.set(this.inside ? -1 : 1, 1, 1)
+  }
+
   setLayer(descriptor) {
     if (this.descriptor === descriptor) return
     this.descriptor = descriptor
@@ -147,7 +171,7 @@ export class GlobeScene {
     geometry.setAttribute('aState', this.aState)
     this.uSize = { value: 1 }
     const material = new THREE.ShaderMaterial({ vertexShader: MARKER_VERT, fragmentShader: MARKER_FRAG, uniforms: { uSize: this.uSize },
-      transparent: true, depthWrite: false })
+      transparent: true, depthWrite: false, side: THREE.DoubleSide })
     this.markers = new THREE.InstancedMesh(geometry, material, max)
     this.markers.frustumCulled = false
     this.markers.renderOrder = 2

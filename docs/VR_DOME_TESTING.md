@@ -14,6 +14,7 @@ and the dome preview has not been tried in a real headset. Plan: `docs/briefs/vr
 |---|---|---|
 | `/quakes/lab` | Test hub: every output as a large button, the build version, and whether the browser has WebXR | Works |
 | `/quakes/vr` | The 3D globe with live quakes. With a headset or the emulator it also shows "Enter VR" | Works on screen and in the emulator |
+| `/quakes/vr?view=inside` | The Earth wrapped around you, seen from its center. Also offers "Enter VR" | Works on screen and in the emulator; not yet in a real headset |
 | `/quakes/dome` | The circular fisheye image for a planetarium projector | Works on the Mac; not yet on a dome |
 | `/quakes/dome?preview=1` | The fisheye image shown inside a virtual dome | Works on the Mac and in the emulator |
 
@@ -68,6 +69,21 @@ What you are looking at:
   the globe returns to the past 7 days.
 - The feed is capped at the 3,000 largest quakes of the 30 days (the headset budget). When the month has more, the
   panel says how many are shown.
+
+### Inside the globe
+
+`/quakes/vr?view=inside` (the **Inside the globe** button on the hub) is the same page seen from the center of
+the Earth, with the map all around you. A real globe seen from inside is a mirror image, with east on the left.
+This view is flipped so it reads like a normal map: north up, east on the right.
+
+- Drag to look around; the picture follows the pointer. Scroll to narrow or widen the view.
+- Click a circle for its details. Play, the legend and the time bar work as in the screen view.
+- With a headset or the emulator, **Enter VR** puts you at the center of a globe about 6 m across. Grip and
+  move a hand to drag the world around you, or push a thumbstick to turn it. Trigger selects, A or X plays,
+  and Leave VR is on the left panel. The globe is not resized in this view.
+
+The Earth image is 4K around the whole planet, so from inside it looks soft, more so in a headset. A sharper
+image is a step 6 decision.
 
 ### VR on the Mac without a headset: the Chrome emulator
 

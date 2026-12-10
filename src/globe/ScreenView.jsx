@@ -12,6 +12,8 @@
  * layer's default window (7 days) ending now, and reloads on the layer's refresh interval. Press play and the
  * span runs from its start: each item appears at its moment and fades over the layer's trail. Reaching now
  * returns to the resting view and live refresh.
+ *
+ * `?view=inside` is the same page from the globe's center: the Earth all around you, reading the right way round.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
@@ -41,10 +43,11 @@ const EARTH_SOURCE = {
 
 const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
 const count = (n) => n.toLocaleString('en-US')
+const INSIDE = new URLSearchParams(window.location.search).get('view') === 'inside'
 
 export default function ScreenView({ layer }) {
   const d = layer.descriptor
-  useUnlisted(`${d.title} in 3D | EarthAtlas`)
+  useUnlisted(`${d.title} ${INSIDE ? 'from inside the globe' : 'in 3D'} | EarthAtlas`)
   const isMobile = useIsMobile()
   const holder = useRef(null)
   const sceneRef = useRef(null)
@@ -78,8 +81,9 @@ export default function ScreenView({ layer }) {
   useEffect(() => {
     const scene = new GlobeScene()
     scene.setLayer(d)
+    scene.setInside(INSIDE)
     sceneRef.current = scene
-    const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH,
+    const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
       onSelect: (f) => setSelected(f || null),
       headsetHooks: {
         onSession: (on) => { xr.current.t = null; setInVR(on) },

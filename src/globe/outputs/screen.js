@@ -6,6 +6,9 @@
  *   drag            spin the globe (finer the closer you are)
  *   wheel / pinch   zoom, smooth and damped
  *   click / tap     select a marker (nothing needs hover)
+ *
+ * Inside view (`inside: true`): the camera sits at the globe's center and looks outward. Drag turns your head,
+ * the wheel narrows or widens the view.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -17,23 +20,31 @@ const HOME_DISTANCE = 4.6      // globe radii from the center: the whole Earth w
 const MIN_DISTANCE = 1.18      // roughly regional scale; the Earth image has no more detail than this
 const MAX_DISTANCE = 9
 const HOME = { lon: -150, lat: 18 }   // the Pacific rim, where most of any month's quakes are
+const INSIDE_FOV = 75, INSIDE_FOV_MIN = 25, INSIDE_FOV_MAX = 100
+const INSIDE_DISTANCE = 0.01   // the camera orbits this close to the center, looking across it at the far side
 
-export function createScreenOutput({ container, globeScene, onSelect, earthUrls, headsetHooks = {} }) {
+export function createScreenOutput({ container, globeScene, onSelect, earthUrls, headsetHooks = {}, inside = false }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none'
   container.appendChild(renderer.domElement)
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 50)
-  lonLatToVec3(HOME.lon, HOME.lat, camera.position).multiplyScalar(HOME_DISTANCE)
+  let insideFov = INSIDE_FOV
+  /** Where the camera sits to look at a point on the globe (given in the globe's own space). */
+  const seatFor = (local, out) => (inside
+    ? globeScene.globe.localToWorld(out.copy(local)).normalize().multiplyScalar(-INSIDE_DISTANCE)   // across the center from it
+    : out.copy(local).normalize().multiplyScalar(HOME_DISTANCE))
+  seatFor(lonLatToVec3(HOME.lon, HOME.lat), camera.position)
 
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
   controls.dampingFactor = 0.08
   controls.enablePan = false
   controls.zoomSpeed = 0.55
-  controls.minDistance = MIN_DISTANCE
-  controls.maxDistance = MAX_DISTANCE
+  controls.minDistance = inside ? INSIDE_DISTANCE : MIN_DISTANCE
+  controls.maxDistance = inside ? INSIDE_DISTANCE : MAX_DISTANCE
+  controls.enableZoom = !inside
 
   // The Earth image: 4K where the device can hold it, 2K otherwise (a small phone, an old GPU).
   const big = renderer.capabilities.maxTextureSize >= 4096 && Math.max(window.screen.width, window.screen.height) * (window.devicePixelRatio || 1) > 1400
@@ -54,7 +65,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     renderer.setSize(w, h, false)
     camera.aspect = w / h
     // a portrait phone: pull the home view back so the globe fits the width
-    camera.fov = w < h ? Math.min(70, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * (h / w) * 0.92))) : FOV
+    camera.fov = inside ? insideFov : w < h ? Math.min(70, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * (h / w) * 0.92))) : FOV
     camera.setViewOffset(w, h, -inset.left / 2, inset.bottom / 2, w, h)
     camera.updateProjectionMatrix()
   }
@@ -72,7 +83,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     return raycaster.ray
   }
   // a few pixels, as an angle on the globe
-  const tolerance = (px) => (px * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.position.length() - 1)) / size.h
+  const tolerance = (px) => (px * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (inside ? 1 : camera.position.length() - 1)) / size.h
   let down = null
   const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, at: performance.now() } }
   const onUp = (ev) => {
@@ -95,6 +106,13 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointermove', onMove)
   el.style.cursor = 'grab'
+  const onWheel = (ev) => {
+    if (!inside) return
+    ev.preventDefault()
+    insideFov = Math.max(INSIDE_FOV_MIN, Math.min(INSIDE_FOV_MAX, insideFov + ev.deltaY * 0.05))
+    layout()
+  }
+  el.addEventListener('wheel', onWheel, { passive: false })
 
   // A short flight to a point on the globe (used when a marker is selected off to the side).
   const fly = { on: false, from: new THREE.Vector3(), to: new THREE.Vector3(), start: 0, ms: 700 }
@@ -112,9 +130,14 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       camera.position.copy(fly.from).normalize().lerp(fly.to, e).setLength(d)
       if (k >= 1) fly.on = false
     }
-    controls.rotateSpeed = Math.max(0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
+    if (inside) {
+      controls.rotateSpeed = -0.45 * (insideFov / INSIDE_FOV)                                  // the picture follows the drag
+      globeScene.setMarkerScale(Math.max(0.4, Math.min(1.2, insideFov / INSIDE_FOV)))
+    } else {
+      controls.rotateSpeed = Math.max(0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
+      globeScene.setMarkerScale(Math.max(0.28, Math.min(1.15, Math.pow((d - 1) / (HOME_DISTANCE - 1), 0.6))))
+    }
     controls.update()
-    globeScene.setMarkerScale(Math.max(0.28, Math.min(1.15, Math.pow((d - 1) / (HOME_DISTANCE - 1), 0.6))))
     globeScene.update(ms / 1000)
     renderer.render(globeScene.scene, camera)
   })
@@ -133,11 +156,12 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     face(id) {
       const dir = globeScene.directionOf(id, fly.to)
       if (!dir) return
-      if (dir.angleTo(camera.position) < 0.5) return
+      seatFor(dir, fly.to).normalize()
+      if (fly.to.angleTo(camera.position) < (inside ? 0.3 : 0.5)) return
       fly.from.copy(camera.position); fly.start = performance.now(); fly.on = true
     },
     home() {
-      lonLatToVec3(HOME.lon, HOME.lat, camera.position).multiplyScalar(HOME_DISTANCE)
+      seatFor(lonLatToVec3(HOME.lon, HOME.lat), camera.position)
       controls.update()
     },
     dispose() {
@@ -148,6 +172,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       el.removeEventListener('pointerdown', onDown)
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('wheel', onWheel)
       controls.dispose()
       renderer.dispose()
       el.remove()

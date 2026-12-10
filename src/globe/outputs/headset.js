@@ -9,6 +9,9 @@
  *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
  *   A or X         play / pause
  *
+ * Inside view (globeScene.inside): the globe is several metres across and you stand at its center. Grip and
+ * move a hand to drag the world around you; the thumbstick turns it. It is not resized.
+ *
  * Panels are canvases drawn into textures (no text library, nothing fetched): one on the left with the legend,
  * the time on show, playback and the source credit; one on the right with the selected item's details. They are
  * redrawn only when what they say changes. The frame loop allocates nothing.
@@ -22,6 +25,9 @@ import { formatValue, rampColor } from '../contract/features.js'
 const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
 const GLOBE_RADIUS = 0.3
 const RADIUS_MIN = 0.12, RADIUS_MAX = 0.9
+const INSIDE_RADIUS = 3                               // metres: the inside view's globe, centered at head height
+const INSIDE_HEIGHT = 1.4
+const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
@@ -263,7 +269,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0)
   function moveGlobe(dt) {
     const [a, b] = hands
-    if (a.grabbing && b.grabbing) {
+    const inside = globeScene.inside
+    if (a.grabbing && b.grabbing && !inside) {
       // both hands: resize by how far apart they are, compared with when the second one closed
       const span = a.space.position.distanceTo(b.space.position)
       if (!grabSpan) { grabSpan = span; grabRadius = globe.scale.x }
@@ -280,7 +287,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         const len = _d.length()
         if (len > 1e-5) {
           _axis.crossVectors(_n, _d).normalize()
-          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, len / globe.scale.x))
+          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, inside ? len * INSIDE_DRAG : len / globe.scale.x))
         }
         h.prev.copy(h.space.position)
       }
@@ -289,8 +296,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       const pad = h.source?.gamepad
       if (!pad) continue
       const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
-      if (Math.abs(sx) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(Y, sx * STICK_RATE * dt))
-      if (Math.abs(sy) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(X, sy * STICK_RATE * dt))
+      const turn = (inside ? -0.6 : 1) * STICK_RATE * dt     // inside, the surface ahead of you is the far side: turn the other way, and slower
+      if (Math.abs(sx) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(Y, sx * turn))
+      if (Math.abs(sy) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(X, sy * turn))
       const aDown = !!pad.buttons[4]?.pressed                // A on the right hand, X on the left
       if (aDown && !h.wasA) hooks.onTogglePlay?.()
       h.wasA = aDown
@@ -311,10 +319,17 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     camera.clearViewOffset()
     // Carry the view over: whatever faced you on screen faces you in the headset, north up.
     const dir = _n.copy(camera.position).normalize()
-    const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))), lon = Math.atan2(-dir.z, dir.x)
-    globe.rotation.set(lat, -Math.PI / 2 - lon, 0, 'XYZ')
-    globe.position.copy(GLOBE_POS); globe.position.y += yOffset
-    globe.scale.setScalar(GLOBE_RADIUS)
+    if (globeScene.inside) {
+      // you were looking across the center at -dir: turn the world, north still up, so that part is straight ahead
+      globe.rotation.set(0, Math.atan2(-dir.x, dir.z), 0, 'XYZ')
+      globe.position.set(0, INSIDE_HEIGHT + yOffset, 0)
+      globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
+    } else {
+      const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))), lon = Math.atan2(-dir.z, dir.x)
+      globe.rotation.set(lat, -Math.PI / 2 - lon, 0, 'XYZ')
+      globe.position.copy(GLOBE_POS); globe.position.y += yOffset
+      globe.scale.setScalar(GLOBE_RADIUS)
+    }
     globeScene.setMarkerScale(1)
     scene.add(rig)
     placePanels(GLOBE_RADIUS)
@@ -324,7 +339,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   renderer.xr.addEventListener('sessionend', () => {
     presenting = false
     scene.remove(rig)
-    globe.position.set(0, 0, 0); globe.quaternion.identity(); globe.scale.setScalar(1)
+    globeScene.resetTransform()
     for (const h of hands) { h.grabbing = false; h.wasA = false }
     camera.position.copy(saved.camPos); camera.quaternion.copy(saved.camQuat)
     controls.enabled = true

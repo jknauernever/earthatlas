@@ -398,6 +398,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   function beginTable(hand) {
     if (change.on || !surfaceAlong(hand.origin, hand.dir, _hit)) return
     const level = globeScene.zoomLevel(hand.origin, hand.dir, HEADSET_PX_PER_RAD)
+    // The screen centers on the place you are LOOKING at (Josh, 2026-12-10), at the zoom the hand had reached.
+    // If your gaze misses the map, it falls back to the spot the hand points at.
+    renderer.xr.getCamera().getWorldPosition(_head)
+    renderer.xr.getCamera().getWorldDirection(_ahead)
+    if (!surfaceAlong(_head, _ahead, _hit)) surfaceAlong(hand.origin, hand.dir, _hit)
     globe.updateMatrixWorld(true)
     globe.worldToLocal(change.place.copy(_hit)).normalize()
     change.toTable = { ...lonLatOf(change.place), zoom: level }

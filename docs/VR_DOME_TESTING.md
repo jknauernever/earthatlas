@@ -288,8 +288,8 @@ a quick left tap still selects, and the right trigger always selects.
 A held grip or trigger moves the Earth three times the hand's own travel (`DRAG_GAIN`), and on the curved screen
 0.45 m of hand travel drags the map one screen-width.
 
-Each change of stage keeps the place you are **facing** and puts it straight ahead (the curved screen opens on the
-spot the left controller points at, since that is what the zoom was closing on). A bug worth remembering (fixed
+Each change of stage keeps the place you are **facing** and puts it straight ahead (the curved screen, too: it opens centered on the place
+you are looking at, at the zoom the left controller had reached). A bug worth remembering (fixed
 10 Dec 2026): the outside-to-inside change used the controller's ray, but with the globe at full size a hand held
 out is already inside it, so the ray met the far side and the view jumped to the other side of the world.
 Measured in the emulator from Seattle: screen to inside lands within 0.2 degrees; inside to outside within a few.

@@ -62,7 +62,7 @@ test('quakes: the descriptor is the plan\'s, with colors imported from quakesSer
   assert.equal(d.color_ramp, MAG_RAMP, 'the ramp is the same object /quakes uses, not a copy')
   assert.deepEqual(d.value_range, [2.5, 8])
   assert.equal(d.refresh_seconds, 300)
-  assert.equal(d.max_features, 2000)
+  assert.equal(d.max_features, 3000)
   assert.equal(d.default_window_days, 7)
   assert.equal(d.significant_value, 4.5)
   assert.deepEqual(d.playback, { span_days: 30, seconds_at_1x: 30, trail_hours: 48 })

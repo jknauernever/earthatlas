@@ -16,7 +16,7 @@ export const descriptor = {
   color_ramp: MAG_RAMP,
   credit: { text: 'USGS Earthquake Hazards Program', url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php' },
   refresh_seconds: 300,
-  max_features: 2000,
+  max_features: 3000,
   default_window_days: 7,
   significant_value: 4.5,
   playback: { span_days: 30, seconds_at_1x: 30, trail_hours: 48 },

@@ -65,7 +65,7 @@ What you are looking at:
   the feed every 5 minutes, and a quake that arrives pulses.
 - Playing: 30 days in about 30 seconds at 1×. Each quake appears at its moment and fades over 48 hours. At the end
   the globe returns to the past 7 days.
-- The feed is capped at the 2,000 largest quakes of the 30 days (the headset budget). When the month has more, the
+- The feed is capped at the 3,000 largest quakes of the 30 days (the headset budget). When the month has more, the
   panel says how many are shown.
 
 ### VR on the Mac without a headset (arrives with step 4)

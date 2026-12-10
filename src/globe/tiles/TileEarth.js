@@ -107,6 +107,7 @@ class Tile {
 
 export class TileEarth {
   constructor({ globe, painters = [], onChange, maxZoom = 10, budget } = {}) {
+    this.describe = null                                   // extra words for statusText (a painter's own state)
     this.onFrame = null                                    // called once a frame (a painter that needs driving)
     this.globe = globe
     this.painters = painters
@@ -289,6 +290,14 @@ export class TileEarth {
   _drop(t) {
     if (t.mesh) { this.group.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh.material.dispose(); t.texture.dispose() }
     t.mesh = null; t.texture = null; t.canvas = null
+  }
+
+  /** One line on what the tiles are doing, for a headset panel. */
+  get statusText() {
+    const s = this.stats
+    let failed = 0
+    for (const t of this.tiles.values()) if (t.status === 'error') failed++
+    return `Tiles: ${s.drawn} shown, level ${s.deepest}, ${s.loading} loading${failed ? `, ${failed} failed` : ''}${this.describe ? ` · ${this.describe()}` : ''}`
   }
 
   /** Once a frame. */

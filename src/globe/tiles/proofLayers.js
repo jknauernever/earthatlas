@@ -72,7 +72,7 @@ function mapboxPainter(styleId) {
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
   let map = null, lastRender = 0, busy = false
-  const stats = { blocks: 0, ms: 0 }
+  const stats = { blocks: 0, ms: 0, timeouts: 0, pumps: 0, stage: 'starting', error: '' }
   const ready = (async () => {
     const mapboxgl = (await import('mapbox-gl')).default
     mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN
@@ -83,10 +83,15 @@ function mapboxPainter(styleId) {
     map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
       interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
     map.on('render', () => { lastRender = performance.now() })
+    map.on('error', (e) => { stats.error = String(e?.error?.message || e?.error || 'map error').slice(0, 40) })
+    map.on('webglcontextlost', () => { stats.error = 'graphics context lost' })
+    stats.stage = 'loading style'
     await new Promise((res) => map.once('load', res))
+    stats.stage = 'ready'
     return el
   })()
-  const settled = () => new Promise((res) => { const t = setTimeout(res, 6000); map.once('idle', () => { clearTimeout(t); res() }) })
+  ready.catch((e) => { stats.stage = 'failed'; stats.error = String(e?.message || e).slice(0, 40) })
+  const settled = () => new Promise((res) => { const t = setTimeout(() => { stats.timeouts++; res() }, 6000); map.once('idle', () => { clearTimeout(t); res() }) })
   const blocks = new Map()          // "z/bx/by" → Promise<ImageBitmap | null>, most recently used last
   let chain = Promise.resolve()
   function block(z, bx, by) {
@@ -97,15 +102,15 @@ function mapboxPainter(styleId) {
       await ready
       const t0 = performance.now(), n = 2 ** z / ACROSS                 // blocks across the world at this level
       const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (by + 0.5)) / n))) * 180) / Math.PI
-      busy = true
+      busy = true; stats.stage = 'drawing'
       // tiles of 256 pixels at level z are Mapbox zoom z-1, so the 1,024-pixel view is exactly this block
       map.jumpTo({ center: [((bx + 0.5) / n) * 360 - 180, lat], zoom: z - 1, bearing: 0, pitch: 0 })
       await settled()
-      busy = false
+      busy = false; stats.stage = 'copying'
       const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
-      stats.blocks++; stats.ms += performance.now() - t0
+      stats.blocks++; stats.ms += performance.now() - t0; stats.stage = 'ready'
       return image
-    }).catch(() => { busy = false; return null }))
+    }).catch((e) => { busy = false; stats.error = String(e?.message || e).slice(0, 40); return null }))
     blocks.set(key, p)
     if (blocks.size > 14) { const [old, gone] = blocks.entries().next().value; blocks.delete(old); gone.then((img) => img?.close()) }
     return p
@@ -117,7 +122,8 @@ function mapboxPainter(styleId) {
   }
   // In a headset the page's own animation clock stops while VR is showing, and the map draws on that clock.
   // So while a block is waiting, the viewer's frame loop draws the map by hand.
-  paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { map._render(performance.now()) } catch { /* next frame */ } } }
+  paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
+  paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
   paint.dispose = () => { ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
   return paint
@@ -288,7 +294,7 @@ export function tilesFromUrl(scene) {
   if (on.includes('seafloor')) painters.push(paintSeafloor)
   if (on.includes('tracks')) painters.push(paintTracks)
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 18 : 10 }))
-  if (mapbox) earth.onFrame = mapbox.pump
+  if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
   return {

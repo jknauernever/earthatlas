@@ -196,7 +196,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     ctx.fillText(`Source: ${d.credit.text}`, x, 930)
-    ctx.fillText('Earth image: NASA Blue Marble', x, 972)
+    if (globeScene.tiles) {
+      // the tiled-Earth proof: say what the tiles are doing, since a headset has no console to look in
+      ctx.fillStyle = '#93c5fd'; ctx.font = `500 22px ${FONT}`
+      ctx.fillText(globeScene.tiles.statusText.slice(0, 84), x, 968)
+    } else ctx.fillText('Earth image: NASA Blue Marble', x, 972)
     if (SHOW_FPS) { ctx.fillStyle = '#fbbf24'; ctx.font = `600 26px ${FONT}`; ctx.fillText(meter.text, x, 1008) }
     info.texture.needsUpdate = true
   }
@@ -559,7 +563,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     frame(ms) {
       const dt = lastMs ? Math.min(0.1, (ms - lastMs) / 1000) : 0
       lastMs = ms
-      if (meter.tick(ms) && SHOW_FPS) infoDirty = true
+      if (meter.tick(ms) && (SHOW_FPS || globeScene.tiles)) infoDirty = true
       for (const h of hands) aim(h)
       moveGlobe(dt)
       hooks.tick?.(dt * 1000)

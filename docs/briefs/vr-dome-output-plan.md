@@ -2,7 +2,9 @@
 
 Status: written 9 Dec 2026 on branch `vr-dome-outputs`, for Josh's approval. No application code has been written or changed. The brief is `docs/briefs/vr-dome-output-build-brief.md`. Surveyed at commit `4b10506` on `main`.
 
-Where the brief and the repo disagree, this plan follows the repo and lists the difference in section 10.
+Where the brief and the repo disagree, this plan follows the repo and lists the difference in section 11.
+
+Change since the brief: on 9 Dec Josh asked for playback in v1, because motion is one of the best ways to communicate this data. The brief left time controls out. Playback is now in scope for all three outputs and is described in section 9.
 
 ## 1. Summary of the recommendation
 
@@ -75,9 +77,9 @@ The viewer calls `fetchQuakes('2.5')` unchanged and a quakes layer module turns 
 | `details` | `depth`, `time`, `felt`, `tsunami` | Depth, local time, "Felt by N people" and a tsunami flag when present |
 | `source_url` | `url` | the USGS event page |
 
-Descriptor for quakes: `id: 'quakes'`, `title: 'Earthquakes'`, `unit: 'M'`, `value_range: [2.5, 8]`, color ramp imported from `MAG_RAMP` (not copied), credit "USGS Earthquake Hazards Program" with the feed link, `refresh_seconds: 300`, `max_features: 2000`, default window 7 days. One extra descriptor field is proposed beyond the brief: `significant_value` (4.5 for quakes), which the dome's "next significant item" control needs and which keeps that rule out of the viewer.
+Descriptor for quakes: `id: 'quakes'`, `title: 'Earthquakes'`, `unit: 'M'`, `value_range: [2.5, 8]`, color ramp imported from `MAG_RAMP` (not copied), credit "USGS Earthquake Hazards Program" with the feed link, `refresh_seconds: 300`, `max_features: 2000`, default window 7 days, and a `playback` block (`span_days: 30`, `seconds_at_1x: 30`, `trail_hours: 48`) that tells the viewer how to play the layer through time. One extra descriptor field is proposed beyond the brief: `significant_value` (4.5 for quakes), which the dome's "next significant item" control needs and which keeps that rule out of the viewer.
 
-Default data proposed: the past 7 days at M2.5+, about 300 to 500 quakes. This is the brief's 7-day default. It is a subset of what `/quakes` shows by default (30 days, all magnitudes, about ten thousand), which is several times over the headset budget. See section 10.
+Data proposed: load the past 30 days at M2.5+ (roughly 1,500 to 2,000 quakes, an estimate to confirm in step 2; this is exactly what `fetchQuakes('2.5')` returns). At rest the globe shows the past 7 days, the brief's default, a few hundred quakes. Playback runs through the full 30. If a busy month goes over `max_features`, the smallest quakes are left out first. This is a subset of what `/quakes` shows by default (30 days, all magnitudes, about ten thousand), which is several times over the headset budget. See section 11.
 
 ### Validation (step 2)
 
@@ -101,13 +103,12 @@ Consequences for this project:
 
 ## 8. What from /quakes is dropped in v1
 
-Kept: live USGS quakes, magnitude size and color with the same meaning, per-quake details (magnitude, depth, place, time, USGS link), legend, time window label, source credit.
+Kept: live USGS quakes, magnitude size and color with the same meaning, per-quake details (magnitude, depth, place, time, USGS link), legend, time window label, source credit, and playback through the past 30 days (added 9 Dec, section 9).
 
-Dropped, as the brief lists: location search, search radius, time filters, magnitude filters, side panels.
+Dropped, as the brief lists: location search, search radius, time filters (the Today, 24 h, 48 h, Week, Month choices and the draggable date range), magnitude filters, side panels.
 
 Also dropped, not named in the brief:
 
-- The shared time bar, playback and speed control.
 - Basemap choice (Dark, Satellite, Light, Streets) and the photo picker. The globe has one Earth texture.
 - Place labels, borders and street-level zoom. Zoom stops at roughly regional scale.
 - The timeline chart, daily count chart and stats strip (count, max, average magnitude).
@@ -118,7 +119,23 @@ Also dropped, not named in the brief:
 - Hover tooltips (the brief requires nothing depend on hover).
 - Age-based fading is kept in a simpler form (newest brightest); the exact 6 h, 24 h, 72 h bands may be merged if they do not read in the headset.
 
-## 9. Test setup
+## 9. Playback
+
+What it does: press play and the past 30 days run forward in about 30 seconds at 1x, the same pace `/quakes` uses. Each quake pulses in at its moment, sized and colored by magnitude, then fades over a trailing period (48 hours to start, tuned at the first checkpoint). When playback reaches now, the globe returns to the resting 7-day view and live refresh resumes. Pace and trail come from the layer descriptor, so a later layer (fire, ships) plays through the same viewer with its own numbers.
+
+Controls per output:
+
+- Screen: the shared time bar from `src/components/timebar/` (`TimeBar.jsx`, `speedGroup()`), as `docs/TIME_BAR.md` requires. Play, step, a draggable timeline, Speed 1x / 2x / 4x and the Now pill. The "Show" length choices that `/quakes` puts on the bar are left off, since time filters stay out of v1.
+- Headset: a small panel under the legend with a play and pause button, the date on screen and a progress line, worked with the controller ray. A controller button also toggles play. Speeds are the same 1x / 2x / 4x.
+- Dome: Space plays and pauses, number keys 1, 2, 4 set speed, Home returns to now, with gamepad equivalents. The date is drawn large on the lower front of the dome. `?play=1&loop=1` starts playing and loops, for an unattended show.
+
+How it is built: the scene holds one time cursor. Markers are sorted by time, so playing moves two positions in one list and updates marker opacity and size in buffers that already exist. Nothing is allocated per frame, which keeps it inside the headset budget.
+
+One thing to know: the repo's shared playback clock, `usePlayback`, runs on the browser page's animation frames, and those stop while a headset is in an immersive session. Screen mode uses `usePlayback` and the shared bar directly. Headset and dome modes advance the same cursor from the viewer's own render loop, with the same rate rule and speeds. It is the same behavior from two drivers, not a second time control design.
+
+Build order: screen playback lands in step 3, headset in step 4, dome in step 5.
+
+## 10. Test setup
 
 ### On the Mac
 
@@ -138,24 +155,24 @@ Neither needs a cable or developer mode. An optional third path, a fixed preview
 
 ### Guide and checkpoint notes
 
-The plain-language guide covers everything the brief lists in "What Claude Code must deliver for testing", item 4. Proposed file name `docs/VR_DOME_TESTING.md` (see section 10). Each checkpoint ends with a short "how to see this" note: the exact URL and three or four things to try.
+The plain-language guide covers everything the brief lists in "What Claude Code must deliver for testing", item 4. Proposed file name `docs/VR_DOME_TESTING.md` (see section 11). Each checkpoint ends with a short "how to see this" note: the exact URL and three or four things to try.
 
-## 10. Where the brief does not fit the repo
+## 11. Where the brief does not fit the repo
 
 1. No API serves quakes. The brief describes layers as GeoJSON "served by the existing API" and outputs reading "the same endpoints or queries that feed the subsite". For quakes there is no endpoint; the browser calls USGS. The contract is therefore applied in the browser by a layer module on top of `quakesService.js`. Layers that do have an API (fire, ships) will map from their endpoints the same way. No new API route is proposed.
-2. Default window. The brief says 7 days and asks to confirm against `/quakes`. `/quakes` defaults to 30 days and all magnitudes, about ten thousand events, against a headset budget of "a few thousand at most". Proposed: 7 days, M2.5+. The VR and dome views will show fewer quakes than the `/quakes` default view, though every quake shown is also on `/quakes`.
-3. Live refresh. `/quakes` loads once and never refreshes. The new outputs refresh every 5 minutes, so they can show a quake that an open `/quakes` tab has not loaded yet. Adding refresh to `/quakes` would be a change to that page, which is out of scope.
+2. Default window. The brief says 7 days and asks to confirm against `/quakes`. `/quakes` defaults to 30 days and all magnitudes, about ten thousand events, against a headset budget of "a few thousand at most". Proposed: 30 days at M2.5+ loaded, the past 7 days shown at rest, the full 30 used for playback. The VR and dome views will show fewer quakes than the `/quakes` default view, though every quake shown is also on `/quakes`.
+3. Live refresh. `/quakes` loads once and never refreshes. The new outputs refresh every 5 minutes (paused during playback), so they can show a quake that an open `/quakes` tab has not loaded yet. Adding refresh to `/quakes` would be a change to that page, which is out of scope.
 4. Depth units. The brief says US units (miles), "matching the rest of the site". `/quakes` and `/inmotion` both show quake depth in km, and USGS place names arrive in km ("12 km SW of..."). Proposed: depth as miles with km in parentheses ("6 mi (10 km) deep"), place names left as USGS writes them.
 5. Layer registry. Covered in section 6. The only existing registry is /inmotion's and is not reusable as is.
-6. Preview deployments. The brief prefers "a preview or staging deployment if the hosting supports one". The hosting supports them but this repo has them switched off, and the repo rule is that a push to `main` is a production deploy needing Josh's go-ahead. Covered in section 9.
+6. Preview deployments. The brief prefers "a preview or staging deployment if the hosting supports one". The hosting supports them but this repo has them switched off, and the repo rule is that a push to `main` is a production deploy needing Josh's go-ahead. Covered in section 10.
 7. Route wiring. Three of the repo's five required places are skipped on purpose until step 7. Covered in section 2.
 8. Doc names. The brief names the guide `docs/testing-vr-dome.md`. Docs in this repo are upper-case with underscores (`docs/TIME_BAR.md`), so `docs/VR_DOME_TESTING.md` is proposed. Existing briefs live under `docs/design/` (for example `docs/design/stories-split/stories-template-build-brief.md`); this brief and plan are in `docs/briefs/` as Josh asked.
 9. "/quakes shows a globe". It does not; it is a flat map. Only `/inmotion` and `/live` are globes. This does not change the plan, but "the same globe as /quakes" should not be expected.
-10. Reuse rule (`CLAUDE.md`, "Reuse before you build"). The shared legend, panel rows and popup sheets are DOM components, several tied to Mapbox. Screen mode reuses `SiteBrand`, the panel's legend and source components and their styles where they work without a map. Inside the headset and on the dome nothing DOM-based can be shown, so those legends and labels are new, drawn into the 3D scene from the same descriptor.
+10. Reuse rule (`CLAUDE.md`, "Reuse before you build"). The shared legend, panel rows and popup sheets are DOM components, several tied to Mapbox. Screen mode reuses `SiteBrand`, the panel's legend and source components and their styles where they work without a map. The shared time bar is reused as is in screen mode. Inside the headset and on the dome nothing DOM-based can be shown, so those legends, labels and playback controls are new, drawn into the 3D scene from the same descriptor.
 11. Earth texture. The repo has no Earth image; every globe today gets imagery from Mapbox or tile services. Proposed: NASA Blue Marble (public domain), committed under `public/globe/` at 2K and 4K. The headset uses 4K by default. An 8K copy for the dome and desktop is a few megabytes and is decided in the step 6 performance pass (in `public/` or on Blob, which would need Josh to upload it).
 12. Lint. `npm run lint` currently fails for the whole repo (old config format), so it cannot gate this work. The contract test is the automated check.
 
-## 11. How the three outputs are built (short form)
+## 12. How the three outputs are built (short form)
 
 - Scene: one Earth sphere, one instanced mesh for all markers (a single draw call), buffers reused across refreshes so nothing is allocated per frame. New quakes are found by id on refresh and pulse in. Selection casts a ray to the sphere and picks the nearest marker.
 - Screen: one perspective camera with damped orbit and fine zoom steps, tap to select.
@@ -165,12 +182,13 @@ The plain-language guide covers everything the brief lists in "What Claude Code 
 
 Proposed layout: `src/globe/` with `GlobePage.jsx`, `LabPage.jsx`, `scene/`, `outputs/` (`screen`, `headset`, `dome`, `domePreview`) and `layers/`.
 
-## 12. Decisions needed before step 2
+## 13. Decisions needed before step 2
 
 1. Renderer: separate three.js viewer (section 4).
-2. Default data: 7 days at M2.5+ (section 10, item 2).
+2. Data: 30 days at M2.5+ loaded, past 7 days shown at rest (section 11, item 2).
 3. Depth shown as miles with km in parentheses (item 4).
 4. Layer descriptors in `src/globe/layers/` instead of inside /inmotion's `layerDefs.js` (section 6).
-5. Headset path: merge to `main` at checkpoints with go-ahead each time, tunnel in between (section 9).
+5. Headset path: merge to `main` at checkpoints with go-ahead each time, tunnel in between (section 10).
 6. Names: `/quakes/lab` for the test hub and `docs/VR_DOME_TESTING.md` for the guide.
 7. Earth texture: NASA Blue Marble in `public/globe/` (item 11).
+8. Playback as described in section 9, including the 30-second pace and the 48-hour trail as starting values.

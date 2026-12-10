@@ -48,6 +48,11 @@ const EARTH_SOURCE = {
 const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
 const count = (n) => n.toLocaleString('en-US')
 const VIEW = new URLSearchParams(window.location.search).get('view')
+// `at=lon,lat,zoom`: where Enter VR opens. Close in (zoom 9 or more) that is the map table, when the websites' map is on.
+const AT = (() => {
+  const [lon, lat, zoom] = (new URLSearchParams(window.location.search).get('at') || '').split(',').map(Number)
+  return [lon, lat, zoom].every(Number.isFinite) && Math.abs(lat) <= 85 ? { lon, lat, zoom } : null
+})()
 const INSIDE = VIEW === 'inside'
 
 export default function ScreenView({ layer }) {
@@ -106,6 +111,7 @@ export default function ScreenView({ layer }) {
       onSelect: (f) => setSelected(f || null),
       headsetHooks: {
         vrInside: VIEW !== 'outside',
+        startAt: AT,
         onSession: (on) => { xr.current.t = null; setInVR(on) },
         onTogglePlay: () => liveRef.current.toggle(),
         onSpeed: (x) => setSpeed(x),

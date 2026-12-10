@@ -72,7 +72,8 @@ function mapboxPainter(styleId) {
   // The map draws a block of 4 by 4 tiles at a time (1,024 pixels square) and each tile is cut from it: one wait
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
-  let map = null, lastRender = 0, busy = false
+  let map = null, holder = null, lastRender = 0, busy = false
+  let whole = false                  // the map is lent out to draw one whole view (the VR map table); no tiles meanwhile
   const stats = { blocks: 0, ms: 0, timeouts: 0, pumps: 0, stage: 'starting', error: '' }
   const ready = (async () => {
     const mapboxgl = (await import('mapbox-gl')).default
@@ -81,6 +82,7 @@ function mapboxPainter(styleId) {
     el.setAttribute('aria-hidden', 'true')
     el.style.cssText = `position:fixed;left:-${SIZE * 2}px;top:0;width:${SIZE}px;height:${SIZE}px;pointer-events:none;`
     document.body.appendChild(el)
+    holder = el
     map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
       interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
     map.on('render', () => { lastRender = performance.now() })
@@ -97,10 +99,12 @@ function mapboxPainter(styleId) {
   let chain = Promise.resolve()
   function block(z, bx, by) {
     const key = `${z}/${bx}/${by}`
+    if (whole) return Promise.resolve(null)
     let p = blocks.get(key)
     if (p) { blocks.delete(key); blocks.set(key, p); return p }
     p = (chain = chain.then(async () => {
       await ready
+      if (whole) { blocks.delete(key); return null }
       const t0 = performance.now(), n = 2 ** z / ACROSS                 // blocks across the world at this level
       const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (by + 0.5)) / n))) * 180) / Math.PI
       busy = true; stats.stage = 'drawing'
@@ -108,6 +112,7 @@ function mapboxPainter(styleId) {
       map.jumpTo({ center: [((bx + 0.5) / n) * 360 - 180, lat], zoom: z - 1, bearing: 0, pitch: 0 })
       await settled()
       busy = false; stats.stage = 'copying'
+      if (whole) { blocks.delete(key); return null }                    // the map was lent out while this waited
       const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
       stats.blocks++; stats.ms += performance.now() - t0; stats.stage = 'ready'
       return image
@@ -126,6 +131,32 @@ function mapboxPainter(styleId) {
   paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
+  /**
+   * Lend the map out to draw one whole view at `px` pixels square (the VR map table), and take it back. While lent,
+   * no tiles are painted. Returns the Mapbox map; the borrower moves it, draws it and reads its canvas.
+   */
+  paint.lend = async (px) => {
+    await ready
+    whole = true; busy = false
+    holder.style.width = holder.style.height = `${px}px`
+    map.resize()
+    return map
+  }
+  paint.takeBack = () => {
+    if (!whole) return
+    holder.style.width = holder.style.height = `${SIZE}px`
+    map.resize()
+    whole = false
+  }
+  /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
+  paint.addTracks = async () => {
+    const info = await loadTracks()
+    await ready
+    if (!info || map.getSource('ea-tracks')) return
+    map.addSource('ea-tracks', { type: 'vector', tiles: [window.location.origin + info.url('{z}', '{x}', '{y}')], minzoom: TRACK_ZOOMS[0], maxzoom: TRACK_ZOOMS[1] })
+    map.addLayer({ id: 'ea-tracks', type: 'line', source: 'ea-tracks', 'source-layer': 'tracks',
+      paint: { 'line-color': TRACK_COLOR, 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 10, 0.8, 14, 1.5] } })
+  }
   paint.dispose = () => { ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
   return paint
 }
@@ -293,9 +324,9 @@ export function tilesFromUrl(scene) {
   const mapbox = kind === 'mapbox' ? mapboxPainter(q.get('style') || 'satellite') : null
   const painters = [mapbox || paintImagery]
   if (on.includes('seafloor')) painters.push(paintSeafloor)
-  if (on.includes('tracks')) painters.push(paintTracks)
+  if (on.includes('tracks')) { if (mapbox) mapbox.addTracks().catch(() => {}); else painters.push(paintTracks) }   // the Mapbox map draws them itself
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
-  if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status }
+  if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status; earth.mapbox = mapbox }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
   return {

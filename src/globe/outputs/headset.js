@@ -28,7 +28,9 @@
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
+import { createMapTable, TABLE_MIN_ZOOM } from './mapTable.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
+import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
 const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
 const GLOBE_RADIUS = 0.3
@@ -41,6 +43,7 @@ const EYE_HEIGHT = 1.5                               // used only when the heads
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
 const ZOOM_RATE = 2.6                                 // the zoom doubles in about a quarter of a second at full stick
 const ZOOM_MAX = 3, ZOOM_MAX_TILED = 36               // how many times larger the inside globe may grow; a tiled Earth doubles this for each level finer than 10
+const TABLE_AT = 10.5                                 // zoom in past this map zoom level and the view hands off to the map table
 const FADE_OUT = 0.15, FADE_IN = 0.25                 // seconds: the dip to dark when zoom carries you between outside and inside
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
 const STICK_DEAD = 0.15
@@ -214,7 +217,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     ctx.fillText(`Source: ${d.credit.text}`, x, 930)
-    if (globeScene.tiles) {
+    if (tableOn()) {
+      ctx.fillText('Map: © Mapbox © OpenStreetMap', x, 972)
+    } else if (globeScene.tiles) {
       // the tiled-Earth proof: say what the tiles are doing, since a headset has no console to look in
       ctx.fillStyle = '#93c5fd'; ctx.font = `500 22px ${FONT}`
       ctx.fillText(globeScene.tiles.statusText.slice(0, 84), x, 968)
@@ -298,6 +303,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       return
     }
     if (id === '') return                                  // bare panel: nothing behind it is selected
+    if (tableOn()) return                                  // the globe is out of sight
     _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
     const f = globeScene.pick(_ray, PICK_TOLERANCE)
     if (f) hooks.onSelect?.(f)
@@ -310,6 +316,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const righting = { on: false, from: new THREE.Quaternion(), to: new THREE.Quaternion(), t: 0, fromZoom: 1, fromPos: new THREE.Vector3() }
   const _head = new THREE.Vector3(), _place = new THREE.Vector3(), _ahead = new THREE.Vector3()
   function northUp() {
+    if (tableOn()) return                                  // the table is always north-up
     renderer.xr.getCamera().getWorldPosition(_head)
     if (globeScene.inside) renderer.xr.getCamera().getWorldDirection(_ahead)          // the map ahead of you
     else _ahead.copy(_head).sub(globe.position).normalize()                             // the side of the globe facing you
@@ -357,6 +364,24 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     }
     setZoom(next)
   }
+  // ─── The map table: the close-in stage ───────────────────────────────────
+  // Needs the websites' map (the Mapbox painter of the tiled-Earth proof). Without it, zoom stays on the globe.
+  let table = null
+  const tableFor = () => (table ||= globeScene.tiles?.mapbox ? createMapTable({ rig, mapbox: globeScene.tiles.mapbox }) : null)
+  const tableOn = () => !!table?.active
+  function showTable(view) {
+    globe.visible = false
+    table.open(view, yOffset)
+    placePanels(0.5)                                       // beside you, above the table's near corners
+    infoDirty = true
+  }
+  function hideTable() {
+    table?.close()
+    globe.visible = true
+  }
+  /** Local point on the globe → longitude and latitude in degrees. */
+  const lonLatOf = (p) => ({ lon: (Math.atan2(-p.z, p.x) * 180) / Math.PI, lat: (Math.asin(Math.max(-1, Math.min(1, p.y))) * 180) / Math.PI })
+
   // ─── One zoom, outside to inside ─────────────────────────────────────────
   // Zoomed out, the globe floats in front of you. Zoom in past its largest size and you are inside it, the place the
   // controller pointed at straight ahead; zoom back out past full size and you are outside again, that place facing
@@ -367,9 +392,29 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   fade.renderOrder = 999
   fade.visible = false
   rig.add(fade)
-  const change = { on: false, t: 0, done: false, toInside: false, place: new THREE.Vector3() }
+  const change = { on: false, t: 0, done: false, toInside: false, toTable: null, fromTable: false, place: new THREE.Vector3() }
+  /** Globe to map table: the place the controller points at becomes the table's center, at the zoom you had reached. */
+  function beginTable(hand) {
+    if (change.on || !surfaceAlong(hand.origin, hand.dir, _hit)) return
+    const level = globeScene.zoomLevel(hand.origin, hand.dir, HEADSET_PX_PER_RAD)
+    globe.worldToLocal(change.place.copy(_hit)).normalize()
+    change.toTable = { ...lonLatOf(change.place), zoom: level }
+    change.fromTable = false
+    change.on = true; change.t = 0; change.done = false
+    fade.visible = true
+  }
+  /** Map table back to the globe: inside it, the table's center straight ahead. */
+  function beginFromTable() {
+    if (change.on) return
+    const c = table.center
+    lonLatToVec3(c.lon, c.lat, change.place)
+    change.toTable = null; change.fromTable = true; change.toInside = true
+    change.on = true; change.t = 0; change.done = false
+    fade.visible = true
+  }
   function beginChange(toInside, hand) {
     if (change.on) return
+    change.toTable = null; change.fromTable = false
     renderer.xr.getCamera().getWorldPosition(_head)
     // the place to keep: where the controller points, else what you face
     if (!surfaceAlong(hand.origin, hand.dir, _hit)) {
@@ -388,6 +433,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (!change.done && change.t >= FADE_OUT) {
       change.done = true
       righting.on = false
+      if (change.toTable) { showTable(change.toTable); return finishFade() }
+      if (change.fromTable) hideTable()
       globeScene.setInside(change.toInside)
       if (change.toInside) {
         globe.position.set(0, INSIDE_HEIGHT + yOffset, 0)
@@ -396,6 +443,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         renderer.xr.getCamera().getWorldDirection(_ahead)
         uprightTurn(change.place, _ahead, true, globe.quaternion)
         placePanels(GLOBE_RADIUS)
+        if (change.fromTable) {
+          // arrive just below the table's range, so the same stick carries on out (or back in)
+          globe.updateMatrixWorld(true)
+          const cosLat = Math.sqrt(Math.max(0.0025, 1 - change.place.y * change.place.y))
+          const k = (2 ** (TABLE_MIN_ZOOM - 0.5) * 512) / (2 * Math.PI * cosLat * HEADSET_PX_PER_RAD * globeScene.surfaceRadius)
+          if (k > 1 && surfaceAlong(_head, _ahead, _hit)) { globe.position.sub(_hit).multiplyScalar(k).add(_hit); setZoom(k) }
+        }
       } else {
         zoom = 1
         globe.position.copy(GLOBE_POS); globe.position.y += yOffset
@@ -405,6 +459,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         placePanels(globe.scale.x)
       }
     }
+    finishFade()
+  }
+  function finishFade() {
     fade.material.opacity = change.t < FADE_OUT ? change.t / FADE_OUT : Math.max(0, 1 - (change.t - FADE_OUT) / FADE_IN)
     if (change.t >= FADE_OUT + FADE_IN) { change.on = false; fade.visible = false }
   }
@@ -414,7 +471,10 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     globeScene.tiles?.hold()                              // sharpen once the zoom stops, not for every level passed through
     if (globeScene.inside) {
       if (factor < 1 && zoom <= 1) beginChange(false, hand)
-      else zoomBy(factor, hand)
+      else {
+        zoomBy(factor, hand)
+        if (factor > 1 && tableFor() && globeScene.zoomLevel(hand.origin, hand.dir, HEADSET_PX_PER_RAD) >= TABLE_AT) beginTable(hand)
+      }
     } else {
       const r = Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, globe.scale.x * factor))
       if (factor > 1 && globe.scale.x >= RADIUS_MAX) beginChange(true, hand)
@@ -427,6 +487,21 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   function moveGlobe(dt) {
     const [a, b] = hands
     stepChange(dt)
+    if (tableOn()) {
+      globeScene.tiles?.hold(1000)                          // the globe is out of sight: fetch nothing for it
+      for (const h of hands) {
+        const pad = h.source?.gamepad
+        if (!pad) continue
+        const sy = pad.axes[3] || 0
+        if (change.on) h.zoomHeld = true
+        else if (Math.abs(sy) <= STICK_DEAD) h.zoomHeld = false
+        const aDown = !!pad.buttons[4]?.pressed
+        if (aDown && !h.wasA) hooks.onTogglePlay?.()
+        h.wasA = aDown
+      }
+      if (!change.on && table.frame(dt, performance.now(), hands) === 'leave') beginFromTable()
+      return
+    }
     if (righting.on) {
       if (a.grabbing || b.grabbing) righting.on = false
       else {
@@ -488,6 +563,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   }
 
   function zoomLevel() {
+    if (tableOn()) return table.zoom
     const cam = renderer.xr.getCamera()
     cam.getWorldPosition(_head); cam.getWorldDirection(_ahead)
     return globeScene.zoomLevel(_head, _ahead, HEADSET_PX_PER_RAD)
@@ -534,11 +610,16 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     globeScene.setMarkerScale(1)
     scene.add(rig)
     placePanels(GLOBE_RADIUS)
+    globe.visible = true
+    // asked to open at a place (the page's `at=lon,lat,zoom`): straight to the map table when it is close enough
+    const at = hooks.startAt
+    if (at && tableFor() && at.zoom >= TABLE_MIN_ZOOM + 0.5) showTable(at)
     infoDirty = cardDirty = true
     hooks.onSession?.(true)
   })
   renderer.xr.addEventListener('sessionend', () => {
     presenting = false
+    hideTable()
     scene.remove(rig)
     if (globeScene.inside !== pageInside) globeScene.setInside(pageInside); else globeScene.resetTransform()
     for (const h of hands) { h.grabbing = false; h.wasA = false }
@@ -614,6 +695,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     /** For checks from the console and the emulator. */
     northUp,
     get zoom() { return zoom },
+    get table() { return table },
     /** For checks from the console. */
     get debug() { return { hands: hands.map((h) => ({ handed: h.source?.handedness, grabbing: h.grabbing, byTrigger: h.byTrigger, pos: h.space.position.toArray().map((v) => +v.toFixed(3)) })) } },
     /** The map zoom level ahead of you, on the websites' scale. */

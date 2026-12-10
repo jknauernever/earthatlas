@@ -52,9 +52,11 @@ export default function LabPage({ layer }) {
         { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'the floating-globe version' },
       ] },
     // Tests of the approach, not finished views (docs/VR_DOME_TESTING.md, "The tiled-Earth proof").
-    { where: 'Proof: a sharp, tiled Earth', hint: 'A map that sharpens as you zoom, to street level. In a headset the left thumbstick zooms: out to a globe in front of you, in until you are inside it, and on down to streets.',
+    { where: 'Proof: a sharp, tiled Earth', hint: 'A map that sharpens as you zoom, to street level. In a headset the left thumbstick zooms: out to a globe in front of you, in until you are inside it, then onto a flat map table and on down to streets.',
       main: { name: 'The websites’ own map', href: `${base}/vr?earth=mapbox&layers=tracks`, what: 'Painted by the same Mapbox map the sites use (satellite with labels), plus ship tracks. Press Enter VR in a headset.' },
       more: [
+        { name: 'Map table: Seattle', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,13`, what: 'Enter VR opens straight onto a flat map on a table' },
+        { name: 'Map table: San Juan Islands', href: `${base}/vr?earth=mapbox&layers=tracks&at=-123.02,48.55,11.5`, what: 'the same, at the scale /shoreline works at' },
         { name: 'Dark map', href: `${base}/vr?earth=mapbox&style=dark&layers=tracks`, what: 'the dark style /quakes uses' },
         { name: 'Sea temperature and ship tracks', href: `${base}/vr?earth=tiles&layers=sst,tracks`, what: 'NASA imagery, zooms less far' },
         { name: 'Seafloor depth and ship tracks', href: `${base}/vr?earth=tiles&layers=seafloor,tracks`, what: 'depth tiles colored in the browser' },

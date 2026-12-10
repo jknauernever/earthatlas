@@ -197,3 +197,6 @@ a.hubBtn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 2
 .domeHelp dl > div { display: flex; gap: 12px; padding: 3px 0; font-size: 13px; line-height: 1.35; }
 .domeHelp dt { flex: 0 0 128px; color: #fff; font-weight: 600; }
 .domeHelp dd { margin: 0; color: rgba(255, 255, 255, 0.78); }
+
+.hubCheck { display: flex; gap: 10px; align-items: flex-start; margin: -8px 0 24px; font-size: 15px; line-height: 1.4; color: rgba(255, 255, 255, 0.8); cursor: pointer; }
+.hubCheck input { width: 20px; height: 20px; margin: 1px 0 0; flex: 0 0 auto; accent-color: #f87171; }

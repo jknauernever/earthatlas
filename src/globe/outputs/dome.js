@@ -22,6 +22,10 @@
  * which you look around on a flat screen or stand inside in a headset. It is the same image the projector would
  * get, through the same lens mapping run backward.
  *
+ * Cost. The dome picture is redrawn only when something on it changed, only the cube faces that have something
+ * in them are drawn (usually three or four of six), and in a headset the picture is redrawn on every other frame
+ * while head tracking stays at full rate. A still dome costs one draw of the virtual dome per eye.
+ *
  * Controls are the output's own (keyboard and gamepad; see KEYS in ../DomeView.jsx for the list people read).
  * The frame loop allocates nothing.
  */
@@ -29,6 +33,7 @@ import * as THREE from 'three'
 import { createClock } from '../scene/clock.js'
 import { formatValue, rampColor } from '../contract/features.js'
 import { timeLabel } from '../../components/timebar/timeLabel.js'
+import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 
 const RAD = Math.PI / 180
 const HOUR = 3.6e6
@@ -146,6 +151,7 @@ function makeLabel(azDeg, elDeg, pxW, pxH, at) {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }))
   mesh.renderOrder = 10
   mesh.frustumCulled = false
+  geometry.computeBoundingSphere()
   return { canvas, ctx: canvas.getContext('2d'), texture, mesh }
 }
 
@@ -202,7 +208,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   let disposed = false
   new THREE.TextureLoader().load(renderer.capabilities.maxTextureSize >= 4096 ? earthUrls.large : earthUrls.small, (tex) => {
     if (disposed) { tex.dispose(); return }
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+    tex.anisotropy = Math.min(headsetBrowser ? 4 : 8, renderer.capabilities.getMaxAnisotropy())
     globeScene.setEarthTexture(tex)
   })
 
@@ -211,6 +217,11 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const cubeSize = clamp(Number(options.cube) || (headsetBrowser ? 1024 : 1536), 256, 4096)
   const cubeTarget = new THREE.WebGLCubeRenderTarget(cubeSize, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
   const cubeCamera = new THREE.CubeCamera(0.05, 60, cubeTarget)
+  cubeCamera.coordinateSystem = renderer.coordinateSystem
+  cubeCamera.updateCoordinateSystem()
+  cubeCamera.updateMatrixWorld(true)
+  const cubeFaces = cubeCamera.children                // six cameras, in the cube texture's face order
+  const faceDrawn = [false, false, false, false, false, false]
   const fishUniforms = { uCube: { value: cubeTarget.texture }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 1 }, uHalfFov: { value: (fov / 2) * RAD }, uLens: { value: lens } }
   const fishQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: FISHEYE_VERT, fragmentShader: FISHEYE_FRAG, uniforms: fishUniforms, depthTest: false, depthWrite: false }))
   fishQuad.frustumCulled = false
@@ -245,8 +256,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
 
   // ─── Size ─────────────────────────────────────────────────────────────────
   const buffer = new THREE.Vector2()
+  let dirty = true                                     // the dome picture needs redrawing
   function layout() {
     const w = container.clientWidth || 1, h = container.clientHeight || 1
+    dirty = true
     if (preview) {
       if (renderer.xr.isPresenting) return
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -315,7 +328,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
     fitText(ctx, `Source: ${d.credit.text}`, 24, 184, W - 48, 44)
     fitText(ctx, 'Earth image: NASA Blue Marble', 24, 242, W - 48, 44)
-    left.texture.needsUpdate = true
+    left.texture.needsUpdate = true; dirty = true
   }
   function drawRight() {
     const { ctx, canvas } = right, W = canvas.width, x = 24, w = W - 48
@@ -334,7 +347,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     ctx.textAlign = 'left'
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
     fitText(ctx, `Larger circle, larger ${(d.value_label || 'value').toLowerCase()}`, x, 242, w, 44)
-    right.texture.needsUpdate = true
+    right.texture.needsUpdate = true; dirty = true
   }
   const shownText = { date: '', line: '' }
   function drawMiddle() {
@@ -342,7 +355,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     ctx.clearRect(0, 0, W, canvas.height); ink(ctx); ctx.textAlign = 'center'
     ctx.fillStyle = '#fff'; fitText(ctx, shownText.date, W / 2, 118, W - 32, 80, 700)
     ctx.fillStyle = 'rgba(255,255,255,0.86)'; fitText(ctx, shownText.line, W / 2, 200, W - 32, 48)
-    middle.texture.needsUpdate = true
+    middle.texture.needsUpdate = true; dirty = true
   }
   let selected = null
   function drawTag() {
@@ -364,24 +377,31 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       y += 56
     }
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; fitText(ctx, `Source: ${d.credit.text}`, x, H - 34, w, 36)
-    tag.texture.needsUpdate = true
+    tag.texture.needsUpdate = true; dirty = true
   }
 
   // ─── Time ─────────────────────────────────────────────────────────────────
   const clock = createClock(d, { loop: !!options.loop })
   let status = 'loading'
   let wantPlay = !!options.play
+  const meter = createMeter()
   let textAt = 0, textKey = ''
+  const texted = { t: NaN, n: -1, playing: false, speed: 0, status: '', fps: '' }
   function refreshText(ms) {
     if (ms - textAt < 200) return
+    // formatting a date is slow: only when what the line says could have changed
+    const n = globeScene.visibleCount, fps = SHOW_FPS ? meter.text : ''
+    if (clock.t === texted.t && n === texted.n && clock.playing === texted.playing && clock.speed === texted.speed && status === texted.status && fps === texted.fps) return
+    texted.t = clock.t; texted.n = n; texted.playing = clock.playing; texted.speed = clock.speed; texted.status = status; texted.fps = fps
     textAt = ms
     const live = clock.live
     const date = timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
-    const n = globeScene.visibleCount.toLocaleString('en-US')
-    const line = status === 'loading' ? 'Loading…'
+    const count = n.toLocaleString('en-US')
+    const line = fps ? fps
+      : status === 'loading' ? 'Loading…'
       : status === 'error' ? `Could not load ${d.title.toLowerCase()} from ${d.credit.text}`
-      : live ? `${n} shown from the past ${days(d.default_window_days)}`
-      : `${n} shown from these ${d.playback.trail_hours} hours${clock.playing ? ` · playing ${clock.speed}×` : ' · paused'}`
+      : live ? `${count} shown from the past ${days(d.default_window_days)}`
+      : `${count} shown from these ${d.playback.trail_hours} hours${clock.playing ? ` · playing ${clock.speed}×` : ' · paused'}`
     const key = `${date}|${line}`
     if (key === textKey) return
     textKey = key; shownText.date = date; shownText.line = line
@@ -393,6 +413,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     selected = f || null
     globeScene.select(selected?.id ?? null)
     tag.mesh.visible = false; leader.visible = false
+    dirty = true
     if (selected) {
       drawTag()
       if (face) {
@@ -569,42 +590,80 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   el.addEventListener('wheel', onWheel, { passive: false })
   if (pv) el.style.cursor = 'grab'
 
-  const onSessionStart = () => hooks.onSession?.(true)
-  const onSessionEnd = () => { layout(); hooks.onSession?.(false) }
+  const onSessionStart = () => { preferSteadyRate(renderer.xr.getSession()); meter.reset(); hooks.onSession?.(true) }
+  const onSessionEnd = () => { meter.reset(); layout(); hooks.onSession?.(false) }
   renderer.xr.addEventListener('sessionstart', onSessionStart)
   renderer.xr.addEventListener('sessionend', onSessionEnd)
 
   drawLeft(); drawRight(); drawMiddle()
   placeGlobe()
 
+  // ─── Drawing the dome picture ─────────────────────────────────────────────
+  const labels = [left, middle, right, tag]
+  const frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _ball = new THREE.Sphere()
+  /** Does anything on the dome fall inside this cube face? An empty face is not drawn. */
+  function faceNeeded(cam) {
+    frustum.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    _ball.center.copy(globe.position); _ball.radius = Math.abs(globe.scale.y) * 1.07      // the globe and its glow
+    if (frustum.intersectsSphere(_ball)) return true
+    for (let i = 0; i < labels.length; i++) {
+      const mesh = labels[i].mesh
+      if (!mesh.visible) continue
+      _ball.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld)
+      if (frustum.intersectsSphere(_ball)) return true
+    }
+    return false
+  }
+  function drawCube() {
+    scene.updateMatrixWorld()
+    for (let i = 0; i < 6; i++) {
+      if (faceNeeded(cubeFaces[i])) { renderer.setRenderTarget(cubeTarget, i); renderer.render(scene, cubeFaces[i]); faceDrawn[i] = true }
+      else if (faceDrawn[i]) { renderer.setRenderTarget(cubeTarget, i); renderer.clear(); faceDrawn[i] = false }   // it had something last time
+    }
+  }
+  /** The scene into the cube, then the cube into the fisheye (to the screen, or to the preview's texture). */
+  function drawDome() {
+    const target = renderer.getRenderTarget(), xr = renderer.xr.enabled
+    renderer.xr.enabled = false
+    drawCube()
+    if (pv) { fishUniforms.uCenter.value.set(pv.fishSize / 2, pv.fishSize / 2); fishUniforms.uRadius.value = pv.fishSize / 2 }
+    renderer.setRenderTarget(pv ? pv.target : null)
+    renderer.render(fishScene, fishCamera)
+    renderer.setRenderTarget(target)
+    renderer.xr.enabled = xr
+  }
+
   // ─── The frame ────────────────────────────────────────────────────────────
-  let last = 0
+  let last = 0, frame = 0, sceneVersion = -1
   const applied = { t: NaN, playing: false, speed: 1 }
+  const placed = { lon: NaN, lat: NaN, el: NaN, az: NaN, size: NaN }
   renderer.setAnimationLoop((ms) => {
     const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0
     last = ms
+    frame++
+    meter.tick(ms)
     steer(dt, ms)
-    placeGlobe()
+    if (view.lon !== placed.lon || view.lat !== placed.lat || view.el !== placed.el || view.az !== placed.az || view.size !== placed.size) {
+      placed.lon = view.lon; placed.lat = view.lat; placed.el = view.el; placed.az = view.az; placed.size = view.size
+      placeGlobe()
+      dirty = true
+    }
     if (wantPlay && status === 'ready') { wantPlay = false; clock.play() }
     clock.tick(dt * 1000)
     // hand the moment to the scene only when it moved, so a still globe rewrites no markers
     if (clock.t !== applied.t || clock.playing !== applied.playing || clock.speed !== applied.speed) {
       applied.t = clock.t; applied.playing = clock.playing; applied.speed = clock.speed
       clock.apply(globeScene)
+      dirty = true
     }
+    if (globeScene.version !== sceneVersion) { sceneVersion = globeScene.version; dirty = true }
+    if (globeScene.animating) dirty = true
     globeScene.update(ms / 1000)
     placeTag()
     refreshText(ms)
-    cubeCamera.update(renderer, scene)
-    if (!pv) { renderer.render(fishScene, fishCamera); return }
-    // the fisheye into its texture, then the virtual dome wearing it
-    const target = renderer.getRenderTarget(), xr = renderer.xr.enabled
-    renderer.xr.enabled = false
-    fishUniforms.uCenter.value.set(pv.fishSize / 2, pv.fishSize / 2); fishUniforms.uRadius.value = pv.fishSize / 2
-    renderer.setRenderTarget(pv.target)
-    renderer.render(fishScene, fishCamera)
-    renderer.setRenderTarget(target)
-    renderer.xr.enabled = xr
+    // In a headset the dome picture is redrawn on every other frame; your view of the dome is still drawn on all of them.
+    if (dirty && !(renderer.xr.isPresenting && (frame & 1))) { drawDome(); dirty = false }
+    if (!pv) return
     if (!renderer.xr.isPresenting) pv.camera.rotation.set(pv.look.pitch * RAD, pv.look.yaw * RAD, 0)   // the picture follows the drag
     renderer.render(pv.scene, pv.camera)
   })
@@ -621,6 +680,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     actions,
     /** 'loading' | 'ready' | 'error', for the line under the date. */
     setStatus(next) { status = next; textAt = 0 },
+    meter,
     get presenting() { return renderer.xr.isPresenting },
     /** The preview can be entered in a headset; the fisheye itself cannot. */
     async supported() {
@@ -645,7 +705,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
         throw err
       }
     },
-    debug: { rig, tag, left, middle, right, cubeTarget, pv, fishUniforms },
+    debug: { rig, tag, left, middle, right, cubeTarget, pv, fishUniforms, faceDrawn },
     dispose() {
       disposed = true
       renderer.setAnimationLoop(null)

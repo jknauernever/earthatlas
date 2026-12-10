@@ -27,6 +27,8 @@ export default function LabPage({ layer }) {
   const d = layer.descriptor
   useUnlisted(`${d.title} VR and dome test hub | EarthAtlas`)
   const xr = useWebXR()
+  const [fps, setFps] = useState(false)
+  const withFps = (href) => (fps ? `${href}${href.includes('?') ? '&' : '?'}fps=1` : href)
   const base = `/${d.id}`
   const outputs = [
     { name: 'Screen', href: `${base}/vr`, what: 'The 3D globe on this screen. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
@@ -52,11 +54,15 @@ export default function LabPage({ layer }) {
             )
             return (
               <li key={o.name}>
-                {o.href ? <a className={s.hubBtn} href={o.href}>{body}</a> : <span className={`${s.hubBtn} ${s.hubSoon}`}>{body}</span>}
+                {o.href ? <a className={s.hubBtn} href={withFps(o.href)}>{body}</a> : <span className={`${s.hubBtn} ${s.hubSoon}`}>{body}</span>}
               </li>
             )
           })}
         </ul>
+        <label className={s.hubCheck}>
+          <input type="checkbox" checked={fps} onChange={(ev) => setFps(ev.target.checked)} />
+          <span>Show the frame rate. In a headset it appears on the left panel, and on the dome under the date.</span>
+        </label>
         <dl className={s.hubFacts}>
           <div><dt>Build</dt><dd><code>{BUILD}</code>{import.meta.env.DEV ? ' (local dev server; read when the server started)' : ''}</dd></div>
           <div>

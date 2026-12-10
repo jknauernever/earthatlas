@@ -21,6 +21,7 @@
  */
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
+import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 
 const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
 const GLOBE_RADIUS = 0.3
@@ -40,7 +41,9 @@ function makePanel(widthM, heightM, pxW, pxH) {
   canvas.width = pxW; canvas.height = pxH
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
-  texture.anisotropy = 4
+  // A panel is seen at about its own resolution, so it needs no smaller copies; making them on every redraw is a hitch in a headset.
+  texture.generateMipmaps = false
+  texture.minFilter = THREE.LinearFilter
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
   mesh.renderOrder = 5
@@ -122,6 +125,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   let grabRadius = GLOBE_RADIUS
 
   // ─── What the panels say (pushed by the page; redrawn only on change) ─────
+  const meter = createMeter()
   let state = { descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
 
@@ -182,6 +186,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     ctx.fillText(`Source: ${d.credit.text}`, x, 930)
     ctx.fillText('Earth image: NASA Blue Marble', x, 972)
+    if (SHOW_FPS) { ctx.fillStyle = '#fbbf24'; ctx.font = `600 26px ${FONT}`; ctx.fillText(meter.text, x, 1008) }
     info.texture.needsUpdate = true
   }
 
@@ -314,6 +319,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   renderer.xr.addEventListener('sessionstart', () => {
     presenting = true
     lastMs = 0
+    meter.reset()
+    preferSteadyRate(renderer.xr.getSession())
     saved.camPos.copy(camera.position); saved.camQuat.copy(camera.quaternion)
     controls.enabled = false
     camera.clearViewOffset()
@@ -387,6 +394,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     frame(ms) {
       const dt = lastMs ? Math.min(0.1, (ms - lastMs) / 1000) : 0
       lastMs = ms
+      if (meter.tick(ms) && SHOW_FPS) infoDirty = true
       for (const h of hands) aim(h)
       moveGlobe(dt)
       hooks.tick?.(dt * 1000)

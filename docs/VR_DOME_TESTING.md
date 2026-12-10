@@ -244,6 +244,32 @@ In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and mov
 grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
 headset's own menu button also leaves VR.
 
+## Frame rate
+
+The budget for a Quest-class headset is a steady 72 frames a second. A headset has no console, so the viewer
+can show its own frame rate:
+
+- On the test hub, tick **Show the frame rate**, then open a view. (Or add `fps=1` to any viewer address.)
+- In `/quakes/vr` and the inside view, in VR, it is the yellow line at the bottom of the left panel.
+- On the dome pages it replaces the count under the date.
+
+It reads like "72 frames a second · slowest frame 14 ms", updated once a second. At 72 frames a second a frame
+is about 14 ms; a "slowest frame" well above that is a stutter. Check it standing still, then while playing,
+then while turning the globe, because the dome only redraws its picture when something on it changes.
+
+What was measured on the Mac (9 Dec 2026, draw calls per frame; fewer is cheaper):
+
+| View | Before the step 6 pass | After |
+|---|---|---|
+| Globe, on screen | 3 | 3 |
+| Dome preview, nothing moving | 50 | 3 |
+| Dome preview, playing or turning | 50 | 36 |
+| Dome preview in VR (emulator), nothing moving | not measured | 6 |
+| Dome preview in VR (emulator), playing | not measured | about 23 |
+
+These show the work per frame went down. They are not headset frame rates: those have to be read in the
+headset.
+
 ## If something looks wrong
 
 | What you see | Likely cause | What to do |
@@ -264,6 +290,7 @@ headset's own menu button also leaves VR.
 - Code: `src/globe/`. The scene (`scene/GlobeScene.js`) knows nothing about cameras or the page; each output in
   `outputs/` draws it its own way: `screen.js`, `headset.js` on the same renderer through WebXR, and `dome.js`,
   which draws the scene to a cube and resamples it to a fisheye (and, for the preview, onto a virtual dome).
+- `outputs/meter.js` is the frame-rate readout (`?fps=1`) and the request for a steady 72 frames a second in a headset.
 - `scene/clock.js` is the playback clock for outputs that run their own frame loop (the dome).
 - A layer is a descriptor plus features (`src/globe/contract/schema.js`). Add one in `src/globe/layers/`.
 - Contract test: `npm run test:globe` (no network).

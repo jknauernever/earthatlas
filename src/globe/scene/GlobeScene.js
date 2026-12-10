@@ -115,6 +115,7 @@ export class GlobeScene {
     this.selectedIndex = -1
     this.layerVisible = true
     this.inside = false
+    this.version = 0              // goes up whenever what is drawn changes for a reason other than the clock or the camera
     this._dirty = true
     this._bornUntil = 0
     this._real = 0
@@ -134,6 +135,7 @@ export class GlobeScene {
     this.earthMaterial.map = texture
     this.earthMaterial.color.set(0xffffff)
     this.earthMaterial.needsUpdate = true
+    this.version++
   }
 
   /**
@@ -226,6 +228,7 @@ export class GlobeScene {
     if (fresh) this._bornUntil = this._real + BORN_SECONDS
     this.selectedIndex = selectedId ? list.findIndex((f) => f.id === selectedId) : -1
     this._dirty = true
+    this.version++
     return fresh
   }
 
@@ -237,6 +240,7 @@ export class GlobeScene {
   setLayerVisible(on) {
     this.layerVisible = on
     this._dirty = true
+    this.version++
   }
 
   /** An output scales markers with its zoom, so they do not swell when the camera comes close. */
@@ -244,10 +248,14 @@ export class GlobeScene {
     if (this.uSize) this.uSize.value = k
   }
 
+  /** True while markers that arrived on a live refresh are still pulsing. */
+  get animating() { return this._real < this._bornUntil }
+
   /** Ring a marker by feature id (null clears). */
   select(id) {
     this.selectedIndex = id == null ? -1 : this.features.findIndex((f) => f.id === id)
     this._dirty = true
+    this.version++
   }
 
   /** Where a feature sits on the unit globe, in the globe's own space. */

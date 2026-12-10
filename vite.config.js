@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
+import { execSync } from 'node:child_process'
 import { GRAPHQL_URL, resolveBirdweatherQuery } from './api/_birdweather-core.js'
 import { EBIRD_BASE, resolveEbirdRequest } from './api/_ebird-core.js'
 import { resolveFirmsRequest, firmsCsvToGeoJSON, fetchFirmsSources, firmsUpstreamStatus } from './api/_firms-core.js'
@@ -925,6 +926,13 @@ function dockReviewPlugin() {
   }
 }
 
+// The commit this build was made from, shown on the globe viewer's test hub (/quakes/lab). Vercel gives the SHA;
+// locally it is read from git when the dev server starts.
+function buildVersion() {
+  if (process.env.VERCEL_GIT_COMMIT_SHA) return process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7)
+  try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch { return 'unknown' }
+}
+
 export default defineConfig(({ mode }) => {
   // Load all env (incl. non-VITE_ vars) so the eBird dev proxy can read the
   // server-side token under `npm run dev`. Never bundled into the client.
@@ -948,6 +956,7 @@ export default defineConfig(({ mode }) => {
     scope: env.HAPPYWHALE_SCOPE || process.env.HAPPYWHALE_SCOPE || 'hwx',
   }
   return {
+  define: { __EA_BUILD__: JSON.stringify(buildVersion()) },
   plugins: [
     react(),
     inatProxyPlugin(),

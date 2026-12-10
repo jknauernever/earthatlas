@@ -72,6 +72,8 @@ export default function AccountAvatar() {
   const accountPage = /^\/(account|admin)(\/|$)/.test(pathname)
   // Story pages (src/stories) show only the story: no avatar (Josh 2026-11-12)
   const storyPage = /^\/[^/]+\/stories(\/|$)/.test(pathname)
+  // Globe viewer pages (src/globe): nothing may float over a headset page or a dome image
+  const globePage = /^\/[^/]+\/(vr|dome|lab)\/?$/.test(pathname)
 
   useEffect(() => {
     if (!ACCOUNTS_LIVE) return
@@ -94,7 +96,7 @@ export default function AccountAvatar() {
     return () => { live = false }
   }, [pathname, accountPage])
 
-  const signInIcon = ACCOUNTS_LIVE && !user && !checking && !accountPage && !storyPage
+  const signInIcon = ACCOUNTS_LIVE && !user && !checking && !accountPage && !storyPage && !globePage
   // The right-edge controls make room while the avatar or the sign-in icon shows
   useEffect(() => {
     document.documentElement.classList.toggle('ea-signed-in', !!user || signInIcon)
@@ -124,7 +126,7 @@ export default function AccountAvatar() {
       </div>
     )
   }
-  if (!user || storyPage) return null
+  if (!user || storyPage || globePage) return null
   const base = accountBase()
   const signOut = async () => {
     await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {})

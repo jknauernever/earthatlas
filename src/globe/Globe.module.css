@@ -1,0 +1,149 @@
+/* The globe viewer's screen pages (src/globe). Same dark-glass language as /quakes and the other map tools
+   (docs/MAP_TOOL_CONVENTIONS.md, section 5): the brand chip, the left panel and the selection card match theirs. */
+
+.container {
+  position: fixed;
+  inset: 0;
+  background: #05070c;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #e5e7eb;
+  overflow: hidden;
+}
+.stage { position: absolute; inset: 0; }
+
+/* ─── Branding (SiteBrand reads .branding / .brandingLink / .wordmark) ───── */
+.branding {
+  position: absolute;
+  top: 16px; left: 16px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px;
+  background: rgba(10, 14, 23, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  color: #fff;
+  backdrop-filter: blur(8px);
+  z-index: 10;
+}
+.brandingLink { text-decoration: none; color: inherit; display: inline-flex; align-items: center; transition: opacity 0.15s ease; }
+.brandingLink:hover { opacity: 0.8; }
+.wordmark { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.wordmark em { font-style: italic; font-weight: 400; opacity: 0.9; }
+.subBadge {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #f87171;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  padding-left: 10px;
+}
+
+/* ─── Left panel (MapSheet) ──────────────────────────────────────────────── */
+.panel {
+  position: absolute;
+  top: 70px; left: 16px;
+  width: 312px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 190px);
+  display: flex; flex-direction: column;
+  background: rgba(10, 14, 23, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  z-index: 11;
+  overflow: hidden;
+}
+.panelBody { padding: 10px 12px 12px; overflow-y: auto; }
+.status { font-size: 12px; color: rgba(255, 255, 255, 0.78); line-height: 1.45; padding: 2px 2px 8px; }
+.status a, .creditLine a { color: #e5e7eb; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.35); }
+.statusNote { display: block; margin-top: 3px; color: rgba(255, 255, 255, 0.6); }
+.error { color: #fca5a5; }
+
+.legendLabel {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.55); font-weight: 600; margin-bottom: 6px;
+}
+.legendBar { height: 10px; border-radius: 5px; }
+.legendScale { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255, 255, 255, 0.7); margin-top: 4px; }
+.legendSizes { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 11.5px; color: rgba(255, 255, 255, 0.7); }
+.legendSizes i { display: inline-block; border-radius: 50%; border: 2px solid; flex: none; }
+.legendSizes span { margin-left: 4px; }
+.legendNote { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); margin-top: 6px; }
+
+/* ─── Selected item ──────────────────────────────────────────────────────── */
+.card {
+  position: absolute;
+  top: 16px; right: 16px;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  padding: 14px 16px 14px;
+  background: rgba(10, 14, 23, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  backdrop-filter: blur(8px);
+  z-index: 12;
+}
+.cardClose {
+  position: absolute; top: 8px; right: 8px;
+  width: 28px; height: 28px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: rgba(255, 255, 255, 0.65); cursor: pointer;
+}
+.cardClose:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.cardTitle { font-size: 15px; font-weight: 600; color: #fff; line-height: 1.35; padding-right: 26px; }
+.cardDot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; border: 1.5px solid rgba(255, 255, 255, 0.85); vertical-align: -1px; }
+.cardDetails { margin: 10px 0 0; }
+.cardDetails > div { display: flex; gap: 10px; padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); font-size: 12.5px; }
+.cardDetails dt { flex: 0 0 86px; color: rgba(255, 255, 255, 0.55); }
+.cardDetails dd { margin: 0; color: #e5e7eb; }
+.cardLink { display: inline-block; margin-top: 10px; font-size: 12.5px; color: #93c5fd; text-decoration: none; }
+.cardLink:hover { text-decoration: underline; }
+
+/* One credit line, small, bottom right, clear of the time bar */
+.creditLine {
+  position: absolute; right: 12px; bottom: 104px;
+  font-size: 10.5px; color: rgba(255, 255, 255, 0.6);
+  z-index: 5; white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .branding { top: 10px; left: 10px; padding: 6px 10px; }
+  .card { top: auto; bottom: 150px; left: 12px; right: 12px; width: auto; }
+  .creditLine { left: 12px; right: 12px; bottom: 128px; white-space: normal; text-align: right; }
+}
+
+/* ─── Plain pages: the test hub, "not built yet", "no view for this subsite" ─ */
+.plain {
+  position: fixed; inset: 0; overflow-y: auto;
+  background: #0a0e17; color: #e5e7eb;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+.plainBox { max-width: 760px; margin: 0 auto; padding: 36px 20px 60px; }
+.plainMark { font-size: 18px; font-weight: 600; color: #fff; text-decoration: none; }
+.plainMark em { font-style: italic; font-weight: 400; opacity: 0.9; }
+.plainBox h1 { font-size: 28px; font-weight: 650; color: #fff; margin: 18px 0 6px; letter-spacing: -0.01em; }
+.plainBox p { font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.8); margin: 8px 0; }
+.plainBox a { color: #93c5fd; }
+.plainBox code { background: rgba(255, 255, 255, 0.08); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+
+.hubList { display: grid; gap: 12px; margin: 22px 0 26px; padding: 0; list-style: none; }
+.hubBtn {
+  display: block; padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  color: #fff !important; text-decoration: none;
+}
+a.hubBtn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.3); }
+.hubName { display: block; font-size: 21px; font-weight: 600; }
+.hubWhat { display: block; font-size: 15px; color: rgba(255, 255, 255, 0.7); margin-top: 3px; line-height: 1.4; }
+.hubSoon { opacity: 0.5; }
+.hubTag {
+  display: inline-block; margin-left: 10px; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; vertical-align: 3px;
+  background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.85);
+}
+.hubFacts { margin: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.hubFacts > div { display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); font-size: 16px; }
+.hubFacts dt { flex: 0 0 150px; color: rgba(255, 255, 255, 0.6); }
+.hubFacts dd { margin: 0; color: #fff; }
+.yes { color: #86efac; }
+.no { color: #fcd34d; }

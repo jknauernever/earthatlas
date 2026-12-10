@@ -76,6 +76,8 @@ import BunkeringReport from './ships/BunkeringReport.jsx'
 import OilTransfersReport from './ships/OilTransfersReport.jsx'
 import SystemsApp from './systems/SystemsApp.jsx'
 const JoshPage = lazy(() => import('./josh/JoshPage.jsx'))
+// VR, dome and test-hub views (src/globe): one lazy chunk, so three.js loads only on these routes.
+const GlobePage = lazy(() => import('./globe/GlobePage.jsx'))
 import './index.css'
 import { onPrivatePage, posthogBeforeSend, sentryBeforeSend } from './accounts/privacy.js'
 import { ACCOUNTS_LIVE } from './accounts/live.js'
@@ -247,6 +249,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           {/* Stories (src/stories): /<subsite>/stories/<slug>; content in content/ */}
           <Route path="/:subsite/stories" element={<Suspense fallback={null}><StoriesIndex /></Suspense>} />
           <Route path="/:subsite/stories/:slug" element={<Suspense fallback={null}><StoryPage /></Suspense>} />
+          {/* Globe viewer (src/globe): /<subsite>/vr, /dome and the unlisted test hub /lab */}
+          <Route path="/:subsite/vr" element={<Suspense fallback={null}><GlobePage output="vr" /></Suspense>} />
+          <Route path="/:subsite/dome" element={<Suspense fallback={null}><GlobePage output="dome" /></Suspense>} />
+          <Route path="/:subsite/lab" element={<Suspense fallback={null}><GlobePage output="lab" /></Suspense>} />
           <Route path="/*" element={<App />} />
         </Routes>
       </BrowserRouter>

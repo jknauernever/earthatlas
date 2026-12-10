@@ -1,0 +1,251 @@
+/**
+ * Screen mode of the globe viewer: what /:subsite/vr shows in a browser with no headset, and the base the headset
+ * and dome outputs build on. The three.js scene and renderer live in ./scene and ./outputs/screen.js; this file is
+ * the page around them, made from the site's shared parts:
+ *
+ *   SiteBrand, MapSheet, DatasetRow, SourcesFooter   the left panel standard (src/components/panel)
+ *   TimeBar, usePlayback, timeLabel                  the one time bar (docs/TIME_BAR.md)
+ *
+ * Every word and number on the page comes from the layer's descriptor and features (./contract/schema.js).
+ *
+ * Time. The data is the layer's playback span up to now (30 days for quakes). At rest the globe shows the
+ * layer's default window (7 days) ending now, and reloads on the layer's refresh interval. Press play and the
+ * span runs from its start: each item appears at its moment and fades over the layer's trail. Reaching now
+ * returns to the resting view and live refresh.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
+import { usePlayback } from '../components/timebar/usePlayback.js'
+import { timeLabel } from '../components/timebar/timeLabel.js'
+import MapSheet from '../components/MapSheet.jsx'
+import SiteBrand from '../components/SiteBrand.jsx'
+import { DatasetRow, SourcesFooter } from '../components/panel/index.js'
+import { useIsMobile } from '../hooks/useMediaQuery'
+import { GlobeScene } from './scene/GlobeScene.js'
+import { createScreenOutput } from './outputs/screen.js'
+import { capFeatures, formatValue, rampColor } from './contract/features.js'
+import { useUnlisted } from './useUnlisted.js'
+import s from './Globe.module.css'
+
+const HOUR = 3.6e6, DAY = 8.64e7
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
+const EARTH_SOURCE = {
+  heading: 'Earth image',
+  sources: [{
+    name: 'Blue Marble Next Generation with topography and bathymetry (December)',
+    href: 'https://visibleearth.nasa.gov/collection/1484/blue-marble', publisher: 'NASA Earth Observatory',
+    method: 'The picture of the Earth on the globe.', citation: 'Reto Stöckli, NASA Earth Observatory',
+  }],
+}
+
+const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
+const count = (n) => n.toLocaleString('en-US')
+
+export default function ScreenView({ layer }) {
+  const d = layer.descriptor
+  useUnlisted(`${d.title} in 3D | EarthAtlas`)
+  const isMobile = useIsMobile()
+  const holder = useRef(null)
+  const sceneRef = useRef(null)
+  const outputRef = useRef(null)
+
+  const spanMs = d.playback.span_days * DAY
+  const restMs = d.default_window_days * DAY
+  const trailMs = d.playback.trail_hours * HOUR
+  const rate = spanMs / d.playback.seconds_at_1x          // data ms per real second at 1×
+
+  const [data, setData] = useState({ features: [], total: 0, dropped: 0, at: 0 })
+  const [status, setStatus] = useState('loading')         // loading | ready | error
+  const [now, setNow] = useState(() => Date.now())        // the right-hand end of the timeline
+  const [t, setT] = useState(now)                         // the moment on screen
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [on, setOn] = useState(true)
+  const [selected, setSelected] = useState(null)
+  const live = !playing && t >= now - 1000
+  const windowMs = live ? restMs : trailMs
+  const stateRef = useRef({})
+  stateRef.current = { live, playing }
+
+  // ─── The scene and its screen output (made once) ──────────────────────────
+  useEffect(() => {
+    const scene = new GlobeScene()
+    scene.setLayer(d)
+    sceneRef.current = scene
+    const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH,
+      onSelect: (f) => setSelected(f || null) })
+    outputRef.current = output
+    if (import.meta.env.DEV) window.__eaGlobe = { scene, output }   // for checks from the console
+    return () => { output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+  }, [d])
+
+  // ─── Load, then reload on the layer's interval while showing now ──────────
+  const load = useCallback(async (announce, signal) => {
+    try {
+      const collection = await layer.load(signal)
+      if (signal?.aborted) return
+      const { features, dropped } = capFeatures(collection.features, d.max_features)
+      const at = Date.now()
+      const fresh = sceneRef.current?.setFeatures(features, { announce }) || 0
+      setData({ features, total: collection.features.length, dropped, at, fresh })
+      setStatus('ready')
+      if (stateRef.current.live || !announce) { setNow(at); setT(at) }
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') return
+      setStatus((cur) => (cur === 'ready' ? cur : 'error'))   // a failed refresh keeps what is on screen
+    }
+  }, [layer, d])
+  useEffect(() => {
+    const ac = new AbortController()
+    load(false, ac.signal)
+    const id = setInterval(() => {
+      const { live: isLive, playing: isPlaying } = stateRef.current
+      if (isLive && !isPlaying && !document.hidden) load(true, ac.signal)
+    }, d.refresh_seconds * 1000)
+    return () => { ac.abort(); clearInterval(id) }
+  }, [load, d])
+
+  // ─── The clock: shared playback (usePlayback), one cursor handed to the scene ─
+  usePlayback({ playing, speed, rate, onAdvance: (ms) => setT((cur) => {
+    const next = cur + ms
+    if (next >= now) { setPlaying(false); return now }
+    return next
+  }) })
+  useEffect(() => {
+    sceneRef.current?.setClock({ t, windowMs, fade: live ? 'age' : 'trail', pulseMs: playing ? rate * speed * 0.7 : 0 })
+  }, [t, windowMs, live, playing, rate, speed, data])
+  useEffect(() => { sceneRef.current?.setLayerVisible(on) }, [on])
+  useEffect(() => {
+    sceneRef.current?.select(selected?.id ?? null)
+    if (selected) outputRef.current?.face(selected.id)
+  }, [selected, data])
+
+  const min = now - spanMs
+  const seek = (v) => { setPlaying(false); setT(Math.max(min, Math.min(now, v))) }
+  const toggle = () => {
+    if (!playing && t >= now - 1000) setT(min)   // play from now starts the span over
+    setPlaying((p) => !p)
+  }
+  const goLive = () => { setPlaying(false); setT(now); load(true) }
+
+  // ─── Keep the globe in the space the panel and the time bar leave free ────
+  useEffect(() => {
+    const measure = () => {
+      if (!outputRef.current) return
+      if (window.innerWidth <= 768) { outputRef.current.setInset(0, 96); return }
+      let right = 0
+      for (const el of document.querySelectorAll('[data-ea-left-nav]')) {
+        const r = el.getBoundingClientRect()
+        if (r.width && r.height > 120) right = Math.max(right, r.right)
+      }
+      outputRef.current.setInset(Math.round(right), 96)
+    }
+    measure()
+    const id = setInterval(measure, 500)
+    window.addEventListener('resize', measure)
+    return () => { clearInterval(id); window.removeEventListener('resize', measure) }
+  }, [])
+
+  const shown = useMemo(() => {
+    let n = 0
+    for (const f of data.features) { const age = t - Date.parse(f.properties.time); if (age >= 0 && age < windowMs) n++ }
+    return n
+  }, [data, t, windowMs])
+
+  const [lo, hi] = d.value_range
+  const stops = [[lo, rampColor(d.color_ramp, lo)], ...d.color_ramp.filter(([v]) => v > lo && v < hi), [hi, rampColor(d.color_ramp, hi)]]
+  const gradient = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`).join(', ')})`
+  const mid = Math.round((lo + hi) / 2)
+  const refreshText = d.refresh_seconds % 60 === 0 ? `${d.refresh_seconds / 60} minutes` : `${d.refresh_seconds} seconds`
+  const credit = <a href={d.credit.url} target="_blank" rel="noopener noreferrer">{d.credit.text}</a>
+
+  const statusLine = status === 'loading' ? 'Loading…'
+    : status === 'error' ? <span className={s.error}>Could not load {d.title.toLowerCase()} from {d.credit.text}. Reload the page to try again.</span>
+    : (
+      <>
+        {live ? `${count(shown)} shown from the past ${days(d.default_window_days)}` : `${count(shown)} shown from these ${d.playback.trail_hours} hours`}
+        {' · '}{credit}
+        {data.dropped > 0 && <span className={s.statusNote}>Showing the {count(data.features.length)} largest of {count(data.total)} from the past {days(d.playback.span_days)}.</span>}
+      </>
+    )
+
+  return (
+    <div className={s.container}>
+      <div className={s.stage} ref={holder} />
+
+      <TimeBar shifted={!isMobile} timeZone={LOCAL_ZONE}
+        label={timeLabel({ at: t / 1000, hours: windowMs / HOUR, timeZone: LOCAL_ZONE })}
+        live={live} onLive={goLive} liveLabel="Now" goLiveLabel="Go to now" endLabel="Now"
+        playing={playing} onToggle={toggle}
+        onStep={(dir, big) => seek(t + dir * (big ? DAY : 6 * HOUR))} stepTitle="six hours"
+        min={min} max={now} step={60000} value={t} onSeek={seek} windowMs={windowMs}
+        groups={[speedGroup(speed, setSpeed)]} />
+
+      <SiteBrand styles={s}>
+        <span className={s.subBadge}>{d.title} · 3D</span>
+      </SiteBrand>
+
+      <MapSheet title={d.title} className={s.panel} desktopCollapsible={false}
+        summary={status === 'ready' ? `${count(shown)} on the globe` : status === 'error' ? 'Data unavailable' : 'Loading…'}>
+        <div className={s.panelBody}>
+          <DatasetRow storageKey={`globe.${d.id}`} name={d.title}
+            sub={`Past ${days(d.default_window_days)}`}
+            icon={<Dot />} hue={rampColor(d.color_ramp, (lo + hi) / 2)} on={on} onToggle={() => setOn((v) => !v)}
+            status={<div className={s.status}>{statusLine}</div>}
+            legend={(
+              <div className={s.legend}>
+                <div className={s.legendLabel}>{d.value_label || d.title}</div>
+                <div className={s.legendBar} style={{ background: gradient }} />
+                <div className={s.legendScale}><span>{formatValue(d, lo)}</span><span>{formatValue(d, mid, 0)}</span><span>{formatValue(d, hi, 0)}+</span></div>
+                <div className={s.legendSizes}>
+                  {[0, 0.5, 1].map((k) => <i key={k} style={{ width: 7 + k * 17, height: 7 + k * 17, borderColor: rampColor(d.color_ramp, lo + (hi - lo) * k) }} />)}
+                  <span>Larger circle, larger {(d.value_label || 'value').toLowerCase()}</span>
+                </div>
+                <div className={s.legendNote}>Brighter circles are more recent.</div>
+              </div>
+            )}
+            info={(
+              <>
+                Each circle is one record from {credit}. The globe shows the past {days(d.default_window_days)} and
+                reloads every {refreshText}. Press play to run the past {days(d.playback.span_days)}. Click or tap a
+                circle for its details and a link to the original record.
+              </>
+            )} />
+          <SourcesFooter basemap={false}
+            sections={[
+              { heading: d.title, sources: [{ name: d.credit.text, href: d.credit.url,
+                method: `The past ${days(d.playback.span_days)}, read by your browser and reloaded every ${refreshText}. Each item links to its original record.` }] },
+              EARTH_SOURCE,
+            ]} />
+        </div>
+      </MapSheet>
+
+      {selected && (
+        <aside className={s.card} aria-label="Selected item">
+          <button type="button" className={s.cardClose} onClick={() => setSelected(null)} aria-label="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <div className={s.cardTitle}>
+            <i className={s.cardDot} style={{ background: rampColor(d.color_ramp, selected.properties.value) }} />
+            {selected.properties.label}
+          </div>
+          <dl className={s.cardDetails}>
+            {selected.properties.details.map((x) => <div key={x.name}><dt>{x.name}</dt><dd>{x.value}</dd></div>)}
+          </dl>
+          <a className={s.cardLink} href={selected.properties.source_url} target="_blank" rel="noopener noreferrer">Source: {d.credit.text} ↗</a>
+        </aside>
+      )}
+
+      <div className={s.creditLine}>
+        {d.title}: {credit} · Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a>
+      </div>
+    </div>
+  )
+}
+
+const Dot = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+    <circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="5.6" />
+  </svg>
+)

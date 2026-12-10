@@ -23,8 +23,9 @@ import { PHOTO_SOURCES } from '../basemap/index.js'
  *   changelog node      optional { href, label } — a quiet "What's new" link at the foot of the sources dialog (e.g. /ships/changelog)
  *   reports   array     optional [{ href, label }] — the site's reports, linked under the sources button and in the dialog's foot
  *   poweredBy bool      "Powered by EarthAtlas" on every host, not only white-label ones (a partner's own tool, e.g. /shoreline)
+ *   basemap   bool      false on a page with no Mapbox map (the globe viewer, src/globe): leaves "Base map and photos" out of the list
  */
-export default function SourcesFooter({ title = 'How this is sourced', intro, sections, notes, changelog, reports = [], poweredBy = false }) {
+export default function SourcesFooter({ title = 'How this is sourced', intro, sections, notes, changelog, reports = [], poweredBy = false, basemap = true }) {
   const [open, setOpen] = useState(false)
   const btnRef = useRef(null)
   return (
@@ -41,7 +42,7 @@ export default function SourcesFooter({ title = 'How this is sourced', intro, se
         <a href="https://knauernever.com" target="_blank" rel="noopener noreferrer" className={s.builtByLink}>KnauerNever.com</a><LegalLinks linkClassName={s.builtByLink} />
       </div>
       {open && (
-        <SourcesModal title={title} intro={intro} sections={sections} notes={notes} changelog={changelog} reports={reports}
+        <SourcesModal title={title} intro={intro} sections={sections} notes={notes} changelog={changelog} reports={reports} basemap={basemap}
           onClose={() => { setOpen(false); btnRef.current?.focus() }} />
       )}
     </div>
@@ -52,7 +53,7 @@ export default function SourcesFooter({ title = 'How this is sourced', intro, se
  * The sources rollup dialog. Rendered into document.body: map panels use backdrop-filter, which would
  * otherwise trap a position:fixed overlay inside the panel.
  */
-export function SourcesModal({ title = 'How this is sourced', intro, sections = [], notes = [], changelog, reports = [], onClose }) {
+export function SourcesModal({ title = 'How this is sourced', intro, sections = [], notes = [], changelog, reports = [], basemap = true, onClose }) {
   const titleId = useId()
   const closeRef = useRef(null)
   useEffect(() => {
@@ -73,7 +74,7 @@ export function SourcesModal({ title = 'How this is sourced', intro, sections = 
         <h2 className={s.modalTitle} id={titleId}>{title}</h2>
         {intro && <div className={s.modalIntro}>{intro}</div>}
         {/* The base map and its photos are the same on every site: listed once here, after the site's own sources. */}
-        {[...sections, PHOTO_SOURCES].map((sec) => (
+        {(basemap ? [...sections, PHOTO_SOURCES] : sections).map((sec) => (
           <section key={sec.heading} className={s.modalSection}>
             <h3>{sec.heading}</h3>
             <ul className={s.sourceList}>

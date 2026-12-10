@@ -13,9 +13,11 @@ and the dome preview has not been tried in a real headset. Plan: `docs/briefs/vr
 | Address | What it is | State |
 |---|---|---|
 | `/quakes/lab` | Test hub: every output as a large button, the build version, and whether the browser has WebXR | Works |
-| `/quakes/vr` | The 3D globe with live quakes. With a headset or the emulator it also shows "Enter VR" | Works on screen and in the emulator |
-| `/quakes/vr?view=inside` | The Earth wrapped around you, seen from its center. Also offers "Enter VR" | Works on screen and in the emulator; not yet in a real headset |
-| `/quakes/dome` | The circular fisheye image for a planetarium projector | Works on the Mac; not yet on a dome |
+| `/quakes/vr` | The 3D globe with live quakes. With a headset or the emulator it also shows "Enter VR", which puts you inside the Earth | Works on screen, in the emulator and in a headset |
+| `/quakes/vr?view=outside` | The same page; Enter VR keeps the globe floating in front of you | Works |
+| `/quakes/vr?view=inside` | The inside view on a flat screen: the Earth wrapped around you, seen from its center | Works |
+| `/quakes/dome` | The circular fisheye image for a planetarium projector, with the Earth covering the dome | Works on the Mac; not yet on a dome |
+| `/quakes/dome?view=outside` | The dome image with a globe floating toward the front instead | Works on the Mac; not yet on a dome |
 | `/quakes/dome?preview=1` | The fisheye image shown inside a virtual dome | Works on the Mac and in the emulator |
 
 None of these is linked from the site or listed for search engines.
@@ -78,7 +80,9 @@ This view is flipped so it reads like a normal map: north up, east on the right.
 
 - Drag to look around; the picture follows the pointer. Scroll to narrow or widen the view.
 - Click a circle for its details. Play, the legend and the time bar work as in the screen view.
-- With a headset or the emulator, **Enter VR** puts you at the center of a globe about 6 m across. Grip and
+- With a headset or the emulator, **Enter VR** puts you at the center of a globe about 6 m across. This is
+  what Enter VR does from plain `/quakes/vr` too, with the part of the Earth you were looking at straight
+  ahead; `/quakes/vr?view=outside` keeps the globe floating in front of you instead. Grip and
   move a hand to drag the world around you, or push a thumbstick to turn it. Trigger selects, A or X plays,
   and Leave VR is on the left panel. The globe is not resized in this view.
 
@@ -146,16 +150,23 @@ There are two dome pages. Both are black, with nothing on them but the picture. 
 buttons appear top left (Test hub, Keys, Full screen); they fade a few seconds after the mouse stops.
 
 **Dome fisheye, `/quakes/dome`.** One circle: the image a dome projector shows. The middle of the circle is the
-top of the dome, the bottom edge is the front, where the audience faces. So the globe sits in the lower half of
-the circle and the words along the bottom curve. That is correct: on a dome they come out level.
+top of the dome, the bottom edge is the front, where the audience faces. So the place in focus sits in the lower
+half of the circle and the words along the bottom curve. That is correct: on a dome they come out level.
 
 **Dome preview, `/quakes/dome?preview=1`.** The same circle, put on the inside of a virtual dome about 6 m
 across, seen from a seat near the middle. Drag to look around; scroll to widen or narrow the view. This is how
 the dome is judged without the dome.
 
+Two views (Josh, 9 Dec 2026: inside is the default):
+
+- **Inside, the default.** The Earth covers the dome and the audience sits at its center. The map is mirrored so
+  it reads the right way round, north up and east on the right. Half the planet shows at a time; the keys turn
+  the rest around, and stepping to a quake swings it to the front. `+` and `−` zoom in up to 4 times.
+- **Outside, `view=outside`.** A globe floating toward the front of a dark dome. `+` and `−` change its size.
+
 What is on the dome:
 
-- The globe, toward the front and part way up.
+- The Earth. The place in focus is toward the front and part way up.
 - Along the lower front: the title and sources on the left, the date and the count in the middle, the legend on
   the right.
 - A label beside a quake when one is selected.
@@ -199,9 +210,11 @@ Options go on the address, after a `?` and joined by `&`:
 | `preset=mu2` | Digitarium Mu 2: a 2160-pixel circle in a 3840 × 2160 frame, 175° | off |
 | `fov=180` | Field of view in degrees, 90 to 220 | 180 |
 | `lens=equidistant` | The lens mapping: `equidistant`, `equisolid`, `stereographic` or `orthographic` | equidistant |
-| `el=45` | How far up the dome the globe sits, in degrees above the horizon | 45 |
+| `view=outside` | A globe floating toward the front, instead of the Earth on the dome | inside |
+| `el=45` | How far up the dome the place in focus (or the outside globe) sits, in degrees above the horizon | 45 |
 | `az=0` | Degrees right of the front | 0 |
-| `size=56` | How wide the globe is, in degrees | 56 |
+| `zoom=1` | Inside view: how many times nearer, 1 to 4 | 1 |
+| `size=56` | Outside view: how wide the globe is, in degrees | 56 |
 | `play=1` | Start playing | off |
 | `loop=1` | With `play=1`: play again after each pass, for an unattended show | off |
 | `rotate=1` | Start with slow rotation on | off |
@@ -220,7 +233,7 @@ hand mode (the hand or gamepad icon in its top toolbar).
 | Control | What it does |
 |---|---|
 | Right thumbstick | Spin and tilt the globe |
-| Left thumbstick, up and down | Larger or smaller |
+| Left thumbstick, up and down | Zoom in or out (outside view: larger or smaller) |
 | Right trigger, left trigger | Next, previous significant quake |
 | A or X | Play / pause |
 | B or Y | Slow rotation on or off |

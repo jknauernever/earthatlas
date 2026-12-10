@@ -9,8 +9,9 @@
  *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
  *   A or X         play / pause
  *
- * Inside view (globeScene.inside): the globe is several metres across and you stand at its center. Grip and
- * move a hand to drag the world around you; the thumbstick turns it. It is not resized.
+ * Inside view: the globe is several metres across and you stand at its center. Grip and move a hand to drag the
+ * world around you; the thumbstick turns it. It is not resized. This is what Enter VR shows unless the page sets
+ * `hooks.vrInside` to false (then the globe floats in front of you, as described above).
  *
  * Panels are canvases drawn into textures (no text library, nothing fetched): one on the left with the legend,
  * the time on show, playback and the source credit; one on the right with the selected item's details. They are
@@ -313,6 +314,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   // ─── Session ──────────────────────────────────────────────────────────────
   const saved = { camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(), background: null }
   let presenting = false
+  let wentInside = false                              // this session switched the scene to the inside view
   let lastMs = 0
   let redrawAt = 0
 
@@ -326,6 +328,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     camera.clearViewOffset()
     // Carry the view over: whatever faced you on screen faces you in the headset, north up.
     const dir = _n.copy(camera.position).normalize()
+    wentInside = hooks.vrInside !== false && !globeScene.inside
+    if (wentInside) {
+      // From the outside globe on the screen to the inside one: the part that faced you is straight ahead. Seen from
+      // inside the map is mirrored left to right, so that part now lies at (-x, y, z); `dir` points away from it.
+      globeScene.setInside(true)
+      dir.set(dir.x, -dir.y, -dir.z)
+    }
     if (globeScene.inside) {
       // you were looking across the center at -dir: turn the world, north still up, so that part is straight ahead
       globe.rotation.set(0, Math.atan2(-dir.x, dir.z), 0, 'XYZ')
@@ -346,7 +355,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   renderer.xr.addEventListener('sessionend', () => {
     presenting = false
     scene.remove(rig)
-    globeScene.resetTransform()
+    if (wentInside) { wentInside = false; globeScene.setInside(false) } else globeScene.resetTransform()
     for (const h of hands) { h.grabbing = false; h.wasA = false }
     camera.position.copy(saved.camPos); camera.quaternion.copy(saved.camQuat)
     controls.enabled = true

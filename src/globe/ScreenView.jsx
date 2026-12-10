@@ -13,7 +13,9 @@
  * span runs from its start: each item appears at its moment and fades over the layer's trail. Reaching now
  * returns to the resting view and live refresh.
  *
- * `?view=inside` is the same page from the globe's center: the Earth all around you, reading the right way round.
+ * Views. On a flat screen the page shows the globe from outside, and Enter VR puts you inside it, at the Earth's
+ * center with the map all around you. `?view=inside` shows the inside view on the flat screen too;
+ * `?view=outside` keeps the globe in front of you in VR.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
@@ -43,7 +45,8 @@ const EARTH_SOURCE = {
 
 const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
 const count = (n) => n.toLocaleString('en-US')
-const INSIDE = new URLSearchParams(window.location.search).get('view') === 'inside'
+const VIEW = new URLSearchParams(window.location.search).get('view')
+const INSIDE = VIEW === 'inside'
 
 export default function ScreenView({ layer }) {
   const d = layer.descriptor
@@ -86,6 +89,7 @@ export default function ScreenView({ layer }) {
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
       onSelect: (f) => setSelected(f || null),
       headsetHooks: {
+        vrInside: VIEW !== 'outside',
         onSession: (on) => { xr.current.t = null; setInVR(on) },
         onTogglePlay: () => liveRef.current.toggle(),
         onSpeed: (x) => setSpeed(x),

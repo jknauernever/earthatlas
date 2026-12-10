@@ -22,7 +22,7 @@ function printUrls(note) {
     Test hub      ${BASE}/${SUBSITE}/lab      start here; every output is a button
     Globe and VR  ${BASE}/${SUBSITE}/vr       the 3D globe; with the VR emulator on, press Enter VR
     Inside view   ${BASE}/${SUBSITE}/vr?view=inside   the Earth all around you, seen from its center
-    Dome fisheye  ${BASE}/${SUBSITE}/dome     the circle a dome projector shows; press ? for the keys
+    Dome fisheye  ${BASE}/${SUBSITE}/dome     the circle a dome projector shows, Earth on the dome; press ? for the keys
     Dome preview  ${BASE}/${SUBSITE}/dome?preview=1   that image inside a virtual dome
 
     Guide: docs/VR_DOME_TESTING.md        Stop the server: Ctrl+C

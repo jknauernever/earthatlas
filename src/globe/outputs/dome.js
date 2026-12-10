@@ -11,8 +11,14 @@
  * faces) is -Z. In the image the zenith is the middle of the circle, the front is the bottom, and the audience's
  * right is the right: the picture as seen from inside, looking up.
  *
+ * Two views of the Earth:
+ *   inside (default)   the Earth is on the dome itself and the audience sits at its center. The map is mirrored
+ *                      so it reads the right way round (north up, east on the right). Half the planet shows at a
+ *                      time; the keys turn the rest around.
+ *   outside            a globe floating toward the front of the dome, on black (`view: 'outside'`)
+ *
  * What is on the dome:
- *   the globe        toward the front, part way up; position and size are settable
+ *   the Earth        the place in focus sits toward the front, part way up; position and zoom (or size) are settable
  *   lower front      title and source on the left, the date in the middle, the legend on the right, each drawn
  *                    on a patch that follows the dome's curve
  *   selection        a label beside the selected item
@@ -50,6 +56,8 @@ export const DEFAULTS = { fov: 180, lens: 'equidistant', el: 45, az: 0, size: 56
 const GLOBE_DISTANCE = 3          // scene units from the dome's center; only the direction and angular size matter
 const LABEL_RADIUS = 1.2          // labels are drawn nearer than the globe, without depth, so they are never hidden
 const SIZE_MIN = 20, SIZE_MAX = 140
+const INSIDE_RADIUS = 20          // the inside view's Earth, around the dome's center
+const ZOOM_MIN = 1, ZOOM_MAX = 4  // inside view: how many times nearer the place in focus is than at rest
 const EL_MIN = 15, EL_MAX = 80
 const HOME = { lon: -150, lat: 18 }   // the same side of the Earth the screen view opens on
 const SPIN_RATE = 40, TILT_RATE = 30, RAISE_RATE = 14   // degrees per second while a key or stick is held
@@ -192,6 +200,7 @@ const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
 export function createDomeOutput({ container, globeScene, descriptor: d, earthUrls, options = {}, hooks = {} }) {
   const preset = PRESETS[options.preset] || null
   const preview = !!options.preview
+  const inside = options.view !== 'outside'
   const fov = clamp(Number(options.fov) || preset?.fov || DEFAULTS.fov, 90, 220)
   const lens = Math.max(0, LENSES.indexOf(options.lens || DEFAULTS.lens))
   const headsetBrowser = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent)
@@ -203,6 +212,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const scene = globeScene.scene, globe = globeScene.globe
   const backgroundBefore = scene.background
   scene.background = new THREE.Color(0x000000)        // a dome is dark: anything else lights the whole room
+  globeScene.setInside(inside)
 
   // The Earth image, as the screen output loads it.
   let disposed = false
@@ -280,7 +290,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
 
   // ─── The globe on the dome ────────────────────────────────────────────────
   const view = { lon: HOME.lon, lat: HOME.lat, el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
-    size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), auto: !!options.rotate }
+    size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, ZOOM_MAX), auto: !!options.rotate }
   const home = { ...view }
   const fly = { on: false, lon0: 0, lat0: 0, lon1: 0, lat1: 0, start: 0 }
   const _g = new THREE.Vector3(), _up = new THREE.Vector3(), _right = new THREE.Vector3(), _back = new THREE.Vector3()
@@ -296,9 +306,20 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const dirOf = (azDeg, elDeg, out) => out.set(Math.sin(azDeg * RAD) * Math.cos(elDeg * RAD), Math.sin(elDeg * RAD), -Math.cos(azDeg * RAD) * Math.cos(elDeg * RAD))
   function placeGlobe() {
     dirOf(view.az, view.el, _g)
+    uprightAt(_g, _qb)
+    if (inside) {
+      // The Earth is all around. Seen from inside, a mirrored globe puts (lon, lat) at longitude 180° - lon, so this
+      // turn brings the place in focus to straight ahead of the dome direction `_g`, north toward the zenith.
+      _qe.setFromEuler(_euler.set(-view.lat * RAD, view.lon * RAD - Math.PI / 2, 0, 'XYZ'))
+      globe.quaternion.copy(_qb).multiply(_qe)
+      globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
+      // Zoom: the Earth's center slides back, away from the place in focus, which brings that part of the surface nearer.
+      globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * (1 - 1 / view.zoom))
+      globeScene.setMarkerScale(clamp(Math.pow(view.zoom, -0.6), 0.4, 1))
+      return
+    }
     globe.position.copy(_g).multiplyScalar(GLOBE_DISTANCE)
     globe.scale.setScalar(GLOBE_DISTANCE * Math.sin((view.size / 2) * RAD))
-    uprightAt(_g, _qb)
     _qe.setFromEuler(_euler.set(view.lat * RAD, -Math.PI / 2 - view.lon * RAD, 0, 'XYZ'))   // (lon, lat) faces the audience
     globe.quaternion.copy(_qb).multiply(_qe)
     globeScene.setMarkerScale(clamp(Math.pow(DEFAULTS.size / view.size, 0.6), 0.35, 1.3))
@@ -320,10 +341,16 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   rig.add(left.mesh, middle.mesh, right.mesh, tag.mesh, leader)
   scene.add(rig)
 
+  /** On the inside view the words sit on the map, so each block gets a dark backing to stay readable over snow and desert. */
+  const backing = (ctx, canvas) => {
+    if (!inside) return
+    ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(4, 7, 13, 0.62)'
+    roundRect(ctx, 0, 0, canvas.width, canvas.height, 36); ctx.fill()
+  }
   const ink = (ctx) => { ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left' }
   function drawLeft() {
     const { ctx, canvas } = left, W = canvas.width
-    ctx.clearRect(0, 0, W, canvas.height); ink(ctx)
+    ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx)
     ctx.fillStyle = '#fff'; fitText(ctx, d.title, 24, 112, W - 48, 104, 700)
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
     fitText(ctx, `Source: ${d.credit.text}`, 24, 184, W - 48, 44)
@@ -333,7 +360,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function drawRight() {
     const { ctx, canvas } = right, W = canvas.width, x = 24, w = W - 48
     const [lo, hi] = d.value_range
-    ctx.clearRect(0, 0, W, canvas.height); ink(ctx)
+    ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx)
     ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = `600 40px ${FONT}`; ctx.fillText((d.value_label || d.title).toUpperCase(), x, 50)
     const g = ctx.createLinearGradient(x, 0, x + w, 0)
     g.addColorStop(0, rampColor(d.color_ramp, lo))
@@ -352,7 +379,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const shownText = { date: '', line: '' }
   function drawMiddle() {
     const { ctx, canvas } = middle, W = canvas.width
-    ctx.clearRect(0, 0, W, canvas.height); ink(ctx); ctx.textAlign = 'center'
+    ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx); ctx.textAlign = 'center'
     ctx.fillStyle = '#fff'; fitText(ctx, shownText.date, W / 2, 118, W - 32, 80, 700)
     ctx.fillStyle = 'rgba(255,255,255,0.86)'; fitText(ctx, shownText.line, W / 2, 200, W - 32, 48)
     middle.texture.needsUpdate = true; dirty = true
@@ -447,10 +474,12 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (!selected) return
     const local = globeScene.directionOf(selected.id, _m)
     if (!local) { tag.mesh.visible = false; leader.visible = false; return }
-    _n.copy(local).applyQuaternion(globe.quaternion)                          // the marker's outward direction
-    _m.copy(_n).multiplyScalar(globe.scale.x * 1.004).add(globe.position)     // where it is
-    const facing = -_n.dot(_c.copy(_m).normalize())
-    const on = facing > 0.12 && globeScene.ring.visible
+    globe.updateMatrixWorld()
+    globe.localToWorld(_m.copy(local).multiplyScalar(1.004))                  // where the marker is
+    _c.copy(_m).normalize()                                                   // the direction to it from the dome's center
+    // outside: on the near side of the globe. inside: above the dome's edge.
+    const facing = inside ? _c.y - 0.04 : -_n.copy(_m).sub(globe.position).normalize().dot(_c) - 0.12
+    const on = facing > 0 && globeScene.ring.visible
     tag.mesh.visible = on; leader.visible = on
     if (!on) return
     _m.normalize()
@@ -562,12 +591,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       view.lat = fly.lat0 + (fly.lat1 - fly.lat0) * e
       if (k >= 1) fly.on = false
     }
-    const fine = clamp(DEFAULTS.size / view.size, 0.3, 1.2)                  // slower when the globe is large
+    const fine = inside ? 1 / view.zoom : clamp(DEFAULTS.size / view.size, 0.3, 1.2)   // slower when zoomed in or when the globe is large
     view.lon += move.spin * SPIN_RATE * fine * dt
     view.lat = clamp(view.lat + move.tilt * TILT_RATE * fine * dt, -85, 85)
     if (view.auto && !selected && !turning) view.lon -= AUTO_RATE * dt       // a selection holds the globe still
     view.lon = ((view.lon + 540) % 360) - 180
-    view.size = clamp(view.size * (1 + move.zoom * ZOOM_RATE * dt), SIZE_MIN, SIZE_MAX)
+    if (inside) view.zoom = clamp(view.zoom * (1 + move.zoom * ZOOM_RATE * dt), ZOOM_MIN, ZOOM_MAX)
+    else view.size = clamp(view.size * (1 + move.zoom * ZOOM_RATE * dt), SIZE_MIN, SIZE_MAX)
     view.el = clamp(view.el + move.raise * RAISE_RATE * dt, EL_MIN, EL_MAX)
   }
 
@@ -602,7 +632,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const labels = [left, middle, right, tag]
   const frustum = new THREE.Frustum(), _pm = new THREE.Matrix4(), _ball = new THREE.Sphere()
   /** Does anything on the dome fall inside this cube face? An empty face is not drawn. */
-  function faceNeeded(cam) {
+  const _look = new THREE.Vector3()
+  const looksDown = cubeFaces.map((cam) => cam.getWorldDirection(_look).y < -0.9)
+  function faceNeeded(cam, i) {
+    if (inside) return !(looksDown[i] && fov <= 180)
     frustum.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     _ball.center.copy(globe.position); _ball.radius = Math.abs(globe.scale.y) * 1.07      // the globe and its glow
     if (frustum.intersectsSphere(_ball)) return true
@@ -617,7 +650,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function drawCube() {
     scene.updateMatrixWorld()
     for (let i = 0; i < 6; i++) {
-      if (faceNeeded(cubeFaces[i])) { renderer.setRenderTarget(cubeTarget, i); renderer.render(scene, cubeFaces[i]); faceDrawn[i] = true }
+      if (faceNeeded(cubeFaces[i], i)) { renderer.setRenderTarget(cubeTarget, i); renderer.render(scene, cubeFaces[i]); faceDrawn[i] = true }
       else if (faceDrawn[i]) { renderer.setRenderTarget(cubeTarget, i); renderer.clear(); faceDrawn[i] = false }   // it had something last time
     }
   }
@@ -636,15 +669,15 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   // ─── The frame ────────────────────────────────────────────────────────────
   let last = 0, frame = 0, sceneVersion = -1
   const applied = { t: NaN, playing: false, speed: 1 }
-  const placed = { lon: NaN, lat: NaN, el: NaN, az: NaN, size: NaN }
+  const placed = { lon: NaN, lat: NaN, el: NaN, az: NaN, size: NaN, zoom: NaN }
   renderer.setAnimationLoop((ms) => {
     const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0
     last = ms
     frame++
     meter.tick(ms)
     steer(dt, ms)
-    if (view.lon !== placed.lon || view.lat !== placed.lat || view.el !== placed.el || view.az !== placed.az || view.size !== placed.size) {
-      placed.lon = view.lon; placed.lat = view.lat; placed.el = view.el; placed.az = view.az; placed.size = view.size
+    if (view.lon !== placed.lon || view.lat !== placed.lat || view.el !== placed.el || view.az !== placed.az || view.size !== placed.size || view.zoom !== placed.zoom) {
+      placed.zoom = view.zoom; placed.lon = view.lon; placed.lat = view.lat; placed.el = view.el; placed.az = view.az; placed.size = view.size
       placeGlobe()
       dirty = true
     }
@@ -673,6 +706,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     clock,
     view,
     preview,
+    inside,
     fov,
     lens: LENSES[lens],
     select,
@@ -723,7 +757,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       el.removeEventListener('wheel', onWheel)
       scene.remove(rig)
       scene.background = backgroundBefore
-      globe.position.set(0, 0, 0); globe.quaternion.identity(); globe.scale.setScalar(1)
+      globeScene.setInside(false)
       for (const l of [left, middle, right, tag]) { l.mesh.geometry.dispose(); l.mesh.material.dispose(); l.texture.dispose() }
       leader.geometry.dispose(); leader.material.dispose()
       cubeTarget.dispose()

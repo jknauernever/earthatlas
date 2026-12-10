@@ -32,10 +32,12 @@ export default function LabPage({ layer }) {
   const base = `/${d.id}`
   const outputs = [
     { name: 'Screen', href: `${base}/vr`, what: 'The 3D globe on this screen. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
-    { name: 'VR', href: `${base}/vr`, what: 'The same address in a headset browser or with the VR emulator on. Press Enter VR, top right of the globe page. The button only appears when this browser reports a headset.' },
-    { name: 'Inside the globe', href: `${base}/vr?view=inside`, what: 'The Earth wrapped around you, seen from its center, with the map the right way round. Drag to look around. In a headset, press Enter VR to stand inside it.' },
-    { name: 'Dome fisheye', href: `${base}/dome`, what: 'The circular image a planetarium projector shows. Arrow keys spin the globe; press ? for every key.' },
+    { name: 'VR', href: `${base}/vr`, what: 'The same address in a headset browser or with the VR emulator on. Press Enter VR, top right of the globe page, to stand inside the Earth with the map all around you. The button only appears when this browser reports a headset.' },
+    { name: 'VR, globe in front of you', href: `${base}/vr?view=outside`, what: 'Enter VR with the globe floating in front of you, about 60 cm across, to grab, spin and resize.' },
+    { name: 'Inside the globe, on this screen', href: `${base}/vr?view=inside`, what: 'The Earth wrapped around you, seen from its center, with the map the right way round. Drag to look around.' },
+    { name: 'Dome fisheye', href: `${base}/dome`, what: 'The circular image a planetarium projector shows, with the Earth covering the dome and the audience at its center. Arrow keys turn the Earth; press ? for every key.' },
     { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'The fisheye image on the inside of a virtual dome. Drag to look around. In a headset, press Enter VR to stand inside it.' },
+    { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'The earlier dome picture: a globe floating toward the front of a dark dome.' },
     { name: 'Dome preview, Mu 2 preset', href: `${base}/dome?preview=1&preset=mu2`, what: 'The preview at the Digitarium Mu 2 settings: a 2160-pixel circle and a 175° field of view.' },
   ]
   return (

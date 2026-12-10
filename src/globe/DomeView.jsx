@@ -8,10 +8,12 @@
  *
  * URL options (the only URL state on these pages, as the plan says):
  *   preview=1          the virtual dome instead of the bare fisheye
+ *   view=outside       a globe floating toward the front, instead of the Earth on the dome itself (the default)
  *   preset=mu2         Digitarium Mu 2: a 2160-pixel circle in a 3840 x 2160 frame, 175°
  *   fov=180            field of view in degrees (90 to 220)
  *   lens=equidistant   or equisolid, stereographic, orthographic
- *   el=45 az=0 size=56 where the globe sits (degrees up from the horizon, degrees right of front) and how wide it is
+ *   el=45 az=0         where the place in focus (or the outside globe) sits: degrees up from the horizon, degrees right of front
+ *   zoom=1             inside view: 1 to 4 times nearer. size=56: outside view, the globe's width in degrees
  *   play=1 loop=1      start playing; with loop, play again after each pass (an unattended show)
  *   rotate=1           start with slow rotation on
  */
@@ -26,10 +28,10 @@ const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
 const CHROME_MS = 3500
 
 export const KEYS = [
-  ['← →', 'Spin the globe'],
+  ['← →', 'Turn the Earth'],
   ['↑ ↓', 'Tilt it'],
-  ['+  −', 'Make it larger or smaller'],
-  ['Page Up / Page Down', 'Raise or lower it on the dome'],
+  ['+  −', 'Zoom in or out'],
+  ['Page Up / Page Down', 'Raise or lower the place in focus on the dome'],
   ['N  P', 'Next or previous significant item'],
   ['Esc', 'Clear the selection'],
   ['R', 'Slow rotation on or off'],
@@ -41,8 +43,8 @@ export const KEYS = [
   ['?', 'Show or hide this list'],
 ]
 export const PAD = [
-  ['Left stick', 'Spin and tilt'],
-  ['Right stick, up and down', 'Larger or smaller'],
+  ['Left stick', 'Turn and tilt'],
+  ['Right stick, up and down', 'Zoom in or out'],
   ['A', 'Play or pause'],
   ['B', 'Slow rotation on or off'],
   ['X', 'Playback speed'],
@@ -56,7 +58,7 @@ function readOptions() {
   const on = (k) => q.get(k) === '1' || q.get(k) === 'true'
   const preset = PRESETS[q.get('preset')] ? q.get('preset') : null
   const lens = LENSES.includes(q.get('lens')) ? q.get('lens') : DEFAULTS.lens
-  return { preview: on('preview'), preset, lens, fov: q.get('fov'), el: q.get('el'), az: q.get('az'), size: q.get('size'), cube: q.get('cube'),
+  return { preview: on('preview'), preset, lens, view: q.get('view') === 'outside' ? 'outside' : 'inside', zoom: q.get('zoom'), fov: q.get('fov'), el: q.get('el'), az: q.get('az'), size: q.get('size'), cube: q.get('cube'),
     play: on('play'), loop: on('loop'), rotate: on('rotate') }
 }
 

@@ -1,6 +1,7 @@
 /**
  * The test hub: /:subsite/lab (for quakes, /quakes/lab). One page to bookmark, on the Mac and in the headset
- * browser. Every output is a large button; the page also says which build is running and whether this browser
+ * browser. It leads with the link under active development for each subsite; older versions and variations
+ * are a small list at the bottom. The page also says which build is running and whether this browser
  * reports WebXR. Unlisted for good: noindex, never in the sitemap, linked from nowhere.
  * How to use it: docs/VR_DOME_TESTING.md.
  */
@@ -30,65 +31,55 @@ export default function LabPage({ layer }) {
   const [fps, setFps] = useState(false)
   const withFps = (href) => (fps ? `${href}${href.includes('?') ? '&' : '?'}fps=1` : href)
   const base = `/${d.id}`
-  // Grouped by where you are standing. One main button per group; the variations are small links under it.
-  const groups = [
-    { where: 'In a headset', hint: 'Open this page in the headset browser, or turn the VR emulator on.',
-      main: { name: 'Inside the Earth', href: `${base}/vr`, what: 'Press Enter VR, top right of the page that opens. You stand at the center of the Earth with the map all around you.' },
-      more: [
-        { name: 'Globe in front of you', href: `${base}/vr?view=outside`, what: 'a 60 cm globe to grab, spin and resize' },
-        { name: 'Sit in a planetarium', href: `${base}/dome?preview=1`, what: 'the dome show from a seat; press Enter VR on the page' },
-      ] },
-    { where: 'On a dome projector', hint: 'The circular picture a planetarium projector shows.',
-      main: { name: 'Dome picture', href: `${base}/dome`, what: 'The Earth covers the dome and the audience sits at its center. Drag or use the arrow keys to turn it; press ? for every key.' },
-      more: [
-        { name: 'Digitarium Mu 2 settings', href: `${base}/dome?preset=mu2`, what: 'a 2160-pixel circle at 175°' },
-        { name: 'Globe in front', href: `${base}/dome?view=outside`, what: 'a globe floating on a dark dome' },
-      ] },
-    { where: 'On this screen', hint: 'No headset or dome needed.',
-      main: { name: 'Globe', href: `${base}/vr`, what: 'The 3D globe. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
-      more: [
-        { name: 'Inside the Earth', href: `${base}/vr?view=inside`, what: 'the map all around you; drag to look' },
-        { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'the dome picture as it looks from a seat' },
-        { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'the floating-globe version' },
-      ] },
-    // Tests of the approach, not finished views (docs/VR_DOME_TESTING.md, "The tiled-Earth proof").
-    { where: 'Proof: a sharp, tiled Earth', hint: 'A map that sharpens as you zoom, to street level. In a headset the left thumbstick zooms: out to a globe in front of you, in until you are inside it, then onto a big curved screen and on down to streets.',
-      main: { name: 'The websites’ own map', href: `${base}/vr?earth=mapbox&layers=tracks`, what: 'Painted by the same Mapbox map the sites use (satellite with labels), plus ship tracks. Press Enter VR in a headset.' },
-      more: [
-        { name: 'Big curved screen: Salish Sea, tankers and sea temperature', href: `${base}/vr?earth=mapbox&layers=sst,tracks&at=-123.2,48.3,9.6`, what: '/ships tanker tracks over /inmotion sea temperature' },
-        { name: 'The same, every kind of ship', href: `${base}/vr?earth=mapbox&layers=sst,tracks&kinds=all&at=-123.2,48.3,9.6`, what: 'all vessel kinds for the month' },
-        { name: 'Layers: the websites’ map with /inmotion’s layers', href: `${base}/vr?earth=mapbox&layers=sst`, what: 'switch any of 13 /inmotion layers and ship tracks from the left panel, or from the Layers panel in VR' },
-        { name: 'Big curved screen: Seattle', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`, what: 'Enter VR opens straight onto a map on a screen that wraps half way round you' },
-        { name: 'Big curved screen: San Juan Islands', href: `${base}/vr?earth=mapbox&layers=tracks&at=-123.02,48.55,11`, what: 'the same, at the scale /shoreline works at' },
-        { name: 'Gentler curve (120°)', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12&curve=120`, what: 'to compare with the 180° wrap' },
-        { name: 'Dark map', href: `${base}/vr?earth=mapbox&style=dark&layers=tracks`, what: 'the dark style /quakes uses' },
-        { name: 'Sea temperature and ship tracks', href: `${base}/vr?earth=tiles&layers=sst,tracks`, what: 'NASA imagery, zooms less far' },
-        { name: 'Seafloor depth and ship tracks', href: `${base}/vr?earth=tiles&layers=seafloor,tracks`, what: 'depth tiles colored in the browser' },
-        { name: 'All three layers', href: `${base}/vr?earth=tiles&layers=sst,tracks,seafloor`, what: 'the heaviest case' },
-        { name: 'On the dome', href: `${base}/dome?preview=1&earth=mapbox&layers=tracks`, what: 'the dome preview with the websites’ map' },
-      ] },
+  // The page leads with the one link under active development for each subsite (Josh, 2026-12-10). Everything
+  // else, older versions and variations, is a quiet list at the bottom.
+  const mains = [
+    { site: '/quakes', name: 'Earthquakes', href: `${base}/vr?earth=mapbox`,
+      what: 'Live quakes on the websites’ own map. In a headset press Enter VR: the left thumbstick zooms from the whole globe, to inside it, to the big curved screen.' },
+    { site: '/inmotion', name: 'Earth systems layers', href: `${base}/vr?earth=mapbox&layers=sst`,
+      what: '13 /inmotion layers and ship tracks, switched from the left panel or the Layers panel in VR. Opens with sea temperature on.' },
+  ]
+  const older = [
+    { title: 'Curved screen, opened at a place', links: [
+      ['Salish Sea, tankers and sea temperature', `${base}/vr?earth=mapbox&layers=sst,tracks&at=-123.2,48.3,9.6`],
+      ['Salish Sea, every kind of ship', `${base}/vr?earth=mapbox&layers=sst,tracks&kinds=all&at=-123.2,48.3,9.6`],
+      ['Seattle', `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`],
+      ['San Juan Islands', `${base}/vr?earth=mapbox&layers=tracks&at=-123.02,48.55,11`],
+      ['Seattle, gentler curve (120°)', `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12&curve=120`],
+    ] },
+    { title: 'Dome', links: [
+      ['Dome picture (for a projector)', `${base}/dome`],
+      ['Dome preview from a seat', `${base}/dome?preview=1`],
+      ['Dome preview with the websites’ map', `${base}/dome?preview=1&earth=mapbox&layers=tracks`],
+      ['Digitarium Mu 2 settings', `${base}/dome?preset=mu2`],
+      ['Dome, globe in front', `${base}/dome?view=outside`],
+      ['Dome preview, globe in front', `${base}/dome?preview=1&view=outside`],
+    ] },
+    { title: 'Earlier versions', links: [
+      ['Live version: globe, one Earth image', `${base}/vr`],
+      ['Globe in front of you in VR', `${base}/vr?view=outside`],
+      ['Inside the Earth on this screen', `${base}/vr?view=inside`],
+      ['Dark map', `${base}/vr?earth=mapbox&style=dark&layers=tracks`],
+      ['NASA imagery: sea temperature and ship tracks', `${base}/vr?earth=tiles&layers=sst,tracks`],
+      ['NASA imagery: seafloor depth and ship tracks', `${base}/vr?earth=tiles&layers=seafloor,tracks`],
+      ['NASA imagery: all three layers', `${base}/vr?earth=tiles&layers=sst,tracks,seafloor`],
+    ] },
   ]
   return (
     <div className={s.plain}>
       <div className={s.plainBox}>
         <a href="/" className={s.plainMark}>Earth<em>Atlas</em></a>
-        <h1>{d.title}: VR and dome test hub</h1>
-        <p>Pick where you are. This page is not linked from the site.</p>
-        {groups.map((g) => (
-          <section key={g.where} className={s.hubGroup}>
-            <h2>{g.where}</h2>
-            <p className={s.hubHint}>{g.hint}</p>
-            <a className={s.hubBtn} href={withFps(g.main.href)}>
-              <span className={s.hubName}>{g.main.name}</span>
-              <span className={s.hubWhat}>{g.main.what}</span>
+        <h1>VR and dome test hub</h1>
+        <p>What we are building now. This page is not linked from the site.</p>
+        <div className={s.hubMains}>
+          {mains.map((m) => (
+            <a key={m.site} className={`${s.hubBtn} ${s.hubMain}`} href={withFps(m.href)}>
+              <span className={s.hubSite}>{m.site}</span>
+              <span className={s.hubName}>{m.name}</span>
+              <span className={s.hubWhat}>{m.what}</span>
             </a>
-            <ul className={s.hubMore}>
-              {g.more.map((o) => (
-                <li key={o.name}><a href={withFps(o.href)}>{o.name}</a><span>: {o.what}</span></li>
-              ))}
-            </ul>
-          </section>
-        ))}
+          ))}
+        </div>
         <label className={s.hubCheck}>
           <input type="checkbox" checked={fps} onChange={(ev) => setFps(ev.target.checked)} />
           <span>Show the frame rate. In a headset it appears on the left panel, and on the dome under the date.</span>
@@ -108,6 +99,15 @@ export default function LabPage({ layer }) {
           <div><dt>Data</dt><dd><a href={d.credit.url} target="_blank" rel="noopener noreferrer">{d.credit.text}</a>, reloaded every {Math.round(d.refresh_seconds / 60)} minutes</dd></div>
         </dl>
         <p>Guide: <code>docs/VR_DOME_TESTING.md</code> in the repo.</p>
+        <section className={s.hubOlder}>
+          <h2>Older versions and variations</h2>
+          {older.map((g) => (
+            <p key={g.title}>
+              <b>{g.title}:</b>{' '}
+              {g.links.map(([name, href], i) => <span key={name}>{i ? ' · ' : ''}<a href={withFps(href)}>{name}</a></span>)}
+            </p>
+          ))}
+        </section>
       </div>
     </div>
   )

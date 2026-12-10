@@ -207,3 +207,15 @@ a.hubBtn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 2
 .hubMore { margin: 10px 0 0; padding: 0 0 0 4px; list-style: none; display: grid; gap: 6px; font-size: 15px; line-height: 1.4; color: rgba(255, 255, 255, 0.6); }
 .hubMore a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .hubCheck { margin-top: 30px; }
+
+/* The hub's lead links (one per subsite under development) and its quiet list of older versions. */
+.hubMains { display: grid; gap: 14px; margin: 22px 0 30px; }
+a.hubMain { border-color: rgba(248, 113, 113, 0.7); background: rgba(248, 113, 113, 0.12); padding-top: 20px; padding-bottom: 20px; }
+a.hubMain:hover { background: rgba(248, 113, 113, 0.2); border-color: #f87171; }
+.hubMain .hubName { font-size: 26px; }
+.hubSite { display: block; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #fca5a5; margin-bottom: 2px; }
+.hubOlder { margin-top: 34px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 13px; line-height: 1.7; color: rgba(255, 255, 255, 0.45); }
+.hubOlder h2 { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
+.hubOlder p { margin: 0 0 6px; font-size: 13px; }
+.hubOlder b { font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.hubOlder a { color: rgba(255, 255, 255, 0.7); text-decoration: underline; text-underline-offset: 2px; }

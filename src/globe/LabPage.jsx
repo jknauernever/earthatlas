@@ -65,6 +65,8 @@ export default function LabPage({ layer }) {
         { name: 'Seafloor depth and ship tracks', href: `${base}/vr?earth=tiles&layers=seafloor,tracks`, what: 'depth tiles colored in the browser' },
         { name: 'All three layers', href: `${base}/vr?earth=tiles&layers=sst,tracks,seafloor`, what: 'the heaviest case' },
         { name: 'On the dome', href: `${base}/dome?preview=1&earth=mapbox&layers=tracks`, what: 'the dome preview with the websites’ map' },
+        { name: 'Test: three-globe columns and hex bins', href: `${base}/vr?view=outside&lib=points,hex`, what: 'a library’s ready-made layers on our globe, fed the same quakes' },
+        { name: 'Test: three-globe heatmap', href: `${base}/vr?view=outside&lib=heat`, what: 'its density surface; heavy' },
       ] },
   ]
   return (

@@ -30,6 +30,7 @@ import { createScreenOutput } from './outputs/screen.js'
 import { capFeatures, formatValue, rampColor } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import { tilesFromUrl } from './tiles/proofLayers.js'
+import { threeGlobeFromUrl } from './tiles/threeGlobeTest.js'
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import s from './Globe.module.css'
 
@@ -105,6 +106,8 @@ export default function ScreenView({ layer }) {
     scene.setLayer(d)
     const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
     setProof(proof)
+    const libTest = threeGlobeFromUrl(scene)          // ?lib=…: a test of three-globe's layers
+    if (import.meta.env.DEV && libTest) window.__eaLibTest = libTest
     scene.setInside(INSIDE)
     sceneRef.current = scene
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
@@ -124,7 +127,7 @@ export default function ScreenView({ layer }) {
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
     if (import.meta.env.DEV) window.__eaGlobe = { scene, output, recheckVR: check }   // for checks from the console
-    return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+    return () => { alive = false; proof?.dispose(); libTest?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d])
 
   // ─── Load, then reload on the layer's interval while showing now ──────────

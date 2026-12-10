@@ -472,3 +472,23 @@ headset.
 - Contract test: `npm run test:globe` (no network).
 - In the dev server, `window.__eaGlobe` holds the scene and the screen output for checks from the console.
   On the dome pages it is `window.__eaDome`.
+
+## Test: three-globe's ready-made layers (10 Dec 2026)
+
+`?lib=points,hex,heat` on `/quakes/vr` or `/quakes/dome` adds [three-globe](https://github.com/vasturiano/three-globe)
+(MIT) to our globe with its own sphere hidden, fed the page's quakes (`src/globe/tiles/threeGlobeTest.js`). The
+library loads only with the switch on (about 1.3 MB, 390 KB gzipped, before tree-shaking).
+
+Measured on the Mac, 2,233 quakes, emulator VR, outside globe (draw calls / triangles per frame):
+
+| | Draw calls | Triangles |
+|---|---|---|
+| Our viewer alone | 18 | 46,000 |
+| + columns and hex bins | 24 | 311,000 |
+| + heatmap | 20 | 1,284,000 |
+
+- Outside globe: columns and hex bins sit on the right places and read well.
+- Inside the Earth and on the dome: they draw in the right places, but you look at the columns end-on, so height
+  (the point of them) is lost; they read as flat dots.
+- It does not follow the time bar, selection or playback; the test feeds it every loaded quake once.
+- Not measured: a headset.

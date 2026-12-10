@@ -56,9 +56,10 @@ const AT = (() => {
 })()
 const INSIDE = VIEW === 'inside'
 
-export default function ScreenView({ layer }) {
+export default function ScreenView({ layer, site = null }) {
   const d = layer.descriptor
-  useUnlisted(`${d.title} ${INSIDE ? 'from inside the globe' : 'in 3D'} | EarthAtlas`)
+  const title = site ? site.title : d.title          // a layers-first subsite (layers/index.js GLOBE_SITES) has its own name
+  useUnlisted(`${title} ${INSIDE ? 'from inside the globe' : 'in 3D'} | EarthAtlas`)
   const isMobile = useIsMobile()
   const holder = useRef(null)
   const sceneRef = useRef(null)
@@ -75,7 +76,7 @@ export default function ScreenView({ layer }) {
   const [t, setT] = useState(now)                         // the moment on screen
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
-  const [on, setOn] = useState(true)
+  const [on, setOn] = useState(site ? site.pointsOn : true)
   const [selected, setSelected] = useState(null)
   const [canVR, setCanVR] = useState(false)             // this browser can start a VR session (headset or emulator)
   const [inVR, setInVR] = useState(false)
@@ -105,7 +106,7 @@ export default function ScreenView({ layer }) {
   useEffect(() => {
     const scene = new GlobeScene()
     scene.setLayer(d)
-    const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
+    const proof = tilesFromUrl(scene, site)                 // ?earth=tiles: the tiled-Earth proof
     setProof(proof)
     proof?.subscribe(() => setLayerTick((n) => n + 1))
     scene.setInside(INSIDE)
@@ -230,9 +231,9 @@ export default function ScreenView({ layer }) {
   const shownText = live ? `${count(shown)} shown from the past ${days(d.default_window_days)}` : `${count(shown)} shown from these ${d.playback.trail_hours} hours`
   // The headset's panels say the same things as this page's panel and time bar.
   useEffect(() => {
-    outputRef.current?.headset.setState({ descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
+    outputRef.current?.headset.setState({ title, pointsOn: on, descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
       progress: (t - min) / spanMs, live, selected })
-  }, [d, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR])
+  }, [d, title, on, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR])
 
   const [lo, hi] = d.value_range
   const stops = [[lo, rampColor(d.color_ramp, lo)], ...d.color_ramp.filter(([v]) => v > lo && v < hi), [hi, rampColor(d.color_ramp, hi)]]
@@ -257,19 +258,19 @@ export default function ScreenView({ layer }) {
       {/* the shared zoom badge (docs/MAP_TOOL_CONVENTIONS.md), reading this viewer's zoom on the same scale */}
       {zoomSource && <ZoomIndicator map={zoomSource} />}
 
-      <TimeBar shifted={!isMobile} timeZone={LOCAL_ZONE}
+      {on && <TimeBar shifted={!isMobile} timeZone={LOCAL_ZONE}
         label={label}
         live={live} onLive={goLive} liveLabel="Now" goLiveLabel="Go to now" endLabel="Now"
         playing={playing} onToggle={toggle}
         onStep={(dir, big) => seek(t + dir * (big ? DAY : 6 * HOUR))} stepTitle="six hours"
         min={min} max={now} step={60000} value={t} onSeek={seek} windowMs={windowMs}
-        groups={[speedGroup(speed, setSpeed)]} />
+        groups={[speedGroup(speed, setSpeed)]} />}
 
       <SiteBrand styles={s}>
-        <span className={s.subBadge}>{d.title} · 3D</span>
+        <span className={s.subBadge}>{title} · 3D</span>
       </SiteBrand>
 
-      <MapSheet title={d.title} className={s.panel} desktopCollapsible={false}
+      <MapSheet title={title} className={s.panel} desktopCollapsible={false}
         summary={status === 'ready' ? `${count(shown)} on the globe` : status === 'error' ? 'Data unavailable' : 'Loading…'}>
         <div className={s.panelBody}>
           <DatasetRow storageKey={`globe.${d.id}`} name={d.title}
@@ -350,7 +351,7 @@ export default function ScreenView({ layer }) {
       {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
 
       <div className={s.creditLine}>
-        {d.title}: {credit} · {proof ? null : <>Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a></>}
+        {on && <>{d.title}: {credit} · </>}{proof ? null : <>Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a></>}
         {proof && proof.credits.map((c) => <span key={c.name}>{c.name === 'Map' ? '' : ' · '}{c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
       </div>
     </div>

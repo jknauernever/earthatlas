@@ -495,3 +495,11 @@ layer switches on the dome page (it honors `layers=` in the address).
 
 three-globe was tested and removed the same day: its columns and hex bins only read on the outside globe, and its
 heatmap cost 1.3 million triangles.
+
+## /inmotion/vr (10 Dec 2026)
+
+`/inmotion/vr` is the same viewer opened as a layers-first site (`GLOBE_SITES` in `src/globe/layers/index.js`):
+it is called "Earth systems", opens on the websites' map with sea temperature on, and carries earthquakes as one
+more dataset, off to start, as /inmotion itself does. With earthquakes off the time bar is hidden and the VR main
+panel shows only North up and Leave VR. `/inmotion/dome` says "not built yet". `/inmotion` itself is untouched.
+The test hub (`/quakes/lab`) leads with one link per subsite; older versions are a small list at its foot.

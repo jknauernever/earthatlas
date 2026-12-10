@@ -10,7 +10,7 @@
  * Unlisted until step 7: noindex, not in the sitemap, linked from nowhere.
  */
 import { useParams } from 'react-router-dom'
-import { globeLayer } from './layers/index.js'
+import { globeLayer, globeSite } from './layers/index.js'
 import ScreenView from './ScreenView.jsx'
 import DomeView from './DomeView.jsx'
 import LabPage from './LabPage.jsx'
@@ -32,7 +32,8 @@ function Plain({ title, children }) {
 
 export default function GlobePage({ output }) {
   const { subsite } = useParams()
-  const layer = globeLayer(subsite)
+  const site = globeSite(subsite)                     // a layers-first subsite (/inmotion), or null
+  const layer = globeLayer(site ? site.points : subsite)
   if (!layer) {
     return (
       <Plain title="No VR view for this subsite yet">
@@ -42,6 +43,14 @@ export default function GlobePage({ output }) {
     )
   }
   if (output === 'lab') return <LabPage layer={layer} />
+  if (output === 'dome' && site) {
+    return (
+      <Plain title="Not built yet">
+        <p>The dome view for <code>/{subsite}</code> is not built yet.</p>
+        <p><a href={`/${subsite}/vr`}>Open /{subsite}/vr</a></p>
+      </Plain>
+    )
+  }
   if (output === 'dome') return <DomeView layer={layer} />
-  return <ScreenView layer={layer} />
+  return <ScreenView layer={layer} site={site} />
 }

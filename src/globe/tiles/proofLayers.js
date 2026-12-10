@@ -389,11 +389,11 @@ export const PROOF_LAYERS = {
  * be named in `layers=` and switched while the page is open with `setLayer(id, on)`; `subscribe(fn)` hears each
  * change, and the address keeps `layers=` current (docs/MAP_TOOL_CONVENTIONS.md: shareable state).
  */
-export function tilesFromUrl(scene) {
+export function tilesFromUrl(scene, site = null) {
   const q = new URLSearchParams(window.location.search)
-  const kind = q.get('earth')
+  const kind = q.get('earth') || site?.earth          // a layers-first subsite names its own Earth and opening layers
   if (kind !== 'tiles' && kind !== 'mapbox') return null
-  const asked = (q.get('layers') || '').split(',').map((v) => v.trim()).filter(Boolean)
+  const asked = (q.has('layers') ? q.get('layers') : (site?.layers || []).join(',')).split(',').map((v) => v.trim()).filter(Boolean)
   const mapbox = kind === 'mapbox' ? mapboxPainter(q.get('style') || 'satellite') : null
   const on = mapbox ? [] : asked.filter((v) => PROOF_LAYERS[v])
   const painters = [mapbox || paintImagery]
@@ -420,7 +420,7 @@ export function tilesFromUrl(scene) {
     loading.delete(id)
     if (!alive) return
     const url = new URL(window.location.href)
-    if (shown.size) url.searchParams.set('layers', [...shown].join(',')); else url.searchParams.delete('layers')
+    if (shown.size || site) url.searchParams.set('layers', [...shown].join(',')); else url.searchParams.delete('layers')
     window.history.replaceState(window.history.state, '', url)
     tell()
   }

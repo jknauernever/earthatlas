@@ -165,7 +165,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   // ─── What the panels say (pushed by the page; redrawn only on change) ─────
   const meter = createMeter()
   let shownZoom = 0, zoomAt = 0
-  let state = { descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
+  let state = { title: '', pointsOn: true, descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
 
   function drawInfo() {
@@ -177,12 +177,21 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (!d) return
     const x = 64, w = W - 128
     ctx.textBaseline = 'alphabetic'
-    ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(d.title, x, 122)
-    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(state.countText, x, 182)
+    const points = state.pointsOn !== false             // a layers-first site may have its point layer off
+    ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(state.title || d.title, x, 122)
+    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(points ? state.countText : 'Switch layers on the panel to your left', x, 182)
     // the map zoom level, small, as on the websites' maps
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `600 26px ${FONT}`; ctx.textAlign = 'right'
     ctx.fillText(`z${shownZoom.toFixed(1)}`, 984, 76); ctx.textAlign = 'left'
 
+    const button = (id, label, bx, by, bw, bh, on) => {
+      ctx.fillStyle = on ? '#fbbf24' : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, bh, 22); ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke()
+      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.font = `600 40px ${FONT}`; ctx.textAlign = 'center'
+      ctx.fillText(label, bx + bw / 2, by + bh / 2 + 14); ctx.textAlign = 'left'
+      info.buttons.push({ id, x: bx, y: by, w: bw, h: bh })
+    }
+    if (points) {
     // legend: the layer's ramp across its value range, then the size rule
     const [lo, hi] = d.value_range
     ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = `600 28px ${FONT}`; ctx.fillText((d.value_label || d.title).toUpperCase(), x, 258)
@@ -212,22 +221,16 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.fillStyle = '#fbbf24'; roundRect(ctx, x, 588, Math.max(12, w * Math.max(0, Math.min(1, state.progress))), 12, 6); ctx.fill()
 
     // buttons: play or pause, the three speeds, now, leave
-    const button = (id, label, bx, by, bw, bh, on) => {
-      ctx.fillStyle = on ? '#fbbf24' : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, bh, 22); ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke()
-      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.font = `600 40px ${FONT}`; ctx.textAlign = 'center'
-      ctx.fillText(label, bx + bw / 2, by + bh / 2 + 14); ctx.textAlign = 'left'
-      info.buttons.push({ id, x: bx, y: by, w: bw, h: bh })
-    }
     button('play', state.playing ? 'Pause' : 'Play', x, 640, 250, 96, false)
     let sx = x + 278
     for (const sp of [1, 2, 4]) { button(`speed:${sp}`, `${sp}×`, sx, 640, 122, 96, state.speed === sp); sx += 136 }
     button('now', 'Now', x, 760, 150, 96, state.live)             // lit while showing the newest data
-    button('north', 'North up', x + 166, 760, 250, 96, false)
-    button('exit', 'Leave VR', x + 432, 760, 250, 96, false)
+    }
+    button('north', 'North up', x + (points ? 166 : 0), 760, 250, 96, false)
+    button('exit', 'Leave VR', x + (points ? 432 : 266), 760, 250, 96, false)
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
-    ctx.fillText(`Source: ${d.credit.text}`, x, 930)
+    if (points) ctx.fillText(`Source: ${d.credit.text}`, x, 930)
     if (tableOn()) {
       ctx.fillText('Map: © Mapbox © OpenStreetMap', x, 972)
     } else if (globeScene.tiles) {
@@ -738,7 +741,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     exit() { renderer.xr.getSession()?.end() },
     /** What the panels say. Cheap to call often: nothing is redrawn unless something changed. */
     setState(next) {
-      if (next.descriptor !== state.descriptor || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
+      if (next.descriptor !== state.descriptor || next.title !== state.title || next.pointsOn !== state.pointsOn || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
         || next.countText !== state.countText || next.live !== state.live || Math.abs((next.progress ?? 1) - state.progress) > 0.004) infoDirty = true
       if (next.selected !== state.selected || next.descriptor !== state.descriptor) cardDirty = true
       state = { ...state, ...next }

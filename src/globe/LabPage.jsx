@@ -36,8 +36,8 @@ export default function LabPage({ layer }) {
   const mains = [
     { site: '/quakes', name: 'Earthquakes', href: `${base}/vr?earth=mapbox`,
       what: 'Live quakes on the websites’ own map. In a headset press Enter VR: the left thumbstick zooms from the whole globe, to inside it, to the big curved screen.' },
-    { site: '/inmotion', name: 'Earth systems layers', href: `${base}/vr?earth=mapbox&layers=sst`,
-      what: '13 /inmotion layers and ship tracks, switched from the left panel or the Layers panel in VR. Opens with sea temperature on.' },
+    { site: '/inmotion', name: 'Earth systems layers', href: '/inmotion/vr',
+      what: '13 /inmotion layers and ship tracks, switched from the left panel or the Layers panel in VR. Opens with sea temperature on; earthquakes are a layer, off to start.' },
   ]
   const older = [
     { title: 'Curved screen, opened at a place', links: [

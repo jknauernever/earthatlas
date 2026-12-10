@@ -16,6 +16,7 @@
  *              the depth ramp from src/lib/seafloor.js.
  */
 import * as THREE from 'three'
+import { createLayerPlayer } from './layerPlayer.js'
 import { TileEarth } from './TileEarth.js'
 import { readLines } from './mvt.js'
 
@@ -140,6 +141,7 @@ function mapboxPainter(styleId) {
   paint.lend = async (w, h = w) => {
     await ready
     whole = true; busy = false
+    for (const id of gridOn) syncGrid(id)
     holder.style.width = `${w}px`; holder.style.height = `${h}px`
     map.resize()
     return map
@@ -149,50 +151,36 @@ function mapboxPainter(styleId) {
     holder.style.width = holder.style.height = `${SIZE}px`
     map.resize()
     whole = false
+    for (const id of gridOn) syncGrid(id)
   }
   /**
-   * Add /inmotion's sea temperature to the map itself, the way /inmotion does on its globe: the grid baked once into
-   * a whole-world mercator picture with the layer's own color ramp, draped under the labels.
+   * A grid layer on the map itself, for whole views (the curved screen): `canvas` is the layer player's picture of
+   * the moment on the clock (layerPlayer.js, /inmotion's own drawer), draped under the labels as /inmotion does.
+   * Tiles never carry grid layers: on the globe the same picture is laid over them (TileEarth.setOverlay), so time
+   * can move without repainting a tile.
    */
-  paint.addGrid = async (def) => {
+  const gridOn = new Set()
+  const syncGrid = (id) => { if (map.getLayer(`ea-grid-${id}`)) map.setLayoutProperty(`ea-grid-${id}`, 'visibility', whole && gridOn.has(id) ? 'visible' : 'none') }
+  paint.addGrid = async (def, canvas) => {
     const id = `ea-grid-${def.id}`
-    const [{ loadGridField }, { buildLut }, { loadLandMask, isLand }] = await Promise.all([import('../../systems/windField.js'), import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js')])
-    const water = def.scalar?.mask === 'water'
-    const [field, bits] = await Promise.all([loadGridField(def.dataset, def.expectKind), water ? loadLandMask().catch(() => null) : null])   // /inmotion's own land mask
     await ready
     if (gone || map.getSource(id)) return
-    const { min, max } = def.legend, lut = buildLut(def.stops, min, max), levels = lut.length / 4
-    const size = HEADSET ? 1024 : 2048
-    const c = document.createElement('canvas'); c.width = c.height = size
-    const ctx = c.getContext('2d'), img = ctx.createImageData(size, size), data = img.data
-    for (let y = 0; y < size; y++) {
-      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / size))) * 180) / Math.PI
-      for (let x = 0; x < size; x++) {
-        const lng = -180 + (360 * (x + 0.5)) / size
-        if (bits && isLand(bits, lng, lat)) continue
-        const v = field.sampleScalar(lng, lat)
-        if (!v) continue
-        const li = Math.round(((Math.min(max, Math.max(min, v.value)) - min) / (max - min)) * (levels - 1)) * 4, o = (y * size + x) * 4
-        data[o] = lut[li]; data[o + 1] = lut[li + 1]; data[o + 2] = lut[li + 2]; data[o + 3] = lut[li + 3]
-      }
-    }
-    ctx.putImageData(img, 0, 0)
-    if (gone || map.getSource(id)) return
-    map.addSource(id, { type: 'canvas', canvas: c, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
+    map.addSource(id, { type: 'canvas', canvas, animate: true, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
     const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     const under = map.getLayer('ea-tracks') ? 'ea-tracks' : firstSymbol          // ships stay on top of the wash
-    map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
-    blocks.clear()                                                               // tiles painted before this lack it
+    map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' }, paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
   }
+  paint.showGrid = (id, on) => { if (on) gridOn.add(id); else gridOn.delete(id); if (!gone) ready.then(() => { if (!gone) syncGrid(id) }) }
+  paint.redrawWhole = null                                                       // set by the curved screen while it has the map
   /**
    * Turn a catalog layer (layers/catalog.js) on or off on the map. Resolves when the map has it. A grid layer's
    * picture is built once and kept, so switching it back on is instant.
    */
   paint.setLayer = async (layer, on) => {
-    const ids = layer.kind === 'lines' ? ['ea-tracks', 'ea-tracks-salish'] : [`ea-grid-${layer.id}`]
+    const ids = ['ea-tracks', 'ea-tracks-hi', 'ea-tracks-salish']                 // grid layers go through the layer player
     await ready
     if (gone) return
-    if (on && !map.getLayer(ids[0])) await (layer.kind === 'lines' ? paint.addTracks() : paint.addGrid(layer.def))
+    if (on && !map.getLayer(ids[0])) await paint.addTracks()
     if (gone) return
     for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
     blocks.clear()
@@ -202,20 +190,26 @@ function mapboxPainter(styleId) {
     const info = await loadTracks()
     await ready
     if (gone || !info || map.getSource('ea-tracks')) return
-    // under the basemap's labels, as on /ships
-    const labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
-    map.addSource('ea-tracks', { type: 'vector', tiles: [window.location.origin + info.url('{z}', '{x}', '{y}')], minzoom: TRACK_ZOOMS[0], maxzoom: TRACK_ZOOMS[1] })
-    map.addLayer({ id: 'ea-tracks', type: 'line', source: 'ea-tracks', 'source-layer': 'tracks', ...(TRACK_KINDS ? { filter: ['in', ['get', 'kind'], ['literal', TRACK_KINDS]] } : {}),
-      layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
-    // The US tiles leave the Salish Sea to /ships' detailed tracks from zoom 9 (ShipsApp.jsx, SALISH_Z), so add
-    // those too: the newest month of the same tileset /ships reads.
+    // The same three layers /ships draws (ShipsApp.jsx, "US-wide tracks" and "Exact kinds"): US-wide lines below
+    // the hand-over zoom; from there up, US-wide lines that are not wholly inside the Salish Sea box, and /ships'
+    // detailed Salish tracks inside it. With kinds picked (tankers, as /ships opens) the hand-over is zoom 5
+    // (KIND_HANDOVER_Z), otherwise zoom 9 (SALISH_Z). Under the basemap's labels, as on /ships.
     const { default: src } = await import('../../ships/trackSource.json')
+    if (gone || map.getSource('ea-tracks')) return
+    const labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     const month = [...src.months].sort().pop()
-    if (gone || !month || map.getSource('ea-tracks-salish')) return
+    const hand = TRACK_KINDS ? 5 : 9
+    const kind = TRACK_KINDS ? ['in', ['get', 'kind'], ['literal', TRACK_KINDS]] : null
+    const [w, s, e, n] = src.bbox
+    const outsideSalish = ['!', ['within', { type: 'Polygon', coordinates: [[[w, s], [w, n], [e, n], [e, s], [w, s]]] }]]
+    const line = (id, source, sourceLayer, extra) => map.addLayer({ id, type: 'line', source, 'source-layer': sourceLayer, ...extra, layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
+    map.addSource('ea-tracks', { type: 'vector', tiles: [window.location.origin + info.url('{z}', '{x}', '{y}')], minzoom: src.us.minzoom, maxzoom: src.us.maxzoom })
+    if (!month) { line('ea-tracks', 'ea-tracks', src.us.sourceLayer, kind ? { filter: kind } : {}); blocks.clear(); return }
+    line('ea-tracks', 'ea-tracks', src.us.sourceLayer, { maxzoom: hand, ...(kind ? { filter: kind } : {}) })
+    line('ea-tracks-hi', 'ea-tracks', src.us.sourceLayer, { minzoom: hand, filter: kind ? ['all', kind, outsideSalish] : outsideSalish })
     map.addSource('ea-tracks-salish', { type: 'vector', tiles: [`${window.location.origin}/api/ship-tracks?t=${month}&v=${src.version}${import.meta.env.DEV ? '&dev=1' : ''}&z={z}&x={x}&y={y}`],
       minzoom: 5, maxzoom: 10, bounds: src.bbox })
-    map.addLayer({ id: 'ea-tracks-salish', type: 'line', source: 'ea-tracks-salish', 'source-layer': src.sourceLayer, minzoom: 9, ...(TRACK_KINDS ? { filter: ['in', ['get', 'kind'], ['literal', TRACK_KINDS]] } : {}),
-      layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
+    line('ea-tracks-salish', 'ea-tracks-salish', src.sourceLayer, { minzoom: hand, ...(kind ? { filter: kind } : {}) })
     blocks.clear()
   }
   paint.dispose = () => { gone = true; ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
@@ -400,7 +394,8 @@ export function tilesFromUrl(scene, site = null) {
   if (on.includes('seafloor')) painters.push(paintSeafloor)
   if (on.includes('tracks')) painters.push(paintTracks)
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
-  if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status; earth.mapbox = mapbox }
+  const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 
@@ -413,9 +408,11 @@ export function tilesFromUrl(scene, site = null) {
     if (!mapbox || !layer || loading.has(id) || shown.has(id) === want) return
     loading.add(id); tell()
     try {
-      await mapbox.setLayer(layer, want)
+      if (layer.kind === 'lines') {
+        await mapbox.setLayer(layer, want)
+        if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it
+      } else await player.setLayer(layer.def, want)
       if (want) shown.add(id); else shown.delete(id)
-      if (alive) earth.setPainters(earth.painters)                 // tiles already painted lack (or still have) it
     } catch (e) { console.warn(`[globe] layer ${id} failed:`, e) }
     loading.delete(id)
     if (!alive) return
@@ -435,6 +432,7 @@ export function tilesFromUrl(scene, site = null) {
   return {
     earth,
     mapbox,
+    player,
     ready,
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),
@@ -448,6 +446,6 @@ export function tilesFromUrl(scene, site = null) {
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
       return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers]
     },
-    dispose() { alive = false; heard.clear(); mapbox?.dispose() },
+    dispose() { alive = false; heard.clear(); player?.dispose(); mapbox?.dispose() },
   }
 }

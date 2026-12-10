@@ -178,8 +178,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const x = 64, w = W - 128
     ctx.textBaseline = 'alphabetic'
     const points = state.pointsOn !== false             // a layers-first site may have its point layer off
+    const clock = points || state.hasClock              // a layer with a history brings the player with it
     ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(state.title || d.title, x, 122)
-    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(points ? state.countText : 'Switch layers on the panel to your left', x, 182)
+    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(clock ? state.countText : 'Switch layers on the panel to your left', x, 182)
     // the map zoom level, small, as on the websites' maps
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `600 26px ${FONT}`; ctx.textAlign = 'right'
     ctx.fillText(`z${shownZoom.toFixed(1)}`, 984, 76); ctx.textAlign = 'left'
@@ -214,7 +215,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     }
     ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = `400 32px ${FONT}`
     ctx.fillText(`Larger circle, larger ${(d.value_label || 'value').toLowerCase()}`, cx + 6, 436)
-
+    }
+    if (clock) {
     // the time on show, and where it sits in the span
     ctx.fillStyle = '#fff'; ctx.font = `700 42px ${FONT}`; ctx.fillText(state.timeLabel, x, 556)
     ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(ctx, x, 588, w, 12, 6); ctx.fill()
@@ -226,8 +228,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     for (const sp of [1, 2, 4]) { button(`speed:${sp}`, `${sp}×`, sx, 640, 122, 96, state.speed === sp); sx += 136 }
     button('now', 'Now', x, 760, 150, 96, state.live)             // lit while showing the newest data
     }
-    button('north', 'North up', x + (points ? 166 : 0), 760, 250, 96, false)
-    button('exit', 'Leave VR', x + (points ? 432 : 266), 760, 250, 96, false)
+    button('north', 'North up', x + (clock ? 166 : 0), 760, 250, 96, false)
+    button('exit', 'Leave VR', x + (clock ? 432 : 266), 760, 250, 96, false)
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     if (points) ctx.fillText(`Source: ${d.credit.text}`, x, 930)
@@ -746,7 +748,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     exit() { renderer.xr.getSession()?.end() },
     /** What the panels say. Cheap to call often: nothing is redrawn unless something changed. */
     setState(next) {
-      if (next.descriptor !== state.descriptor || next.title !== state.title || next.pointsOn !== state.pointsOn || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
+      if (next.descriptor !== state.descriptor || next.title !== state.title || next.pointsOn !== state.pointsOn || next.hasClock !== state.hasClock || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
         || next.countText !== state.countText || next.live !== state.live || Math.abs((next.progress ?? 1) - state.progress) > 0.004) infoDirty = true
       if (next.pointsOn !== state.pointsOn || next.descriptor !== state.descriptor) layersDirty = true
       if (next.selected !== state.selected || next.descriptor !== state.descriptor) cardDirty = true

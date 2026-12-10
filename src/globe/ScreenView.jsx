@@ -31,6 +31,7 @@ import { createScreenOutput } from './outputs/screen.js'
 import { capFeatures, formatValue, rampColor } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import { tilesFromUrl } from './tiles/proofLayers.js'
+import TransportBar from '../systems/TransportBar.jsx'          // /inmotion's own time bar, fed by its replay clock
 import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import s from './Globe.module.css'
 
@@ -101,6 +102,11 @@ export default function ScreenView({ layer, site = null }) {
   // What the headset's own frame loop reads and calls (it cannot wait for a React render)
   const xr = useRef({ t: null, synced: 0 })
   const liveRef = useRef({})
+  // Time for the catalog's grid layers: /inmotion's replay clock (proof.player, tiles/layerPlayer.js). It owns the
+  // time bar while the point layer is off; with earthquakes on, the bar is theirs and the layers rest at now.
+  const [layerClock, setLayerClock] = useState(null)
+  const [clockTick, setClockTick] = useState(0)
+  const clockRef = useRef(null)
 
   // ─── The scene and its screen output (made once) ──────────────────────────
   useEffect(() => {
@@ -118,10 +124,10 @@ export default function ScreenView({ layer, site = null }) {
         startAt: AT,
         layers: proof?.mapbox ? proof : null,            // the catalog's layers, switchable from the VR panel
         onSession: (on) => { xr.current.t = null; setInVR(on) },
-        onTogglePlay: () => liveRef.current.toggle(),
+        onTogglePlay: () => (clockRef.current ? clockRef.current.toggle() : liveRef.current.toggle()),
         onTogglePoints: () => setOn((v) => !v),          // the Earthquakes switch on the VR Layers panel
-        onSpeed: (x) => setSpeed(x),
-        onLive: () => liveRef.current.goLive(),
+        onSpeed: (x) => (clockRef.current ? clockRef.current.setSpeed(x) : setSpeed(x)),
+        onLive: () => (clockRef.current ? clockRef.current.toLive() : liveRef.current.goLive()),
         tick: (ms) => liveRef.current.tick(ms),
       } })
     outputRef.current = output
@@ -230,11 +236,35 @@ export default function ScreenView({ layer, site = null }) {
 
   const label = timeLabel({ at: t / 1000, hours: windowMs / HOUR, timeZone: LOCAL_ZONE })
   const shownText = live ? `${count(shown)} shown from the past ${days(d.default_window_days)}` : `${count(shown)} shown from these ${d.playback.trail_hours} hours`
+  useEffect(() => {
+    const player = proof?.player
+    if (!player) return undefined
+    let last = 0
+    const hear = () => {
+      setLayerClock(player.controller)
+      const now = performance.now()
+      if (now - last > 200) { last = now; setClockTick((n) => n + 1) }      // the VR panel's readout, a few times a second
+    }
+    hear()
+    return player.subscribe(hear)
+  }, [proof])
+  const rc = !on ? layerClock : null
+  clockRef.current = rc
+  useEffect(() => { if (on && layerClock && !layerClock.atLive) layerClock.toLive() }, [on, layerClock])
+
   // The headset's panels say the same things as this page's panel and time bar.
   useEffect(() => {
-    outputRef.current?.headset.setState({ title, pointsOn: on, descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
+    if (rc) {
+      const meta = rc.tape.metaAt(rc.t), day = new Date(meta.valid_ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      const hm = new Date(meta.valid_ms).toISOString().slice(11, 16)
+      outputRef.current?.headset.setState({ title, pointsOn: false, hasClock: true, descriptor: d, playing: rc.playing, speed: rc.speed,
+        timeLabel: rc.daily ? day : `${day} · ${hm} UTC`, countText: `${proof.player.lead?.name || 'Layers'} over time`,
+        progress: (rc.t - rc.windowStart) / Math.max(1, rc.end_ms - rc.windowStart), live: rc.atLive, selected })
+      return
+    }
+    outputRef.current?.headset.setState({ title, pointsOn: on, hasClock: false, descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
       progress: (t - min) / spanMs, live, selected })
-  }, [d, title, on, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR])
+  }, [d, title, on, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR, rc, clockTick, proof])
 
   const [lo, hi] = d.value_range
   const stops = [[lo, rampColor(d.color_ramp, lo)], ...d.color_ramp.filter(([v]) => v > lo && v < hi), [hi, rampColor(d.color_ramp, hi)]]
@@ -266,6 +296,7 @@ export default function ScreenView({ layer, site = null }) {
         onStep={(dir, big) => seek(t + dir * (big ? DAY : 6 * HOUR))} stepTitle="six hours"
         min={min} max={now} step={60000} value={t} onSeek={seek} windowMs={windowMs}
         groups={[speedGroup(speed, setSpeed)]} />}
+      {rc && <TransportBar controller={rc} shifted={!isMobile} sourceName={proof.player.lead?.sourceName || proof.player.lead?.name || ''} sourceUrl={proof.player.lead?.sourceUrl} />}
 
       <SiteBrand styles={s}>
         <span className={s.subBadge}>{title} · 3D</span>

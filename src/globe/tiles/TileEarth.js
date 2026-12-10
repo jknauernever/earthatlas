@@ -59,6 +59,8 @@ const FRAG = /* glsl */ `
   uniform float uWash;       // the wash's opacity; 0 = no wash
   uniform vec4 uGridGeo;     // lon0, dLon, lat0, dLat in degrees
   uniform vec2 uGridSize;    // columns, rows
+  uniform sampler2D uOver;   // a whole-world web-mercator picture laid over the tiles (a layer at one moment in time)
+  uniform float uOverOn;
   varying vec2 vUv;
   varying vec2 vLL;
   void main() {
@@ -74,6 +76,11 @@ const FRAG = /* glsl */ `
           color = mix(color, wash, uWash * smoothstep(0.25, 0.6, g.g));
         }
       }
+    }
+    if (uOverOn > 0.5 && abs(vLL.y) < 1.4844) {
+      float my = 0.5 + log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307;
+      vec4 over = texture2D(uOver, vec2(vLL.x / 6.283185307 + 0.5, my));
+      color = mix(color, over.rgb, over.a);
     }
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
@@ -124,7 +131,7 @@ export class TileEarth {
     blank.needsUpdate = true
     this.blank = blank
     this.shared = {
-      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 },
+      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 },
       uGridGeo: { value: new THREE.Vector4(0, 1, 0, 1) }, uGridSize: { value: new THREE.Vector2(1, 1) },
     }
     this.tiles = new Map()
@@ -180,6 +187,13 @@ export class TileEarth {
     s.uGrid.value = wash.texture; s.uLut.value = wash.lut; s.uWash.value = wash.opacity
     s.uGridGeo.value.set(wash.geo.lon0, wash.geo.dLon, wash.geo.lat0, wash.geo.dLat)
     s.uGridSize.value.set(wash.geo.nLon, wash.geo.nLat)
+    this.onChange()
+  }
+
+  /** A whole-world web-mercator picture (north at the top) laid over every tile, or null. */
+  setOverlay(texture) {
+    this.shared.uOver.value = texture || this.blank
+    this.shared.uOverOn.value = texture ? 1 : 0
     this.onChange()
   }
 

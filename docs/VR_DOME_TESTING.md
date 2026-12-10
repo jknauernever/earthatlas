@@ -503,3 +503,26 @@ it is called "Earth systems", opens on the websites' map with sea temperature on
 more dataset, off to start, as /inmotion itself does. With earthquakes off the time bar is hidden and the VR main
 panel shows only North up and Leave VR. `/inmotion/dome` says "not built yet". `/inmotion` itself is untouched.
 The test hub (`/quakes/lab`) leads with one link per subsite; older versions are a small list at its foot.
+
+## Time for the layers: /inmotion's own player
+
+The grid layers play through time with /inmotion's player, not a second one (Josh, 2026-12-10):
+
+- `src/systems/tape.js` (`TapeField`) loads a layer's history; `src/systems/replay.js` (`ReplayController`) is the
+  clock; `src/systems/tapeWarpGL.js` draws any moment; `src/systems/TransportBar.jsx` is the time bar on the page.
+- `src/globe/tiles/layerPlayer.js` is the only new code: it hands the clock's frames to the drawer and puts the
+  picture on the tiled Earth (`TileEarth.setOverlay`) and on the map the curved screen borrows.
+- A layer opens parked at now. Play runs its window three times, then parks at now again, as on /inmotion.
+- One clock drives every layer that is on; the first one switched on sets the range.
+- In VR the main panel shows the date, Play, speed and Now whenever a layer is on. A or X also plays.
+- With Earthquakes on, the time bar is theirs and the layers rest at now.
+- Grid layers are laid over the tiles, so on the globe they sit over the map's labels (on the curved screen they
+  sit under the labels, as on /inmotion).
+
+Try: `/inmotion/vr?layers=waves`, press Play.
+
+## Ship tracks follow /ships
+
+The track layers are the same three /ships draws (`ShipsApp.jsx`): US-wide lines below the hand-over zoom; above
+it, US-wide lines not wholly inside the Salish Sea box plus the detailed Salish Sea tracks inside it. With
+tankers picked the hand-over is zoom 5, as on /ships.

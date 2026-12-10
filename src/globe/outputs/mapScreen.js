@@ -139,7 +139,8 @@ export function createMapScreen({ rig, mapbox }) {
       uniforms.uHas.value = 0
       mesh.visible = true
       map = await mapbox.lend(MAP_W, MAP_H)
-      if (!opening) { mapbox.takeBack(); map = null; return }      // closed while the map was being borrowed
+      if (!opening) { mapbox.takeBack(); map = null; return }
+      mapbox.redrawWhole = () => { drawing = true; map?.triggerRepaint() }       // a layer's time moved
       map.on('render', onRender); map.on('idle', onIdle)
       texture = new THREE.CanvasTexture(map.getCanvas())
       texture.colorSpace = THREE.SRGBColorSpace
@@ -155,6 +156,7 @@ export function createMapScreen({ rig, mapbox }) {
       if (!active) return
       active = false
       map.off('render', onRender); map.off('idle', onIdle)
+      mapbox.redrawWhole = null
       mapbox.takeBack()
       map = null
       uniforms.uMap.value = null; uniforms.uHas.value = 0

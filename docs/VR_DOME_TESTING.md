@@ -290,27 +290,30 @@ level with the markers. Zoom used to measure to radius 1, so far in, the map sat
 zoomed on and the picture stopped getting closer near z12. Anything that measures closeness to the surface uses
 `GlobeScene.surfaceRadius`.
 
-## The map table: the close-in stage
+## The big curved screen: the close-in stage
 
 Zoomed in past about z10.5 on the websites' map (`earth=mapbox`), the view fades from the inside of the globe to a
-flat map on a table in front of you, 2.4 m across at waist height. Close in, a globe is the wrong shape: the place
-you are looking at is a patch of wall and the rest of the planet curves away around you.
+flat map on a very large curved screen: it wraps 180 degrees around you at 2.6 m, about 8 m along the curve and
+3.3 m tall, from the floor to well overhead. Close in, a globe is the wrong shape: the place you are looking at is
+a patch of wall and the rest of the planet curves away around you. (A waist-high map table was tried first and
+dropped; Josh, 10 Dec 2026: it should feel like a big projection of the data, with some curve.)
 
 - **Left stick** zooms on the spot the left controller points at (to z21). Pull back past about z8.5 and you are
-  back inside the globe, with the table's center straight ahead.
+  back inside the globe, with the screen's center straight ahead.
 - **A held grip or left trigger** drags the map with your hand. **Right stick** slides it.
-- **A or X** plays; the panels stay beside you. Quakes are not drawn on the table yet.
+- **A or X** plays; the panels stay beside you. Quakes are not drawn on the screen yet.
+- `curve=120` (any 40 to 300) in the address changes how far it wraps, to compare.
 
-What is on the table is one whole view drawn by the hidden Mapbox map, with every layer that map has (the proof's
+What is on the screen is one whole view drawn by the hidden Mapbox map, with every layer that map has (the proof's
 ship tracks are a real Mapbox layer on it). The map redraws a few times a second while you move and once when you
-stop; in between, the table slides and scales the picture it has, so it can look soft for a moment.
+stop; in between, the screen slides and scales the picture it has, so it can look soft for a moment.
 
-To open straight onto the table, add `at=lon,lat,zoom` (zoom 9 or more), for example
-`/quakes/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,13`. This is how a regional site such as `/shoreline`
-would start. Without `earth=mapbox` there is no table and zoom stays on the globe.
+To open straight onto the screen, add `at=lon,lat,zoom` (zoom 9 or more), for example
+`/quakes/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`. This is how a regional site such as `/shoreline`
+would start. Without `earth=mapbox` there is no screen and zoom stays on the globe.
 
 Checked in the Chrome emulator (10 Dec 2026): hand-off in and out, zoom, slide, direct open. Not yet on a headset:
-how fast the map redraws there, and whether labels read at table distance. Code: `outputs/mapTable.js`.
+how fast the map redraws there, sharpness across 180 degrees, and comfort. Code: `outputs/mapScreen.js`.
 
 ## The zoom level readout
 

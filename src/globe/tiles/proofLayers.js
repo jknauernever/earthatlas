@@ -73,7 +73,7 @@ function mapboxPainter(styleId) {
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
   let map = null, holder = null, lastRender = 0, busy = false
-  let whole = false                  // the map is lent out to draw one whole view (the VR map table); no tiles meanwhile
+  let whole = false                  // the map is lent out to draw one whole view (the VR map screen); no tiles meanwhile
   const stats = { blocks: 0, ms: 0, timeouts: 0, pumps: 0, stage: 'starting', error: '' }
   const ready = (async () => {
     const mapboxgl = (await import('mapbox-gl')).default
@@ -132,13 +132,13 @@ function mapboxPainter(styleId) {
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
   /**
-   * Lend the map out to draw one whole view at `px` pixels square (the VR map table), and take it back. While lent,
+   * Lend the map out to draw one whole view of `w` by `h` pixels (the VR map screen), and take it back. While lent,
    * no tiles are painted. Returns the Mapbox map; the borrower moves it, draws it and reads its canvas.
    */
-  paint.lend = async (px) => {
+  paint.lend = async (w, h = w) => {
     await ready
     whole = true; busy = false
-    holder.style.width = holder.style.height = `${px}px`
+    holder.style.width = `${w}px`; holder.style.height = `${h}px`
     map.resize()
     return map
   }

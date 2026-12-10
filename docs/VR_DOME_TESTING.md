@@ -265,14 +265,21 @@ In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and mov
 grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
 headset's own menu button also leaves VR.
 
-## Zoom inside the Earth, in VR
+## Zoom in VR: one control from the whole globe to street level
 
-Standing inside the Earth, push the **left thumbstick forward** to zoom in on the spot the left controller points
-at, and pull it back to zoom out. The globe grows around that spot, so the spot stays a few metres away while
-everything on it gets larger: up to 3 times with the ordinary Earth, 40 times with the tiled Earth. Turning slows
-down as you zoom in. **North up** (panel button, or a thumbstick pressed in) also returns you to the center at
-full size. The right thumbstick still turns and tilts; the left one turns left and right. Checked in the Chrome
-emulator (10 Dec 2026); not yet on a headset.
+The **left thumbstick** zooms, forward in and back out, on the spot the left controller points at.
+
+- Zoomed out, the globe floats in front of you and the stick makes it larger or smaller.
+- Zoom in past its largest size and you are **inside** it, the place you pointed at straight ahead.
+- Keep going and the surface grows around that spot, which stays a few metres away: 3 times with the ordinary
+  Earth, 36 with NASA tiles, about 9,000 (street level) with the Mapbox-painted map.
+- Zoom back out past full size and you are **outside** again, that place facing you.
+
+The change between outside and inside is a short dip to dark: the surface cannot pass through your head, and
+inside the map is mirrored so it reads correctly. It leaves the Earth north-up. After a change the stick must
+come back to the middle before it zooms again. Turning slows as you zoom in. **North up** (panel, or a thumbstick
+pressed in) also returns you to the center at full size. The right thumbstick turns and tilts. Checked in the
+Chrome emulator (10 Dec 2026).
 
 ## The headset on localhost, over a USB cable
 
@@ -317,6 +324,7 @@ and is under "Proof" on the test hub. It is not a finished view.
 | Add to the address | What it does |
 |---|---|
 | `earth=tiles` | The tiled Earth: NASA Blue Marble as tiles (NASA GIBS, no key, sharp to about 600 m a pixel) |
+| `earth=mapbox` | The same, painted by a hidden Mapbox map in the websites' own style (satellite with labels), to street level. `style=dark`, `light` or `streets` picks another. A test of matching the sites exactly |
 | `layers=sst` | /inmotion's sea temperature, the newest day, as a color wash drawn live on the graphics card |
 | `layers=tracks` | /ships' US-wide ship tracks for the newest month, the same tiles /ships uses |
 | `layers=seafloor` | The shared seafloor depth and shading tiles, colored in the browser |
@@ -333,6 +341,16 @@ What to check in the headset, with **Show the frame rate** ticked on the hub:
 - the frame rate standing still, while turning the world, and while new tiles are loading (the likeliest stutter)
 - whether the imagery looks sharp enough, and whether the ship tracks stay readable
 - whether it holds up with all three layers on
+
+The Mapbox-painted map (`earth=mapbox`): one Mapbox map, off screen, is moved to a block of 4 by 4 tiles, and
+once it has finished drawing, the tiles are cut from its picture. It counts as one Mapbox map load, like opening
+a site, with no charge per tile. On the Mac a view settles in a few seconds. Open questions: whether it keeps up
+in a headset (the page's animation clock stops in VR, so the viewer draws the map by hand each frame), and
+Mapbox's terms for showing its map this way, which have not been checked. On the screen globe, zoom still stops
+about 25 km up, because the quake markers float that high; VR and the dome go to street level.
+
+Fine tiles (level 10 and up) are drawn as small flat patches placed relative to the eye, so the picture does not
+shimmer when zoomed far in.
 
 Known limits of the proof: no playback for sea temperature, no legend for the sample layers (their sources are on
 the credit line), tracks are one month and one color, tiles are painted on the main thread, and zoom stops at

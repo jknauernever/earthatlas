@@ -309,7 +309,7 @@ export default function ScreenView({ layer }) {
 
       <div className={s.creditLine}>
         {d.title}: {credit} · {proof ? null : <>Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a></>}
-        {proof && proof.credits.map((c) => <span key={c.name}>{c.name === 'Earth image' ? '' : ' · '}{c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
+        {proof && proof.credits.map((c) => <span key={c.name}>{c.name === 'Map' ? '' : ' · '}{c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
       </div>
     </div>
   )

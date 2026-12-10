@@ -294,7 +294,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   ro.observe(container)
   layout()
 
-  const zoomMax = globeScene.tiles ? TILED_ZOOM_MAX : ZOOM_MAX
+  const zoomMax = globeScene.tiles ? TILED_ZOOM_MAX * 2 ** Math.max(0, globeScene.tiles.maxZoom - 10) : ZOOM_MAX
   // ─── The globe on the dome ────────────────────────────────────────────────
   const view = { el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
     size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, zoomMax), auto: !!options.rotate }

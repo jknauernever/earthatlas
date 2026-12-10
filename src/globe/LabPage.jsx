@@ -51,14 +51,15 @@ export default function LabPage({ layer }) {
         { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'the dome picture as it looks from a seat' },
         { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'the floating-globe version' },
       ] },
-    // A test of the approach, not a finished view (docs/VR_DOME_TESTING.md, "The tiled-Earth proof").
-    { where: 'Proof: a sharp, tiled Earth', hint: 'Imagery that sharpens as you zoom, with sample layers from /inmotion and /ships. For measuring in the headset.',
-      main: { name: 'Sea temperature and ship tracks', href: `${base}/vr?earth=tiles&layers=sst,tracks`, what: 'The globe on this screen; in a headset press Enter VR to stand inside it. Zoom in on a US coast to see the tracks sharpen.' },
+    // Tests of the approach, not finished views (docs/VR_DOME_TESTING.md, "The tiled-Earth proof").
+    { where: 'Proof: a sharp, tiled Earth', hint: 'A map that sharpens as you zoom, to street level. In a headset the left thumbstick zooms: out to a globe in front of you, in until you are inside it, and on down to streets.',
+      main: { name: 'The websites’ own map', href: `${base}/vr?earth=mapbox&layers=tracks`, what: 'Painted by the same Mapbox map the sites use (satellite with labels), plus ship tracks. Press Enter VR in a headset.' },
       more: [
+        { name: 'Dark map', href: `${base}/vr?earth=mapbox&style=dark&layers=tracks`, what: 'the dark style /quakes uses' },
+        { name: 'Sea temperature and ship tracks', href: `${base}/vr?earth=tiles&layers=sst,tracks`, what: 'NASA imagery, zooms less far' },
         { name: 'Seafloor depth and ship tracks', href: `${base}/vr?earth=tiles&layers=seafloor,tracks`, what: 'depth tiles colored in the browser' },
-        { name: 'Imagery only', href: `${base}/vr?earth=tiles`, what: 'the tiled Earth with no extra layers' },
         { name: 'All three layers', href: `${base}/vr?earth=tiles&layers=sst,tracks,seafloor`, what: 'the heaviest case' },
-        { name: 'On the dome', href: `${base}/dome?preview=1&earth=tiles&layers=sst,tracks`, what: 'the dome preview with the tiled Earth' },
+        { name: 'On the dome', href: `${base}/dome?preview=1&earth=mapbox&layers=tracks`, what: 'the dome preview with the websites’ map' },
       ] },
   ]
   return (

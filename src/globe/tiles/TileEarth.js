@@ -23,11 +23,19 @@ import * as THREE from 'three'
 const TILE_PX = 256
 const MIN_Z = 2                    // 16 tiles: always loaded, the backdrop for everything finer
 const SEGMENTS = 24
+// Zoomed far in, the graphics card's numbers are too coarse to place a point on a planet-sized sphere: the picture
+// would shimmer. So a tile at this level or finer is a small flat patch whose corners are measured from its own
+// center, and the patch is placed at that center. The placing is done in full precision, relative to the eye.
+// A tile this small is flat to well under one of its own pixels.
+const FLAT_Z = 10
+const INSIDE_RADIUS = 1.004         // seen from inside: level with the markers, which are drawn over the tiles
 const HEADSET = /OculusBrowser|Quest|Pico/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent)
 
 const VERT = /* glsl */ `
   uniform vec3 uTile;        // x, y, tiles across at this zoom
   uniform float uRadius;
+  uniform float uFlat;       // 1 = a fine tile: a small patch placed at its own center (see FLAT_Z)
+  uniform vec3 uSW; uniform vec3 uSE; uniform vec3 uNW; uniform vec3 uNE;   // its corners, measured from that center
   varying vec2 vUv;
   varying vec2 vLL;          // longitude, latitude in radians
   const float PI = 3.141592653589793;
@@ -38,8 +46,10 @@ const VERT = /* glsl */ `
     float t = PI * (1.0 - 2.0 * m.y);
     float lat = atan(0.5 * (exp(t) - exp(-t)));
     vLL = vec2(lon, lat);
-    float c = cos(lat);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(vec3(c * cos(lon), sin(lat), -c * sin(lon)) * uRadius, 1.0);
+    vec3 p;
+    if (uFlat > 0.5) p = mix(mix(uSW, uSE, uv.x), mix(uNW, uNE, uv.x), uv.y);
+    else { float c = cos(lat); p = vec3(c * cos(lon), sin(lat), -c * sin(lon)); }
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p * uRadius, 1.0);
   }
 `
 const FRAG = /* glsl */ `
@@ -70,6 +80,7 @@ const FRAG = /* glsl */ `
   }
 `
 
+const ZERO = new THREE.Vector3()
 const latOf = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n)))
 const unit = (lon, lat, out) => out.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon))
 
@@ -81,6 +92,7 @@ class Tile {
     const lon0 = (x / n) * 2 * Math.PI - Math.PI, lon1 = ((x + 1) / n) * 2 * Math.PI - Math.PI
     const latN = latOf(y, n), latS = latOf(y + 1, n), latC = latOf(y + 0.5, n)
     this.center = unit((lon0 + lon1) / 2, latC, new THREE.Vector3())
+    if (z >= FLAT_Z) this.corners = [[lon0, latS], [lon1, latS], [lon0, latN], [lon1, latN]].map(([lo, la]) => unit(lo, la, new THREE.Vector3()).sub(this.center))
     const c = new THREE.Vector3()
     let rho = 0
     for (const [lo, la] of [[lon0, latN], [lon1, latN], [lon0, latS], [lon1, latS]]) rho = Math.max(rho, this.center.angleTo(unit(lo, la, c)))
@@ -95,6 +107,7 @@ class Tile {
 
 export class TileEarth {
   constructor({ globe, painters = [], onChange, maxZoom = 10, budget } = {}) {
+    this.onFrame = null                                    // called once a frame (a painter that needs driving)
     this.globe = globe
     this.painters = painters
     this.onChange = onChange || (() => {})
@@ -142,8 +155,8 @@ export class TileEarth {
   /** Inside view: the surface is seen from within, and drawn just beyond the markers. */
   setInside(on) {
     this.inside = !!on
-    this.shared.uRadius.value = on ? 1.012 : 1
-    for (const t of this.tiles.values()) if (t.mesh) { t.mesh.material.side = on ? THREE.BackSide : THREE.FrontSide; t.mesh.material.needsUpdate = true }
+    this.shared.uRadius.value = on ? INSIDE_RADIUS : 1
+    for (const t of this.tiles.values()) if (t.mesh) { if (t.corners) t.mesh.position.copy(t.center).multiplyScalar(this.shared.uRadius.value); t.mesh.material.side = on ? THREE.BackSide : THREE.FrontSide; t.mesh.material.needsUpdate = true }
   }
 
   /** Where the viewer is and looks, in world space. `gaze` null = looks every way. `pxPerRad`: screen pixels per radian of view. */
@@ -248,6 +261,7 @@ export class TileEarth {
       this.painted.push(t)
     } catch {
       t.status = 'error'
+      setTimeout(() => { if (t.status === 'error') t.status = 'new' }, 4000)   // try again later
     } finally {
       this.loading--
     }
@@ -260,11 +274,13 @@ export class TileEarth {
     texture.anisotropy = HEADSET ? 2 : 4
     const material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false,
       side: this.inside ? THREE.BackSide : THREE.FrontSide,
-      uniforms: { uTile: { value: new THREE.Vector3(t.x, t.y, 2 ** t.z) }, uMap: { value: texture }, ...this.shared } })
+      uniforms: { uTile: { value: new THREE.Vector3(t.x, t.y, 2 ** t.z) }, uMap: { value: texture }, uFlat: { value: t.corners ? 1 : 0 },
+        uSW: { value: t.corners?.[0] || ZERO }, uSE: { value: t.corners?.[1] || ZERO }, uNW: { value: t.corners?.[2] || ZERO }, uNE: { value: t.corners?.[3] || ZERO }, ...this.shared } })
     // its own small geometry, so each patch carries its real bounds and is culled per camera (a dome draws six views)
     const geometry = this.plane.clone()
-    geometry.boundingSphere = new THREE.Sphere(t.center.clone().multiplyScalar(1.012), t.reach * 1.02 + 0.02)
+    geometry.boundingSphere = t.corners ? new THREE.Sphere(new THREE.Vector3(), t.reach * 1.05) : new THREE.Sphere(t.center.clone(), t.reach * 1.02 + 0.02)
     const mesh = new THREE.Mesh(geometry, material)
+    if (t.corners) mesh.position.copy(t.center).multiplyScalar(this.shared.uRadius.value)
     mesh.renderOrder = 0.5 + t.z * 0.01                    // finer tiles over coarser ones; all under the markers
     mesh.visible = false
     this.group.add(mesh)
@@ -277,6 +293,7 @@ export class TileEarth {
 
   /** Once a frame. */
   update() {
+    this.onFrame?.()
     let changed = false
     for (let i = 0; i < (HEADSET ? 1 : 3) && this.painted.length; i++) { this._adopt(this.painted.shift()); changed = true }
     const now = performance.now()

@@ -2,6 +2,7 @@
  * The tiled-Earth proof: sharp imagery plus one sample layer of three kinds, switched on from the address.
  *
  *   ?earth=tiles                       the tiled Earth (NASA imagery, sharper as you zoom)
+ *   ?earth=mapbox[&style=dark]         the same, painted by a hidden Mapbox map in the websites' own style, to street level
  *   &layers=sst,tracks,seafloor        any of: sea temperature wash, one month of US ship tracks, seafloor depth
  *
  * This exists to measure the approach in a headset before the real build (Josh, 2026-12-10). It reads the same
@@ -58,6 +59,69 @@ export const IMAGERY = {
   credit: { text: 'NASA Blue Marble, served by NASA GIBS', url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api' },
 }
 const paintImagery = (ctx, tile, size) => drawFrom(ctx, IMAGERY.url, IMAGERY.maxZoom, tile, size)
+
+// ─── Imagery painted by a hidden Mapbox map ──────────────────────────────────
+// A test of matching the websites exactly (Josh, 10 Dec 2026): the same Mapbox map engine and style the sites use,
+// kept off screen at one tile's size. For each tile it is moved to that tile and, once it has finished drawing,
+// its picture is copied in. One map, one tile at a time. It counts as one Mapbox map load, like opening a site.
+const MAPBOX_STYLES = { satellite: 'mapbox://styles/mapbox/satellite-streets-v12', dark: 'mapbox://styles/mapbox/dark-v11',
+  light: 'mapbox://styles/mapbox/light-v11', streets: 'mapbox://styles/mapbox/streets-v12' }
+const MAPBOX_CREDIT = { text: '© Mapbox © OpenStreetMap', url: 'https://www.mapbox.com/about/maps/' }
+function mapboxPainter(styleId) {
+  // The map draws a block of 4 by 4 tiles at a time (1,024 pixels square) and each tile is cut from it: one wait
+  // for the map serves 16 tiles, and neighbors are instant.
+  const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
+  let map = null, lastRender = 0, busy = false
+  const stats = { blocks: 0, ms: 0 }
+  const ready = (async () => {
+    const mapboxgl = (await import('mapbox-gl')).default
+    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN
+    const el = document.createElement('div')
+    el.setAttribute('aria-hidden', 'true')
+    el.style.cssText = `position:fixed;left:-${SIZE * 2}px;top:0;width:${SIZE}px;height:${SIZE}px;pointer-events:none;`
+    document.body.appendChild(el)
+    map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
+      interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
+    map.on('render', () => { lastRender = performance.now() })
+    await new Promise((res) => map.once('load', res))
+    return el
+  })()
+  const settled = () => new Promise((res) => { const t = setTimeout(res, 6000); map.once('idle', () => { clearTimeout(t); res() }) })
+  const blocks = new Map()          // "z/bx/by" → Promise<ImageBitmap | null>, most recently used last
+  let chain = Promise.resolve()
+  function block(z, bx, by) {
+    const key = `${z}/${bx}/${by}`
+    let p = blocks.get(key)
+    if (p) { blocks.delete(key); blocks.set(key, p); return p }
+    p = (chain = chain.then(async () => {
+      await ready
+      const t0 = performance.now(), n = 2 ** z / ACROSS                 // blocks across the world at this level
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (by + 0.5)) / n))) * 180) / Math.PI
+      busy = true
+      // tiles of 256 pixels at level z are Mapbox zoom z-1, so the 1,024-pixel view is exactly this block
+      map.jumpTo({ center: [((bx + 0.5) / n) * 360 - 180, lat], zoom: z - 1, bearing: 0, pitch: 0 })
+      await settled()
+      busy = false
+      const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
+      stats.blocks++; stats.ms += performance.now() - t0
+      return image
+    }).catch(() => { busy = false; return null }))
+    blocks.set(key, p)
+    if (blocks.size > 14) { const [old, gone] = blocks.entries().next().value; blocks.delete(old); gone.then((img) => img?.close()) }
+    return p
+  }
+  const paint = async (ctx, tile, size) => {
+    const image = await block(tile.z, Math.floor(tile.x / ACROSS), Math.floor(tile.y / ACROSS))
+    if (!image) throw new Error('map tile not painted')
+    try { ctx.drawImage(image, (tile.x % ACROSS) * TILE, (tile.y % ACROSS) * TILE, TILE, TILE, 0, 0, size, size) } catch { throw new Error('map tile released') }
+  }
+  // In a headset the page's own animation clock stops while VR is showing, and the map draws on that clock.
+  // So while a block is waiting, the viewer's frame loop draws the map by hand.
+  paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { map._render(performance.now()) } catch { /* next frame */ } } }
+  paint.stats = stats
+  paint.dispose = () => { ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
+  return paint
+}
 
 // ─── Seafloor depth and shading ──────────────────────────────────────────────
 // The depth ramp of src/lib/seafloor.js (DEPTH_RAMP): depth in meters → color. Shading: 180 = flat.
@@ -213,21 +277,25 @@ export const PROOF_LAYERS = {
   seafloor: { name: 'Seafloor depth', credit: { text: 'GEBCO 2026 Grid', url: 'https://www.gebco.net/data-products/gridded-bathymetry-data' } },
 }
 
-/** Read `earth` and `layers` from the address and, if asked, give the scene a tiled Earth. Returns what is on, or null. */
+/** Read `earth`, `style` and `layers` from the address and, if asked, give the scene a tiled Earth. Returns what is on, or null. */
 export function tilesFromUrl(scene) {
   const q = new URLSearchParams(window.location.search)
-  if (q.get('earth') !== 'tiles') return null
+  const kind = q.get('earth')
+  if (kind !== 'tiles' && kind !== 'mapbox') return null
   const on = (q.get('layers') || '').split(',').map((v) => v.trim()).filter((v) => PROOF_LAYERS[v])
-  const painters = [paintImagery]
+  const mapbox = kind === 'mapbox' ? mapboxPainter(q.get('style') || 'satellite') : null
+  const painters = [mapbox || paintImagery]
   if (on.includes('seafloor')) painters.push(paintSeafloor)
   if (on.includes('tracks')) painters.push(paintTracks)
-  const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: 10 }))
+  const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 18 : 10 }))
+  if (mapbox) earth.onFrame = mapbox.pump
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
   return {
     earth,
+    mapbox,
     layers: on,
-    credits: [{ name: 'Earth image', ...IMAGERY.credit }, ...on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))],
-    dispose() { alive = false },
+    credits: [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))],
+    dispose() { alive = false; mapbox?.dispose() },
   }
 }

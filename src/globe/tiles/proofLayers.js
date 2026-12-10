@@ -73,6 +73,7 @@ function mapboxPainter(styleId) {
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
   let map = null, holder = null, lastRender = 0, busy = false
+  let gone = false                   // disposed: add nothing more to the map
   let whole = false                  // the map is lent out to draw one whole view (the VR map screen); no tiles meanwhile
   const stats = { blocks: 0, ms: 0, timeouts: 0, pumps: 0, stage: 'starting', error: '' }
   const ready = (async () => {
@@ -131,6 +132,7 @@ function mapboxPainter(styleId) {
   paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
+  paint.debugMap = () => map         // for checks from the console
   /**
    * Lend the map out to draw one whole view of `w` by `h` pixels (the VR map screen), and take it back. While lent,
    * no tiles are painted. Returns the Mapbox map; the borrower moves it, draws it and reads its canvas.
@@ -148,16 +150,60 @@ function mapboxPainter(styleId) {
     map.resize()
     whole = false
   }
+  /**
+   * Add /inmotion's sea temperature to the map itself, the way /inmotion does on its globe: the grid baked once into
+   * a whole-world mercator picture with the layer's own color ramp, draped under the labels.
+   */
+  paint.addSeaTemperature = async () => {
+    const [{ LAYERS }, { loadGridField }, { buildLut }, { loadLandMask, isLand }] = await Promise.all([import('../../systems/layerDefs.js'), import('../../systems/windField.js'), import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js')])
+    const def = LAYERS.find((l) => l.id === 'sst')
+    const [field, bits] = await Promise.all([loadGridField(def.dataset, def.expectKind), loadLandMask().catch(() => null)])   // /inmotion's own land mask
+    await ready
+    if (gone || map.getSource('ea-sst')) return
+    const { min, max } = def.legend, lut = buildLut(def.stops, min, max), levels = lut.length / 4
+    const size = HEADSET ? 1024 : 2048
+    const c = document.createElement('canvas'); c.width = c.height = size
+    const ctx = c.getContext('2d'), img = ctx.createImageData(size, size), data = img.data
+    for (let y = 0; y < size; y++) {
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / size))) * 180) / Math.PI
+      for (let x = 0; x < size; x++) {
+        const lng = -180 + (360 * (x + 0.5)) / size
+        if (bits && isLand(bits, lng, lat)) continue
+        const v = field.sampleScalar(lng, lat)
+        if (!v) continue
+        const li = Math.round(((Math.min(max, Math.max(min, v.value)) - min) / (max - min)) * (levels - 1)) * 4, o = (y * size + x) * 4
+        data[o] = lut[li]; data[o + 1] = lut[li + 1]; data[o + 2] = lut[li + 2]; data[o + 3] = lut[li + 3]
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+    map.addSource('ea-sst', { type: 'canvas', canvas: c, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
+    const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+    const under = map.getLayer('ea-tracks') ? 'ea-tracks' : firstSymbol          // ships stay on top of the water's color
+    map.addLayer({ id: 'ea-sst', type: 'raster', source: 'ea-sst', paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
+    blocks.clear()                                                               // tiles painted before this lack it
+  }
   /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
   paint.addTracks = async () => {
     const info = await loadTracks()
     await ready
-    if (!info || map.getSource('ea-tracks')) return
+    if (gone || !info || map.getSource('ea-tracks')) return
+    // under the basemap's labels, as on /ships
+    const labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     map.addSource('ea-tracks', { type: 'vector', tiles: [window.location.origin + info.url('{z}', '{x}', '{y}')], minzoom: TRACK_ZOOMS[0], maxzoom: TRACK_ZOOMS[1] })
     map.addLayer({ id: 'ea-tracks', type: 'line', source: 'ea-tracks', 'source-layer': 'tracks',
-      paint: { 'line-color': TRACK_COLOR, 'line-opacity': 0.7, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 10, 0.8, 14, 1.5] } })
+      layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
+    // The US tiles leave the Salish Sea to /ships' detailed tracks from zoom 9 (ShipsApp.jsx, SALISH_Z), so add
+    // those too: the newest month of the same tileset /ships reads.
+    const { default: src } = await import('../../ships/trackSource.json')
+    const month = [...src.months].sort().pop()
+    if (gone || !month || map.getSource('ea-tracks-salish')) return
+    map.addSource('ea-tracks-salish', { type: 'vector', tiles: [`${window.location.origin}/api/ship-tracks?t=${month}&v=${src.version}${import.meta.env.DEV ? '&dev=1' : ''}&z={z}&x={x}&y={y}`],
+      minzoom: 5, maxzoom: 10, bounds: src.bbox })
+    map.addLayer({ id: 'ea-tracks-salish', type: 'line', source: 'ea-tracks-salish', 'source-layer': src.sourceLayer, minzoom: 9, ...(TRACK_KINDS ? { filter: ['in', ['get', 'kind'], ['literal', TRACK_KINDS]] } : {}),
+      layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
+    blocks.clear()
   }
-  paint.dispose = () => { ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
+  paint.dispose = () => { gone = true; ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
   return paint
 }
 
@@ -226,6 +272,11 @@ async function paintSeafloor(ctx, tile, size) {
 }
 
 // ─── Ship tracks ─────────────────────────────────────────────────────────────
+// /ships' own line style (ShipsApp.jsx): one yellow, width by zoom, slight blur, 0.7 opacity for a single month.
+const TRACK_PAINT = { 'line-color': '#fde047', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 10, 0.8, 14, 1.5], 'line-blur': 0.6, 'line-opacity': 0.7 }
+// /ships opens on tankers (DEFAULT_TRACK_KINDS), since every kind at once is a solid sheet of yellow close in.
+// `kinds=cargo,tanker` or `kinds=all` in the address picks others. Applies to the detailed Salish Sea lines.
+const TRACK_KINDS = (() => { const k = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).get('kinds'); return k === 'all' ? null : (k ? k.split(',') : ['tanker']) })()
 const TRACK_COLOR = '#fde047'                             // /ships' track color (src/ships/ShipsApp.jsx)
 let tracksInfo = null
 /** The newest month of US-wide tracks, and its tile address: the same one /ships asks for, so both share the cache. */
@@ -328,7 +379,8 @@ export function tilesFromUrl(scene) {
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status; earth.mapbox = mapbox }
   let alive = true
-  if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
+  if (on.includes('sst') && mapbox) mapbox.addSeaTemperature().catch((e) => console.warn('[globe] sea temperature on the map failed:', e))
+  else if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
   return {
     earth,
     mapbox,

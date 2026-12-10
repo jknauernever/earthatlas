@@ -55,6 +55,8 @@ export default function LabPage({ layer }) {
     { where: 'Proof: a sharp, tiled Earth', hint: 'A map that sharpens as you zoom, to street level. In a headset the left thumbstick zooms: out to a globe in front of you, in until you are inside it, then onto a big curved screen and on down to streets.',
       main: { name: 'The websites’ own map', href: `${base}/vr?earth=mapbox&layers=tracks`, what: 'Painted by the same Mapbox map the sites use (satellite with labels), plus ship tracks. Press Enter VR in a headset.' },
       more: [
+        { name: 'Big curved screen: Salish Sea, tankers and sea temperature', href: `${base}/vr?earth=mapbox&layers=sst,tracks&at=-123.2,48.3,9.6`, what: '/ships tanker tracks over /inmotion sea temperature' },
+        { name: 'The same, every kind of ship', href: `${base}/vr?earth=mapbox&layers=sst,tracks&kinds=all&at=-123.2,48.3,9.6`, what: 'all vessel kinds for the month' },
         { name: 'Big curved screen: Seattle', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`, what: 'Enter VR opens straight onto a map on a screen that wraps half way round you' },
         { name: 'Big curved screen: San Juan Islands', href: `${base}/vr?earth=mapbox&layers=tracks&at=-123.02,48.55,11`, what: 'the same, at the scale /shoreline works at' },
         { name: 'Gentler curve (120°)', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12&curve=120`, what: 'to compare with the 180° wrap' },

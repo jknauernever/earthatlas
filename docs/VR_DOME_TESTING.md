@@ -308,6 +308,14 @@ What is on the screen is one whole view drawn by the hidden Mapbox map, with eve
 ship tracks are a real Mapbox layer on it). The map redraws a few times a second while you move and once when you
 stop; in between, the screen slides and scales the picture it has, so it can look soft for a moment.
 
+Layers on the websites' map (`earth=mapbox&layers=sst,tracks`) are real Mapbox layers on the hidden map, so they
+show on the curved screen and on the globe's tiles alike:
+
+- `sst`: /inmotion's sea temperature, baked once into a whole-world picture with its own color ramp, opacity and
+  land mask (cells are about 20 km, so narrow channels look blocky close in, as on /inmotion).
+- `tracks`: /ships' US-wide tracks, and from zoom 9 its detailed Salish Sea tracks (newest month), in /ships' own
+  line style. The detailed lines open on tankers, as /ships does; `kinds=cargo,tanker` or `kinds=all` picks others.
+
 To open straight onto the screen, add `at=lon,lat,zoom` (zoom 9 or more), for example
 `/quakes/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`. This is how a regional site such as `/shoreline`
 would start. Without `earth=mapbox` there is no screen and zoom stays on the globe.

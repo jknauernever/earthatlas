@@ -30,6 +30,7 @@ import { createScreenOutput } from './outputs/screen.js'
 import { capFeatures, formatValue, rampColor } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import { tilesFromUrl } from './tiles/proofLayers.js'
+import ZoomIndicator from '../components/ZoomIndicator.jsx'
 import s from './Globe.module.css'
 
 const HOUR = 3.6e6, DAY = 8.64e7
@@ -74,6 +75,17 @@ export default function ScreenView({ layer }) {
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
   const [proof, setProof] = useState(null)
+  // What the shared ZoomIndicator needs from a map: its zoom, and a call when it changes.
+  const [zoomSource, setZoomSource] = useState(null)
+  useEffect(() => {
+    const timers = new Map()
+    setZoomSource({
+      getZoom: () => outputRef.current?.zoomLevel ?? 0,
+      on: (_, fn) => timers.set(fn, setInterval(fn, 250)),
+      off: (_, fn) => { clearInterval(timers.get(fn)); timers.delete(fn) },
+    })
+    return () => { for (const id of timers.values()) clearInterval(id) }
+  }, [])
   const live = !playing && t >= now - 1000
   const windowMs = live ? restMs : trailMs
   const stateRef = useRef({})
@@ -232,6 +244,8 @@ export default function ScreenView({ layer }) {
   return (
     <div className={s.container}>
       <div className={s.stage} ref={holder} />
+      {/* the shared zoom badge (docs/MAP_TOOL_CONVENTIONS.md), reading this viewer's zoom on the same scale */}
+      {zoomSource && <ZoomIndicator map={zoomSource} />}
 
       <TimeBar shifted={!isMobile} timeZone={LOCAL_ZONE}
         label={label}

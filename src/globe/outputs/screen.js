@@ -162,6 +162,12 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     renderer,
     camera,
     headset,
+    /** The map zoom level in view, on the websites' scale. */
+    get zoomLevel() {
+      if (headset.presenting) return headset.zoomLevel
+      camera.getWorldDirection(_look)
+      return globeScene.zoomLevel(camera.position, _look, size.h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))))
+    },
     /** Space covered on the left (an open panel) and the bottom (the time bar), in CSS pixels. */
     setInset(left, bottom) {
       if (inset.left === left && inset.bottom === bottom) return

@@ -437,13 +437,19 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   let wantPlay = !!options.play
   const meter = createMeter()
   let textAt = 0, textKey = ''
-  const texted = { t: NaN, n: -1, playing: false, speed: 0, status: '', fps: '' }
+  /** The map zoom level at the place in focus, on the websites' scale. */
+  function zoomLevel() {
+    focusDir(_f)
+    if (!inside) _f.negate()                            // toward the globe, from the middle of the dome
+    return globeScene.zoomLevel(ORIGIN, _f, (pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD))
+  }
+  const texted = { z: NaN, t: NaN, n: -1, playing: false, speed: 0, status: '', fps: '' }
   function refreshText(ms) {
     if (ms - textAt < 200) return
     // formatting a date is slow: only when what the line says could have changed
-    const n = globeScene.visibleCount, fps = SHOW_FPS ? meter.text : ''
-    if (clock.t === texted.t && n === texted.n && clock.playing === texted.playing && clock.speed === texted.speed && status === texted.status && fps === texted.fps) return
-    texted.t = clock.t; texted.n = n; texted.playing = clock.playing; texted.speed = clock.speed; texted.status = status; texted.fps = fps
+    const n = globeScene.visibleCount, fps = SHOW_FPS ? meter.text : '', z = Math.round(zoomLevel() * 10) / 10
+    if (z === texted.z && clock.t === texted.t && n === texted.n && clock.playing === texted.playing && clock.speed === texted.speed && status === texted.status && fps === texted.fps) return
+    texted.z = z; texted.t = clock.t; texted.n = n; texted.playing = clock.playing; texted.speed = clock.speed; texted.status = status; texted.fps = fps
     textAt = ms
     const live = clock.live
     const date = timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
@@ -453,9 +459,9 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       : status === 'error' ? `Could not load ${d.title.toLowerCase()} from ${d.credit.text}`
       : live ? `${count} shown from the past ${days(d.default_window_days)}`
       : `${count} shown from these ${d.playback.trail_hours} hours${clock.playing ? ` · playing ${clock.speed}×` : ' · paused'}`
-    const key = `${date}|${line}`
+    const key = `${date}|${line} · z${z.toFixed(1)}`
     if (key === textKey) return
-    textKey = key; shownText.date = date; shownText.line = line
+    textKey = key; shownText.date = date; shownText.line = `${line} · z${z.toFixed(1)}`
     drawMiddle()
   }
 
@@ -797,6 +803,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     view,
     preview,
     inside,
+    get zoomLevel() { return zoomLevel() },
     focus,
     fov,
     lens: LENSES[lens],

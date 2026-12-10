@@ -26,6 +26,7 @@
 import * as THREE from 'three'
 import { rampRgb } from '../contract/features.js'
 
+const _zv = new THREE.Vector3()
 const LIFT = 1.004            // markers sit just off the surface
 const SIZE_MIN = 0.009        // marker radius at value_range[0], as a fraction of the globe's radius
 const SIZE_MAX = 0.05         // marker radius at value_range[1]
@@ -140,6 +141,27 @@ export class GlobeScene {
   /** Where the viewer is and looks this frame (world space), so a tiled Earth can choose its tiles. Outputs call this. */
   setViewer(eye, gaze, halfAngle, pxPerRad) {
     if (this.tiles) this.tiles.setViewer(eye, gaze, halfAngle, pxPerRad)
+  }
+
+  /**
+   * The map zoom level a viewer is seeing, on the same scale as the websites' maps (Mapbox zoom: the level at which
+   * one screen pixel covers this much ground at this latitude). `eye` and `dir` are in world space; `pxPerRad` is
+   * how many pixels the view gives to one radian.
+   */
+  zoomLevel(eye, dir, pxPerRad) {
+    const g = this.globe, r = Math.abs(g.scale.y)
+    _zv.copy(eye).sub(g.position)
+    const b = _zv.dot(dir), c = _zv.lengthSq() - r * r, disc = b * b - c
+    let dist = Math.abs(_zv.length() - r), cosLat = 1
+    if (disc >= 0) {
+      const t = c > 0 ? -b - Math.sqrt(disc) : -b + Math.sqrt(disc)       // the near side from outside, the far wall from inside
+      if (t > 0) {
+        dist = t
+        g.worldToLocal(_zv.copy(eye).addScaledVector(dir, t)).normalize()
+        cosLat = Math.sqrt(Math.max(0.0025, 1 - _zv.y * _zv.y))
+      }
+    }
+    return Math.log2((2 * Math.PI * cosLat * pxPerRad * r) / (512 * Math.max(1e-9, dist)))
   }
 
   /** The Earth image (an equirectangular photo, longitude -180 at the left edge). */

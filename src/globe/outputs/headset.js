@@ -136,6 +136,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
   // ─── What the panels say (pushed by the page; redrawn only on change) ─────
   const meter = createMeter()
+  let shownZoom = 0, zoomAt = 0
   let state = { descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
 
@@ -150,6 +151,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.textBaseline = 'alphabetic'
     ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(d.title, x, 122)
     ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(state.countText, x, 182)
+    // the map zoom level, small, as on the websites' maps
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `600 26px ${FONT}`; ctx.textAlign = 'right'
+    ctx.fillText(`z${shownZoom.toFixed(1)}`, 984, 76); ctx.textAlign = 'left'
 
     // legend: the layer's ramp across its value range, then the size rule
     const [lo, hi] = d.value_range
@@ -467,6 +471,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     }
   }
 
+  function zoomLevel() {
+    const cam = renderer.xr.getCamera()
+    cam.getWorldPosition(_head); cam.getWorldDirection(_ahead)
+    return globeScene.zoomLevel(_head, _ahead, HEADSET_PX_PER_RAD)
+  }
+
   // ─── Session ──────────────────────────────────────────────────────────────
   const saved = { camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(), background: null }
   let presenting = false
@@ -564,6 +574,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       const dt = lastMs ? Math.min(0.1, (ms - lastMs) / 1000) : 0
       lastMs = ms
       if (meter.tick(ms) && (SHOW_FPS || globeScene.tiles)) infoDirty = true
+      if (ms - zoomAt > 300) {
+        zoomAt = ms
+        const z = Math.round(zoomLevel() * 10) / 10
+        if (z !== shownZoom) { shownZoom = z; infoDirty = true }
+      }
       for (const h of hands) aim(h)
       moveGlobe(dt)
       hooks.tick?.(dt * 1000)
@@ -583,6 +598,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     /** For checks from the console and the emulator. */
     northUp,
     get zoom() { return zoom },
+    /** The map zoom level ahead of you, on the websites' scale. */
+    get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
     zoomBy(factor, hand = 0) { zoomStick(factor, hands[hand]) },
     debug: { rig, info, card, hands },

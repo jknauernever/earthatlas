@@ -281,6 +281,18 @@ come back to the middle before it zooms again. Turning slows as you zoom in. **N
 pressed in) also returns you to the center at full size. The right thumbstick turns and tilts. Checked in the
 Chrome emulator (10 Dec 2026).
 
+## The zoom level readout
+
+Every view shows the map zoom level, on the same scale as the websites' maps (Mapbox zoom), so a view here can be
+compared with one on `/quakes` or `/ships`.
+
+- Screen: the shared zoom badge (`src/components/ZoomIndicator.jsx`), top right, as on every map tool.
+- VR: small, top right of the left panel. It is the level of the place straight ahead of you.
+- Dome: at the end of the line under the date. It is the level of the place in focus.
+
+`GlobeScene.zoomLevel()` works it out from how far the viewer is from the surface and how many pixels the view
+gives to an angle. In VR and on the dome it uses the display's nominal sharpness, so treat it as close, not exact.
+
 ## The headset on localhost, over a USB cable
 
 To see unpushed work in the headset, with no deploy and nothing on the public internet:

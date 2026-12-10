@@ -265,6 +265,52 @@ In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and mov
 grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
 headset's own menu button also leaves VR.
 
+## The headset on localhost, over a USB cable
+
+To see unpushed work in the headset, with no deploy and nothing on the public internet:
+
+1. Once: install the Android tools on the Mac, `brew install --cask android-platform-tools`.
+2. Once: turn on developer mode for the headset (Meta Horizon phone app: Devices, Headset settings, Developer
+   mode; Meta asks you to register as a developer the first time).
+3. Plug the headset into the Mac with a USB data cable. Inside the headset, accept "Allow USB debugging".
+4. On the Mac, with `npm run dev:vr` running: `npm run dev:vr:headset`.
+5. In the headset's browser open `http://localhost:5173/quakes/lab`.
+
+The script tells the headset that its own `localhost:5173` is the Mac's (`adb reverse`). The headset's browser
+treats `localhost` as a secure address, so Enter VR works. Run the script again after unplugging the cable or
+restarting the headset. Saved changes reload in the headset as they do on the Mac. Not yet tried on Josh's
+headset (written 10 Dec 2026).
+
+## The tiled-Earth proof
+
+A test of how every EarthAtlas site could be drawn in VR and on a dome (Josh, 10 Dec 2026): the Earth's surface
+as map tiles that sharpen as you zoom, with one sample layer of three kinds. It is switched on from the address
+and is under "Proof" on the test hub. It is not a finished view.
+
+| Add to the address | What it does |
+|---|---|
+| `earth=tiles` | The tiled Earth: NASA Blue Marble as tiles (NASA GIBS, no key, sharp to about 600 m a pixel) |
+| `layers=sst` | /inmotion's sea temperature, the newest day, as a color wash drawn live on the graphics card |
+| `layers=tracks` | /ships' US-wide ship tracks for the newest month, the same tiles /ships uses |
+| `layers=seafloor` | The shared seafloor depth and shading tiles, colored in the browser |
+
+Combine layers with commas: `/quakes/vr?earth=tiles&layers=sst,tracks`. It works on `/quakes/vr` (screen, VR,
+`view=inside`) and `/quakes/dome`. With it on, the screen globe zooms to about 25 km up and the dome to 48 times.
+
+How it works, in `src/globe/tiles/`: each tile's layers are painted once into that tile's image when it loads, so
+a frame is a few dozen textured patches however many layers are on. Tiles are chosen from where the viewer is,
+nearest the middle of the view first, up to a budget (280 on a computer, 110 in a headset browser).
+
+What to check in the headset, with **Show the frame rate** ticked on the hub:
+
+- the frame rate standing still, while turning the world, and while new tiles are loading (the likeliest stutter)
+- whether the imagery looks sharp enough, and whether the ship tracks stay readable
+- whether it holds up with all three layers on
+
+Known limits of the proof: no playback for sea temperature, no legend for the sample layers (their sources are on
+the credit line), tracks are one month and one color, tiles are painted on the main thread, and zoom stops at
+tile level 10.
+
 ## Frame rate
 
 The budget for a Quest-class headset is a steady 72 frames a second. A headset has no console, so the viewer
@@ -311,6 +357,7 @@ headset.
 - Code: `src/globe/`. The scene (`scene/GlobeScene.js`) knows nothing about cameras or the page; each output in
   `outputs/` draws it its own way: `screen.js`, `headset.js` on the same renderer through WebXR, and `dome.js`,
   which draws the scene to a cube and resamples it to a fisheye (and, for the preview, onto a virtual dome).
+- `tiles/` is the tiled-Earth proof: `TileEarth.js` (choosing, loading and drawing tiles), `proofLayers.js` (the sample layers), `mvt.js` (reading vector tiles).
 - `outputs/meter.js` is the frame-rate readout (`?fps=1`) and the request for a steady 72 frames a second in a headset.
 - `scene/clock.js` is the playback clock for outputs that run their own frame loop (the dome).
 - A layer is a descriptor plus features (`src/globe/contract/schema.js`). Add one in `src/globe/layers/`.

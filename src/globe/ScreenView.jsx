@@ -29,6 +29,7 @@ import { GlobeScene } from './scene/GlobeScene.js'
 import { createScreenOutput } from './outputs/screen.js'
 import { capFeatures, formatValue, rampColor } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
+import { tilesFromUrl } from './tiles/proofLayers.js'
 import s from './Globe.module.css'
 
 const HOUR = 3.6e6, DAY = 8.64e7
@@ -72,6 +73,7 @@ export default function ScreenView({ layer }) {
   const [canVR, setCanVR] = useState(false)             // this browser can start a VR session (headset or emulator)
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
+  const [proof, setProof] = useState(null)
   const live = !playing && t >= now - 1000
   const windowMs = live ? restMs : trailMs
   const stateRef = useRef({})
@@ -84,6 +86,8 @@ export default function ScreenView({ layer }) {
   useEffect(() => {
     const scene = new GlobeScene()
     scene.setLayer(d)
+    const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
+    setProof(proof)
     scene.setInside(INSIDE)
     sceneRef.current = scene
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
@@ -102,7 +106,7 @@ export default function ScreenView({ layer }) {
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
     if (import.meta.env.DEV) window.__eaGlobe = { scene, output, recheckVR: check }   // for checks from the console
-    return () => { alive = false; navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+    return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d])
 
   // ─── Load, then reload on the layer's interval while showing now ──────────
@@ -304,7 +308,8 @@ export default function ScreenView({ layer }) {
       {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
 
       <div className={s.creditLine}>
-        {d.title}: {credit} · Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a>
+        {d.title}: {credit} · {proof ? null : <>Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a></>}
+        {proof && proof.credits.map((c) => <span key={c.name}>{c.name === 'Earth image' ? '' : ' · '}{c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
       </div>
     </div>
   )

@@ -23,6 +23,7 @@ import { createDomeOutput, DEFAULTS, LENSES, PRESETS } from './outputs/dome.js'
 import { capFeatures } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import s from './Globe.module.css'
+import { tilesFromUrl } from './tiles/proofLayers.js'
 
 const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
 const CHROME_MS = 3500
@@ -78,10 +79,13 @@ export default function DomeView({ layer }) {
   const [canVR, setCanVR] = useState(false)
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
+  const [proof, setProof] = useState(null)
 
   useEffect(() => {
     const scene = new GlobeScene()
     scene.setLayer(d)
+    const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
+    setProof(proof)
     sceneRef.current = scene
     const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
       hooks: { onSession: (on) => setInVR(on) } })
@@ -91,7 +95,7 @@ export default function DomeView({ layer }) {
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
     if (import.meta.env.DEV) window.__eaDome = { scene, output }   // for checks from the console
-    return () => { alive = false; navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+    return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d, options])
 
   // Load, then reload on the layer's interval while the dome is showing now.
@@ -167,6 +171,7 @@ export default function DomeView({ layer }) {
           <div className={s.domeNote}>
             {options.preview ? 'Dome preview: drag to turn the Earth, scroll to zoom. Hold Shift and drag to look around the dome.' : 'Dome fisheye: the image a projector shows. Drag to turn the Earth, scroll to zoom.'}
             {fov ? ` ${fov}° ${outputRef.current.lens}${options.preset ? `, ${options.preset} preset` : ''}.` : ''}
+            {proof && proof.credits.map((c) => <span key={c.name}> · {c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
           </div>
           {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
           {help && (

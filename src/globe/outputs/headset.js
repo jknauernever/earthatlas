@@ -31,6 +31,7 @@ const GLOBE_RADIUS = 0.3
 const RADIUS_MIN = 0.12, RADIUS_MAX = 0.9
 const INSIDE_RADIUS = 3                               // metres: the inside view's globe, centered at head height
 const INSIDE_HEIGHT = 1.4
+const HEADSET_PX_PER_RAD = 1150                       // about 20 pixels a degree: what a Quest-class display shows
 const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
@@ -436,6 +437,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       for (const h of hands) aim(h)
       moveGlobe(dt)
       hooks.tick?.(dt * 1000)
+      if (globeScene.tiles) {
+        const cam = renderer.xr.getCamera()
+        cam.getWorldPosition(_head); cam.getWorldDirection(_ahead)
+        globeScene.setViewer(_head, _ahead, 1.25, HEADSET_PX_PER_RAD)
+      }
       if (ms >= redrawAt && (infoDirty || cardDirty)) {      // at most 5 redraws a second, and only when something changed
         redrawAt = ms + 200
         if (infoDirty) { infoDirty = false; drawInfo() }

@@ -19,6 +19,7 @@ const FOV = 35
 const HOME_DISTANCE = 4.6      // globe radii from the center: the whole Earth with room around it
 const MIN_DISTANCE = 1.18      // roughly regional scale; the Earth image has no more detail than this
 const MAX_DISTANCE = 9
+const TILED_MIN_DISTANCE = 1.004   // with a tiled Earth: about 25 km up, where its finest tiles are sharp
 const HOME = { lon: -150, lat: 18 }   // the Pacific rim, where most of any month's quakes are
 const INSIDE_FOV = 75, INSIDE_FOV_MIN = 25, INSIDE_FOV_MAX = 100
 const INSIDE_DISTANCE = 0.01   // the camera orbits this close to the center, looking across it at the far side
@@ -122,9 +123,24 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
   const headset = createHeadset({ renderer, camera, controls, globeScene,
     hooks: { ...headsetHooks, onSelect, onSession: (on) => { if (!on) layout(); headsetHooks.onSession?.(on) } } })
 
+  const _look = new THREE.Vector3()
+  const tiled = !!globeScene.tiles                    // a tiled Earth has detail to zoom into
+  if (tiled && !inside) controls.minDistance = TILED_MIN_DISTANCE
   renderer.setAnimationLoop((ms) => {
     if (headset.presenting) { headset.frame(ms); return }
     const d = camera.position.length()
+    if (tiled) {
+      const half = THREE.MathUtils.degToRad(camera.fov / 2)
+      camera.getWorldDirection(_look)
+      globeScene.setViewer(camera.position, _look, Math.atan(Math.tan(half) * Math.hypot(1, camera.aspect)) + 0.3, (size.h * renderer.getPixelRatio()) / (2 * Math.tan(half)))
+      if (!inside) {
+        // close to the surface: slower zoom, and a near plane that stays in front of the ground
+        const height = d - 1
+        controls.zoomSpeed = Math.max(0.05, Math.min(0.55, height * 1.2))
+        const near = Math.max(0.0004, Math.min(0.05, height * 0.4))
+        if (near !== camera.near) { camera.near = near; camera.updateProjectionMatrix() }
+      }
+    }
     if (fly.on) {
       const k = Math.min(1, (ms - fly.start) / fly.ms), e = k * k * (3 - 2 * k)
       camera.position.copy(fly.from).normalize().lerp(fly.to, e).setLength(d)
@@ -134,8 +150,8 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       controls.rotateSpeed = -0.45 * (insideFov / INSIDE_FOV)                                  // the picture follows the drag
       globeScene.setMarkerScale(Math.max(0.4, Math.min(1.2, insideFov / INSIDE_FOV)))
     } else {
-      controls.rotateSpeed = Math.max(0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
-      globeScene.setMarkerScale(Math.max(0.28, Math.min(1.15, Math.pow((d - 1) / (HOME_DISTANCE - 1), 0.6))))
+      controls.rotateSpeed = Math.max(tiled ? 0.0015 : 0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
+      globeScene.setMarkerScale(Math.max(tiled ? 0.03 : 0.28, Math.min(1.15, Math.pow((d - 1) / (HOME_DISTANCE - 1), 0.6))))
     }
     controls.update()
     globeScene.update(ms / 1000)

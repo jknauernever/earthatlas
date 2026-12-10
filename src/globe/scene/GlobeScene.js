@@ -114,6 +114,7 @@ export class GlobeScene {
     this.clock = { t: Date.now(), windowMs: 7 * 864e5, fade: 'age', pulseMs: 0 }
     this.selectedIndex = -1
     this.layerVisible = true
+    this.tiles = null             // a tiled Earth (tiles/TileEarth.js), when one is switched on
     this.inside = false
     this.version = 0              // goes up whenever what is drawn changes for a reason other than the clock or the camera
     this._dirty = true
@@ -127,6 +128,18 @@ export class GlobeScene {
     this._inv = new THREE.Matrix4()
     this._ray = new THREE.Ray()
     this._sphere = new THREE.Sphere(new THREE.Vector3(), LIFT)
+  }
+
+  /** Give the globe a tiled Earth. `make(options)` builds it (see tiles/TileEarth.js); the plain Earth stays underneath. */
+  enableTiles(make) {
+    this.tiles = make({ globe: this.globe, onChange: () => { this.version++ } })
+    this.tiles.setInside(this.inside)
+    return this.tiles
+  }
+
+  /** Where the viewer is and looks this frame (world space), so a tiled Earth can choose its tiles. Outputs call this. */
+  setViewer(eye, gaze, halfAngle, pxPerRad) {
+    if (this.tiles) this.tiles.setViewer(eye, gaze, halfAngle, pxPerRad)
   }
 
   /** The Earth image (an equirectangular photo, longitude -180 at the left edge). */
@@ -150,6 +163,7 @@ export class GlobeScene {
     this.earthMaterial.needsUpdate = true
     this.earth.scale.setScalar(on ? 1.012 : 1)
     this.glow.visible = !on
+    this.tiles?.setInside(on)
     this.resetTransform()
   }
 
@@ -267,6 +281,7 @@ export class GlobeScene {
   /** Call once per frame. Rewrites marker opacity and size only when the clock moved or a pulse is running. */
   update(realSeconds) {
     this._real = realSeconds
+    if (this.tiles) this.tiles.update()
     if (!this.markers) return
     const pulsing = realSeconds < this._bornUntil
     if (!this._dirty && !pulsing) return
@@ -331,6 +346,7 @@ export class GlobeScene {
   }
 
   dispose() {
+    this.tiles?.dispose()
     this.earth.geometry.dispose(); this.earthMaterial.map?.dispose(); this.earthMaterial.dispose()
     this.glow.geometry.dispose(); this.glow.material.dispose()
     this.ring.geometry.dispose(); this.ring.material.dispose()

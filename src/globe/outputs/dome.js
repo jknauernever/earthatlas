@@ -62,6 +62,7 @@ const GLOBE_DISTANCE = 3          // scene units from the dome's center; only th
 const LABEL_RADIUS = 1.2          // labels are drawn nearer than the globe, without depth, so they are never hidden
 const SIZE_MIN = 20, SIZE_MAX = 140
 const INSIDE_RADIUS = 20          // the inside view's Earth, around the dome's center
+const TILED_ZOOM_MAX = 48          // with a tiled Earth there is detail to zoom into
 const ZOOM_MIN = 1, ZOOM_MAX = 4  // inside view: how many times nearer the place in focus is than at rest
 const EL_MIN = 15, EL_MAX = 80
 const HOME = { lon: -150, lat: 18 }   // the same side of the Earth the screen view opens on
@@ -293,9 +294,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   ro.observe(container)
   layout()
 
+  const zoomMax = globeScene.tiles ? TILED_ZOOM_MAX : ZOOM_MAX
   // ─── The globe on the dome ────────────────────────────────────────────────
   const view = { el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
-    size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, ZOOM_MAX), auto: !!options.rotate }
+    size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, zoomMax), auto: !!options.rotate }
   const home = { ...view }
   // The Earth turns freely, on any axis: its rotation is kept whole, not as a longitude and latitude.
   const earth = new THREE.Quaternion()
@@ -623,7 +625,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       earth.premultiply(_qt.setFromAxisAngle(_right, -side * move.tilt * TILT_RATE * fine * dt * RAD))
     }
     if (spin || move.tilt) earth.normalize()
-    if (inside) view.zoom = clamp(view.zoom * (1 + move.zoom * ZOOM_RATE * dt), ZOOM_MIN, ZOOM_MAX)
+    if (inside) view.zoom = clamp(view.zoom * (1 + move.zoom * ZOOM_RATE * dt), ZOOM_MIN, zoomMax)
     else view.size = clamp(view.size * (1 + move.zoom * ZOOM_RATE * dt), SIZE_MIN, SIZE_MAX)
     view.el = clamp(view.el + move.raise * RAISE_RATE * dt, EL_MIN, EL_MAX)
   }
@@ -692,7 +694,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     ev.preventDefault()
     if (pv && ev.shiftKey) { pv.camera.fov = clamp(pv.camera.fov + (ev.deltaY || ev.deltaX) * 0.05, 35, 110); pv.camera.updateProjectionMatrix(); return }
     const k = Math.exp(-ev.deltaY * 0.0015)
-    if (inside) view.zoom = clamp(view.zoom * k, ZOOM_MIN, ZOOM_MAX)
+    if (inside) view.zoom = clamp(view.zoom * k, ZOOM_MIN, zoomMax)
     else view.size = clamp(view.size * k, SIZE_MIN, SIZE_MAX)
   }
   const onMenu = (ev) => ev.preventDefault()
@@ -753,6 +755,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   // ─── The frame ────────────────────────────────────────────────────────────
   let last = 0, frame = 0, sceneVersion = -1
   const applied = { t: NaN, playing: false, speed: 1 }
+  const ORIGIN = new THREE.Vector3()                   // the audience: the dome's center
   const placedQ = new THREE.Quaternion(2, 2, 2, 2)       // never a real rotation, so the first frame places the globe
   const placed = { el: NaN, az: NaN, size: NaN, zoom: NaN }
   renderer.setAnimationLoop((ms) => {
@@ -777,6 +780,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     }
     if (globeScene.version !== sceneVersion) { sceneVersion = globeScene.version; dirty = true }
     if (globeScene.animating) dirty = true
+    if (globeScene.tiles) globeScene.setViewer(ORIGIN, Y, (fov / 2) * RAD + 0.12, (pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD))
     globeScene.update(ms / 1000)
     placeTag()
     refreshText(ms)

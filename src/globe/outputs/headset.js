@@ -22,6 +22,7 @@ import { formatValue, rampColor } from '../contract/features.js'
 const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
 const GLOBE_RADIUS = 0.3
 const RADIUS_MIN = 0.12, RADIUS_MAX = 0.9
+const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
 const STICK_DEAD = 0.15
@@ -68,6 +69,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const scene = globeScene.scene
 
   const rig = new THREE.Group()                    // everything this output adds to the scene
+  let yOffset = 0                                   // 0 with a floor-level space; -EYE_HEIGHT with a head-level one
+  // A faint ring on the floor, so you are not standing in a void.
+  const floor = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.52, 96), new THREE.MeshBasicMaterial({ color: 0x3b4a66, transparent: true, opacity: 0.7 }))
+  floor.rotation.x = -Math.PI / 2
+  rig.add(floor)
+
   const info = makePanel(0.56, 0.56, 1024, 1024)
   const card = makePanel(0.56, 0.36, 1024, 660)
   info.mesh.rotation.y = 0.5
@@ -77,18 +84,14 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   /** The panels stand either side of the globe and step outward as it is made larger. */
   function placePanels(radius) {
     const x = Math.max(0.66, radius + 0.36)
-    info.mesh.position.set(-x, 1.3, -0.82)
-    card.mesh.position.set(x, 1.3, -0.82)
+    info.mesh.position.set(-x, 1.3 + yOffset, -0.82)
+    card.mesh.position.set(x, 1.3 + yOffset, -0.82)
+    floor.position.y = yOffset
     rig.updateMatrixWorld(true)
     info.inverse.copy(info.mesh.matrixWorld).invert()
     card.inverse.copy(card.mesh.matrixWorld).invert()
   }
   placePanels(GLOBE_RADIUS)
-
-  // A faint ring on the floor, so you are not standing in a void.
-  const floor = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.52, 96), new THREE.MeshBasicMaterial({ color: 0x3b4a66, transparent: true, opacity: 0.7 }))
-  floor.rotation.x = -Math.PI / 2
-  rig.add(floor)
 
   // Controllers: a ray and a small pointer each. No controller models are fetched.
   const rayGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)])
@@ -310,7 +313,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const dir = _n.copy(camera.position).normalize()
     const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))), lon = Math.atan2(-dir.z, dir.x)
     globe.rotation.set(lat, -Math.PI / 2 - lon, 0, 'XYZ')
-    globe.position.copy(GLOBE_POS)
+    globe.position.copy(GLOBE_POS); globe.position.y += yOffset
     globe.scale.setScalar(GLOBE_RADIUS)
     globeScene.setMarkerScale(1)
     scene.add(rig)
@@ -334,11 +337,28 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     async supported() {
       try { return !!(await navigator.xr?.isSessionSupported?.('immersive-vr')) } catch { return false }
     },
-    /** Must be called from a click or tap. */
+    /**
+     * Must be called from a click or tap. Throws an Error whose `step` says how far it got ('request' the browser
+     * refused the session, 'start' the session opened but could not be shown), for the page to report.
+     */
     async enter() {
-      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
-      renderer.xr.setReferenceSpaceType('local-floor')
-      await renderer.xr.setSession(session)
+      let session
+      try {
+        // 'layers' matters on a real headset: three.js draws through WebXR layers there, and the session must allow them.
+        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'layers'] })
+      } catch (err) { err.step = 'request'; throw err }
+      try {
+        // Floor-level space where the headset has one; otherwise head-level, with the scene lowered to match.
+        let space = 'local-floor'
+        try { await session.requestReferenceSpace('local-floor') } catch { space = 'local' }
+        yOffset = space === 'local' ? -EYE_HEIGHT : 0
+        renderer.xr.setReferenceSpaceType(space)
+        await renderer.xr.setSession(session)
+      } catch (err) {
+        err.step = 'start'
+        try { await session.end() } catch { /* already closed */ }
+        throw err
+      }
     },
     exit() { renderer.xr.getSession()?.end() },
     /** What the panels say. Cheap to call often: nothing is redrawn unless something changed. */

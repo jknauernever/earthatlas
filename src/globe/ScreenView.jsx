@@ -161,7 +161,11 @@ export default function ScreenView({ layer }) {
   liveRef.current = { toggle: () => { xr.current.t = null; toggle() }, goLive, tick }
   const enterVR = async () => {
     setVrError(null)
-    try { await outputRef.current.headset.enter() } catch (err) { setVrError('VR did not start. Check that the headset or emulator is on, then try again.') }
+    try { await outputRef.current.headset.enter() } catch (err) {
+      // Say what the browser said: in a headset there is no console to look in.
+      const why = [err?.name, err?.message].filter(Boolean).join(': ') || String(err)
+      setVrError(`VR did not start (${err?.step === 'start' ? 'the session opened but could not be shown' : 'the browser refused the session'}). ${why}`)
+    }
   }
 
   // ─── Keep the globe in the space the panel and the time bar leave free ────

@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DEV_PORT = 5173
 const PORT = 5443
-const API_ALLOWED = ['/api/seafloor-tiles', '/api/ship-tracks']      // what src/globe reads; everything else under /api/ is refused
+const API_ALLOWED = ['/api/seafloor-tiles', '/api/ship-tracks', '/api/rain-tiles', '/api/spun-tiles']      // what src/globe reads; everything else under /api/ is refused
 
 function wifiAddress() {
   for (const list of Object.values(os.networkInterfaces())) {

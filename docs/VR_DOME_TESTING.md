@@ -526,3 +526,13 @@ Try: `/inmotion/vr?layers=waves`, press Play.
 The track layers are the same three /ships draws (`ShipsApp.jsx`): US-wide lines below the hand-over zoom; above
 it, US-wide lines not wholly inside the Salish Sea box plus the detailed Salish Sea tracks inside it. With
 tankers picked the hand-over is zoom 5, as on /ships.
+
+## /inmotion's picture layers
+
+Clouds, US rain radar, vegetation loss and underground fungi are catalog kind `picture`: the hidden map adds
+them the way `SystemsApp.jsx` does, from each layer's own loader (fungi through /inmotion's `FungiTilesOverlay`).
+They show the newest picture only; they do not follow the time bar yet. The Wi-Fi relay passes their tile
+endpoints (`/api/rain-tiles`, `/api/spun-tiles`).
+
+Not in the viewer yet: wind and ocean current particles, storms, active fires and emission sources. /inmotion
+draws those on a flat canvas laid over its map, which has no equivalent on a sphere.

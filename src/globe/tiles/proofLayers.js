@@ -176,13 +176,61 @@ function mapboxPainter(styleId) {
    * Turn a catalog layer (layers/catalog.js) on or off on the map. Resolves when the map has it. A grid layer's
    * picture is built once and kept, so switching it back on is instant.
    */
-  paint.setLayer = async (layer, on) => {
-    const ids = ['ea-tracks', 'ea-tracks-hi', 'ea-tracks-salish']                 // grid layers go through the layer player
+  /**
+   * A picture layer from /inmotion (catalog kind 'picture'), added the way SystemsApp.jsx adds it: the layer's own
+   * loader says what to put on the map (one image, picture tiles, or a single tile address); weather pictures go
+   * under the place names, clouds under every other layer. Fungi use /inmotion's FungiTilesOverlay as it is.
+   */
+  const pictures = new Map()        // layer id → { ids: [map layer ids], fungi }
+  paint.addPicture = async (def) => {
+    if (def.id === 'fungi') {
+      const [{ FungiTilesOverlay }, { loadSystemsJson }] = await Promise.all([import('../../systems/fungiTiles.js'), import('../../systems/windField.js')])
+      const index = await loadSystemsJson('spun-tiles', 'spun-tiles')
+      await ready
+      if (gone) return
+      const fungi = new FungiTilesOverlay(map, index, def.scalar.opacity)
+      if (!fungi.show(def.measure)) throw new Error(`no fungi tiles for ${def.measure}`)
+      pictures.set(def.id, { ids: [], fungi })
+      return
+    }
+    const payload = await def.load()
     await ready
     if (gone) return
-    if (on && !map.getLayer(ids[0])) await paint.addTracks()
+    const ids = []
+    const labels = () => (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+    const firstOurs = () => (map.getStyle()?.layers || []).find((l) => l.id.startsWith('ea-'))?.id
+    const opacity = def.raster?.opacity ?? 0.85
+    for (const im of payload.images || []) {
+      const id = `ea-pic-${def.id}-${im.key}`
+      map.addSource(id, { type: 'image', url: im.url, coordinates: im.coordinates })
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': im.opacity ?? opacity, 'raster-fade-duration': 0 } }, (def.raster?.underlay && firstOurs()) || labels())
+      ids.push(id)
+    }
+    const tier = (key) => (payload.tiers || []).find((t) => t.key === key)
+    const sources = [...(payload.sources || []), ...(payload.tileUrl ? [{ key: 'tiles', tiles: payload.tileUrl }] : [])]
+    for (const src of sources) {
+      const id = `ea-pic-${def.id}-${src.key}`, t = tier(src.key)
+      map.addSource(id, { type: 'raster', tiles: [src.tiles], tileSize: 256, ...(src.maxzoom != null ? { maxzoom: src.maxzoom } : {}), ...(src.bounds ? { bounds: src.bounds } : {}) })
+      map.addLayer({ id, type: 'raster', source: id, ...(t?.minzoom != null ? { minzoom: t.minzoom } : {}), paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, labels())
+      ids.push(id)
+    }
+    pictures.set(def.id, { ids })
+  }
+  paint.setLayer = async (layer, on) => {
+    await ready
     if (gone) return
-    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    if (layer.kind === 'lines') {
+      const ids = ['ea-tracks', 'ea-tracks-hi', 'ea-tracks-salish']               // grid layers go through the layer player
+      if (on && !map.getLayer(ids[0])) await paint.addTracks()
+      if (gone) return
+      for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    } else {
+      if (on && !pictures.has(layer.id)) await paint.addPicture(layer.def)
+      if (gone) return
+      const pic = pictures.get(layer.id)
+      pic?.fungi?.setVisible(on)
+      for (const id of pic?.ids || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    }
     blocks.clear()
   }
   /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
@@ -408,7 +456,7 @@ export function tilesFromUrl(scene, site = null) {
     if (!mapbox || !layer || loading.has(id) || shown.has(id) === want) return
     loading.add(id); tell()
     try {
-      if (layer.kind === 'lines') {
+      if (layer.kind !== 'grid') {
         await mapbox.setLayer(layer, want)
         if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it
       } else await player.setLayer(layer.def, want)

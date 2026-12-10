@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+/**
+ * npm run dev:vr:wifi — open this Mac's dev server in a headset over Wi-Fi (docs/VR_DOME_TESTING.md).
+ *
+ * For a headset that cannot be put in developer mode (a borrowed one). A headset only starts VR on an https
+ * address, and it cannot reach the Mac's `localhost`. This runs a small https relay on the Mac's Wi-Fi address
+ * that passes requests to the dev server on localhost:5173, so the headset opens  https://<this Mac>:5443/...
+ * Nothing is pushed and nothing leaves the local network.
+ *
+ * The certificate is made here and signed by nobody, so the headset's browser warns once: choose Advanced, then
+ * Proceed. Only devices on the same Wi-Fi can reach it, and only while this runs (Ctrl+C stops it).
+ *
+ * It relays the pages and the few tile endpoints the globe viewer reads. Every other /api/ address is refused,
+ * so the dev server's database-backed endpoints are not offered to the network.
+ */
+import https from 'node:https'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const DEV_PORT = 5173
+const PORT = 5443
+const API_ALLOWED = ['/api/seafloor-tiles', '/api/ship-tracks']      // what src/globe reads; everything else under /api/ is refused
+
+function wifiAddress() {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) return a.address
+  }
+  return null
+}
+
+const ip = wifiAddress()
+if (!ip) { console.log('\n  This Mac has no Wi-Fi or local network address. Join the same Wi-Fi as the headset and run this again.\n'); process.exit(1) }
+
+try { if (!(await fetch(`http://localhost:${DEV_PORT}/quakes/lab`, { signal: AbortSignal.timeout(2000) })).ok) throw new Error() }
+catch { console.log('\n  The dev server is not running. Start it first, in another terminal:  npm run dev:vr\n'); process.exit(1) }
+
+// A certificate for this address, kept out of the repo and remade when the address changes.
+const dir = join(ROOT, 'node_modules', '.cache', 'earthatlas-dev-vr')
+const key = join(dir, `${ip}-key.pem`), cert = join(dir, `${ip}-cert.pem`)
+if (!existsSync(key) || !existsSync(cert)) {
+  mkdirSync(dir, { recursive: true })
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '90',
+    '-subj', '/CN=EarthAtlas local dev', '-addext', `subjectAltName=IP:${ip},DNS:localhost`], { stdio: 'ignore' })
+}
+
+const allowed = (url) => !url.startsWith('/api/') || API_ALLOWED.some((p) => url === p || url.startsWith(`${p}?`))
+
+const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+  if (!allowed(req.url)) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Not offered over Wi-Fi.'); return }
+  const up = http.request({ host: 'localhost', port: DEV_PORT, method: req.method, path: req.url, headers: { ...req.headers, host: `localhost:${DEV_PORT}` } }, (r) => {
+    res.writeHead(r.statusCode, r.headers)
+    r.pipe(res)
+  })
+  up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('The dev server did not answer.') })
+  req.pipe(up)
+})
+// Vite's live reload is a websocket: pass the upgrade straight through.
+server.on('upgrade', (req, socket, head) => {
+  const up = net.connect(DEV_PORT, 'localhost', () => {
+    const headers = { ...req.headers, host: `localhost:${DEV_PORT}` }
+    up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`)
+    if (head?.length) up.write(head)
+    socket.pipe(up); up.pipe(socket)
+  })
+  up.on('error', () => socket.destroy())
+  socket.on('error', () => up.destroy())
+})
+server.on('error', (err) => { console.log(`\n  Could not start on port ${PORT}: ${err.message}\n`); process.exit(1) })
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`
+  The headset can reach this Mac over Wi-Fi while this runs.
+
+  1. Put the headset on the same Wi-Fi as this Mac.
+  2. In the headset's browser, open:
+
+       https://${ip}:${PORT}/quakes/lab
+
+  3. The browser warns that the connection is not private (the certificate is this Mac's own).
+     Choose Advanced, then Proceed. It asks once.
+
+  Stop: Ctrl+C. If the Mac's address changes (another network), run this again and use the new address.
+`)
+})

@@ -281,6 +281,24 @@ treats `localhost` as a secure address, so Enter VR works. Run the script again 
 restarting the headset. Saved changes reload in the headset as they do on the Mac. Not yet tried on Josh's
 headset (written 10 Dec 2026).
 
+## The headset on localhost, over Wi-Fi (no developer mode)
+
+For a headset that cannot be put in developer mode, such as a borrowed one. Nothing is installed on the headset.
+
+1. Put the headset on the same Wi-Fi as the Mac.
+2. On the Mac, with `npm run dev:vr` running, in a second terminal: `npm run dev:vr:wifi`.
+3. In the headset's browser open the address it prints, like `https://192.168.1.166:5443/quakes/lab`.
+4. The browser warns that the connection is not private, because the certificate is the Mac's own. Choose
+   Advanced, then Proceed. It asks once.
+
+The script (`scripts/dev-vr-wifi.mjs`) runs a small https relay on the Mac's Wi-Fi address that passes requests
+to the dev server. Only devices on the same Wi-Fi can reach it, only while it runs (Ctrl+C stops it), and it
+refuses every `/api/` address except the two tile endpoints the globe reads, so the dev server's database-backed
+endpoints are not offered to the network. The address changes with the network; run it again and use the new one.
+Checked from the Mac itself (10 Dec 2026): pages, modules and tiles come through, other `/api/` addresses are
+refused. Not yet tried from a headset, so whether its browser starts VR on this certificate is unconfirmed. Guest
+Wi-Fi networks that keep devices apart will block it.
+
 ## The tiled-Earth proof
 
 A test of how every EarthAtlas site could be drawn in VR and on a dome (Josh, 10 Dec 2026): the Earth's surface

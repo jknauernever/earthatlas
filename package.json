@@ -9,6 +9,7 @@
     "dev": "vite",
     "dev:vr": "node scripts/dev-vr.mjs",
     "dev:vr:headset": "node scripts/dev-vr-headset.mjs",
+    "dev:vr:wifi": "node scripts/dev-vr-wifi.mjs",
     "stories:check": "node scripts/stories/validate.mjs",
     "build": "node scripts/stories/validate.mjs && node scripts/prebuild-stats.js && node scripts/prebuild-species.js && node scripts/generate-sitemap.js && node scripts/generate-birdsong-stations.js && vite build && node scripts/generate-route-html.js",
     "prebuild:species": "node scripts/prebuild-species.js",

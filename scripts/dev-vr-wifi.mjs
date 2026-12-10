@@ -49,7 +49,9 @@ if (!existsSync(key) || !existsSync(cert)) {
     '-subj', '/CN=EarthAtlas local dev', '-addext', `subjectAltName=IP:${ip},DNS:localhost`], { stdio: 'ignore' })
 }
 
-const allowed = (url) => !url.startsWith('/api/') || API_ALLOWED.some((p) => url === p || url.startsWith(`${p}?`))
+// Two things under /api/ are let through: the tile endpoints above, and the shared code files the pages import
+// (names starting with an underscore, such as /api/_firms-core.js: public source in the repo, not endpoints).
+const allowed = (url) => !url.startsWith('/api/') || API_ALLOWED.some((p) => url === p || url.startsWith(`${p}?`)) || /^\/api\/_[\w-]+\.js(\?[^/]*)?$/.test(url)
 
 const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
   if (!allowed(req.url)) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Not offered over Wi-Fi.'); return }
@@ -70,6 +72,12 @@ server.on('upgrade', (req, socket, head) => {
   })
   up.on('error', () => socket.destroy())
   socket.on('error', () => up.destroy())
+})
+// Say when a new device first reaches the relay: if the headset's address never shows up, the network is keeping it out.
+const seen = new Set()
+server.on('connection', (socket) => {
+  const from = (socket.remoteAddress || '').replace('::ffff:', '')
+  if (from && !seen.has(from)) { seen.add(from); console.log(`  Reached by ${from === ip ? 'this Mac' : from}  (${new Date().toLocaleTimeString()})`) }
 })
 server.on('error', (err) => { console.log(`\n  Could not start on port ${PORT}: ${err.message}\n`); process.exit(1) })
 server.listen(PORT, '0.0.0.0', () => {

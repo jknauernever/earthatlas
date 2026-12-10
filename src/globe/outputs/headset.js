@@ -6,6 +6,7 @@
  *   the globe      floats in front of you at chest height, about 60 cm across
  *   grip           hold and move a hand to spin the globe; hold both and pull apart or together to resize it
  *   thumbstick     spins and tilts the globe (the fallback when grabbing is awkward)
+ *   left stick     inside the Earth: forward zooms in on the spot that controller points at, back zooms out
  *   North up       on the left panel, or press a thumbstick in: the Earth rights itself, the place ahead of you stays put
  *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
  *   A or X         play / pause
@@ -35,6 +36,8 @@ const HEADSET_PX_PER_RAD = 1150                       // about 20 pixels a degre
 const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
+const ZOOM_RATE = 1.3                                 // inside view: the zoom doubles in about half a second at full stick
+const ZOOM_MAX = 3, ZOOM_MAX_TILED = 40               // how many times larger the inside globe may grow (a tiled Earth has the detail for more)
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
 const STICK_DEAD = 0.15
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
@@ -279,17 +282,56 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const _n = new THREE.Vector3(), _d = new THREE.Vector3(), _axis = new THREE.Vector3(), _q = new THREE.Quaternion()
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0)
   // North up: the place straight ahead of you stays there, and the Earth turns until north is toward the ceiling.
-  const righting = { on: false, from: new THREE.Quaternion(), to: new THREE.Quaternion(), t: 0 }
+  const righting = { on: false, from: new THREE.Quaternion(), to: new THREE.Quaternion(), t: 0, fromZoom: 1, fromPos: new THREE.Vector3() }
   const _head = new THREE.Vector3(), _place = new THREE.Vector3(), _ahead = new THREE.Vector3()
   function northUp() {
     renderer.xr.getCamera().getWorldPosition(_head)
     if (globeScene.inside) renderer.xr.getCamera().getWorldDirection(_ahead)          // the map ahead of you
     else _ahead.copy(_head).sub(globe.position).normalize()                             // the side of the globe facing you
-    placeAt(globe, _ahead, _place)
+    // the place ahead of you: where your gaze meets the surface when zoomed in, else the direction from the center
+    if (globeScene.inside && zoom > 1 && surfaceAlong(_head, _ahead, _hit)) globe.worldToLocal(_place.copy(_hit)).normalize()
+    else placeAt(globe, _ahead, _place)
     righting.from.copy(globe.quaternion)
     uprightTurn(_place, _ahead, globeScene.inside, righting.to)
+    righting.fromZoom = zoom; righting.fromPos.copy(globe.position)
     righting.t = 0; righting.on = true
   }
+
+  // ─── Zoom, inside view ────────────────────────────────────────────────────
+  // The globe grows around the spot a controller points at, so that spot stays where it is (a comfortable few
+  // metres away) while everything on it gets larger. Zooming out shrinks it back toward the center it started from.
+  let zoom = 1
+  const insideCenter = new THREE.Vector3(), _hit = new THREE.Vector3()
+  /** Where a ray from inside the globe meets its surface. */
+  function surfaceAlong(origin, dir, out) {
+    const r = Math.abs(globe.scale.y)
+    _d.copy(origin).sub(globe.position)
+    const b = _d.dot(dir), c = _d.lengthSq() - r * r
+    if (c > 0) return false                               // not inside
+    out.copy(origin).addScaledVector(dir, -b + Math.sqrt(b * b - c))
+    return true
+  }
+  function setZoom(next) {
+    zoom = next
+    const r = INSIDE_RADIUS * zoom
+    globe.scale.set(-r, r, r)
+    globeScene.setMarkerScale(Math.max(0.06, Math.pow(zoom, -0.75)))
+  }
+  function zoomBy(factor, hand) {
+    const max = globeScene.tiles ? ZOOM_MAX_TILED : ZOOM_MAX
+    const next = Math.max(1, Math.min(max, zoom * factor))
+    if (next === zoom) return
+    if (next > zoom) {
+      if (!surfaceAlong(hand.origin, hand.dir, _hit)) return
+      globe.position.sub(_hit).multiplyScalar(next / zoom).add(_hit)       // grow around the pointed spot
+    } else {
+      const k = zoom > 1 ? (next - 1) / (zoom - 1) : 0
+      globe.position.sub(insideCenter).multiplyScalar(k).add(insideCenter) // ease back to the center
+    }
+    setZoom(next)
+  }
+  /** Turn the Earth about its own center. */
+  function turnAbout(axis, angle) { globe.quaternion.premultiply(_q.setFromAxisAngle(axis, angle)) }
   function moveGlobe(dt) {
     const [a, b] = hands
     if (righting.on) {
@@ -298,6 +340,10 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         righting.t = Math.min(1, righting.t + dt / 0.7)
         const e = righting.t * righting.t * (3 - 2 * righting.t)
         globe.quaternion.copy(righting.from).slerp(righting.to, e)
+        if (globeScene.inside && righting.fromZoom > 1) {       // and back to the center, at the size you started from
+          globe.position.lerpVectors(righting.fromPos, insideCenter, e)
+          setZoom(Math.pow(righting.fromZoom, 1 - e))
+        }
         if (righting.t >= 1) righting.on = false
       }
     }
@@ -319,7 +365,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         const len = _d.length()
         if (len > 1e-5) {
           _axis.crossVectors(_n, _d).normalize()
-          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, inside ? len * INSIDE_DRAG : len / globe.scale.x))
+          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x))
         }
         h.prev.copy(h.space.position)
       }
@@ -328,10 +374,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       const pad = h.source?.gamepad
       if (!pad) continue
       const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
-      const turn = (inside ? -0.6 : 1) * STICK_RATE * dt     // inside, the surface ahead of you is the far side: turn the other way, and slower
+      // inside, the surface ahead of you is the far side: turn the other way, slower, and slower still when zoomed in
+      const turn = (inside ? -0.6 / zoom : 1) * STICK_RATE * dt
       if (Math.abs(sx) > STICK_DEAD || Math.abs(sy) > STICK_DEAD) righting.on = false
-      if (Math.abs(sx) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(Y, sx * turn))
-      if (Math.abs(sy) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(X, sy * turn))
+      const zooms = inside && h.source.handedness === 'left'   // inside: the left stick, forward and back, zooms
+      if (zooms && Math.abs(sy) > STICK_DEAD) zoomBy(Math.exp(-sy * ZOOM_RATE * dt), h)
+      if (Math.abs(sx) > STICK_DEAD) turnAbout(Y, sx * turn)
+      if (!zooms && Math.abs(sy) > STICK_DEAD) turnAbout(X, sy * turn)
       const aDown = !!pad.buttons[4]?.pressed                // A on the right hand, X on the left
       const stickDown = !!pad.buttons[3]?.pressed            // the thumbstick pressed in: north up
       if (stickDown && !h.wasStick) northUp()
@@ -354,6 +403,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     meter.reset()
     preferSteadyRate(renderer.xr.getSession())
     saved.camPos.copy(camera.position); saved.camQuat.copy(camera.quaternion)
+    saved.far = camera.far; camera.far = 1000              // a zoomed-in inside globe reaches hundreds of metres away
     controls.enabled = false
     camera.clearViewOffset()
     // Carry the view over: whatever faced you on screen faces you in the headset, north up.
@@ -370,6 +420,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       globe.rotation.set(0, Math.atan2(-dir.x, dir.z), 0, 'XYZ')
       globe.position.set(0, INSIDE_HEIGHT + yOffset, 0)
       globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
+      insideCenter.copy(globe.position); zoom = 1
     } else {
       const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))), lon = Math.atan2(-dir.z, dir.x)
       globe.rotation.set(lat, -Math.PI / 2 - lon, 0, 'XYZ')
@@ -388,6 +439,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (wentInside) { wentInside = false; globeScene.setInside(false) } else globeScene.resetTransform()
     for (const h of hands) { h.grabbing = false; h.wasA = false }
     camera.position.copy(saved.camPos); camera.quaternion.copy(saved.camQuat)
+    camera.far = saved.far; camera.updateProjectionMatrix()
     controls.enabled = true
     hooks.onSession?.(false)
   })
@@ -452,6 +504,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     },
     /** For checks from the console and the emulator. */
     northUp,
+    get zoom() { return zoom },
+    /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
+    zoomBy(factor, hand = 0) { zoomBy(factor, hands[hand]) },
     debug: { rig, info, card, hands },
     dispose() {
       renderer.xr.getSession()?.end()

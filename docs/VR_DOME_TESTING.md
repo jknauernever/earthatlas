@@ -265,6 +265,15 @@ In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and mov
 grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
 headset's own menu button also leaves VR.
 
+## Zoom inside the Earth, in VR
+
+Standing inside the Earth, push the **left thumbstick forward** to zoom in on the spot the left controller points
+at, and pull it back to zoom out. The globe grows around that spot, so the spot stays a few metres away while
+everything on it gets larger: up to 3 times with the ordinary Earth, 40 times with the tiled Earth. Turning slows
+down as you zoom in. **North up** (panel button, or a thumbstick pressed in) also returns you to the center at
+full size. The right thumbstick still turns and tilts; the left one turns left and right. Checked in the Chrome
+emulator (10 Dec 2026); not yet on a headset.
+
 ## The headset on localhost, over a USB cable
 
 To see unpushed work in the headset, with no deploy and nothing on the public internet:

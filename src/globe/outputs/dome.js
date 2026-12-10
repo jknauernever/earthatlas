@@ -1,0 +1,676 @@
+/**
+ * Dome output: the same scene (../scene/GlobeScene.js) as one circular fisheye image ("domemaster") for a
+ * planetarium projector. Step 5 of docs/briefs/vr-dome-output-plan.md. Checked against the built-in preview
+ * only; it has not been on a real dome.
+ *
+ * How the image is made. A cube camera sits at the dome's center and draws the scene in six directions. One
+ * full-screen shader then resamples that cube into the fisheye circle. The lens mapping is a parameter
+ * (equidistant by default), because the Mu 2's has not been confirmed.
+ *
+ * Directions. The dome's center is the origin, the zenith is +Y and the front of the dome (where the audience
+ * faces) is -Z. In the image the zenith is the middle of the circle, the front is the bottom, and the audience's
+ * right is the right: the picture as seen from inside, looking up.
+ *
+ * What is on the dome:
+ *   the globe        toward the front, part way up; position and size are settable
+ *   lower front      title and source on the left, the date in the middle, the legend on the right, each drawn
+ *                    on a patch that follows the dome's curve
+ *   selection        a label beside the selected item
+ * There are no flat panels and nothing here is DOM.
+ *
+ * Preview (`preview: true`). The fisheye is drawn to a texture and mapped onto the inside of a virtual dome,
+ * which you look around on a flat screen or stand inside in a headset. It is the same image the projector would
+ * get, through the same lens mapping run backward.
+ *
+ * Controls are the output's own (keyboard and gamepad; see KEYS in ../DomeView.jsx for the list people read).
+ * The frame loop allocates nothing.
+ */
+import * as THREE from 'three'
+import { createClock } from '../scene/clock.js'
+import { formatValue, rampColor } from '../contract/features.js'
+import { timeLabel } from '../../components/timebar/timeLabel.js'
+
+const RAD = Math.PI / 180
+const HOUR = 3.6e6
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
+
+export const LENSES = ['equidistant', 'equisolid', 'stereographic', 'orthographic']
+export const PRESETS = {
+  // Digitalis Digitarium Mu 2: a 2160-pixel circle in a 3840 x 2160 frame, 175 degrees
+  mu2: { fov: 175, frame: [3840, 2160] },
+}
+export const DEFAULTS = { fov: 180, lens: 'equidistant', el: 45, az: 0, size: 56 }
+
+const GLOBE_DISTANCE = 3          // scene units from the dome's center; only the direction and angular size matter
+const LABEL_RADIUS = 1.2          // labels are drawn nearer than the globe, without depth, so they are never hidden
+const SIZE_MIN = 20, SIZE_MAX = 140
+const EL_MIN = 15, EL_MAX = 80
+const HOME = { lon: -150, lat: 18 }   // the same side of the Earth the screen view opens on
+const SPIN_RATE = 40, TILT_RATE = 30, RAISE_RATE = 14   // degrees per second while a key or stick is held
+const ZOOM_RATE = 0.45                                  // fraction per second
+const AUTO_RATE = 3                                     // degrees per second: once around in two minutes
+const FLY_MS = 900
+const STICK_DEAD = 0.18
+
+// The virtual dome of the preview, in metres: about the size of a portable dome, seen from a seat near the middle.
+const DOME_RADIUS = 3
+const SPRING_HEIGHT = 0.9
+const EYE_HEIGHT = 1.5            // used only when a headset offers no floor-level space
+const SEAT = { x: 0, y: 1.2, z: 1.3 }
+
+const FISHEYE_VERT = /* glsl */ `
+  void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+`
+// Radius in the circle (0..1) → angle from the zenith, for each lens mapping.
+const FISHEYE_FRAG = /* glsl */ `
+  uniform samplerCube uCube;
+  uniform vec2 uCenter;
+  uniform float uRadius;
+  uniform float uHalfFov;
+  uniform int uLens;
+  void main() {
+    vec2 p = (gl_FragCoord.xy - uCenter) / uRadius;
+    float r = length(p);
+    if (r > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    float theta;
+    if (uLens == 1) theta = 2.0 * asin(r * sin(uHalfFov * 0.5));
+    else if (uLens == 2) theta = 2.0 * atan(r * tan(uHalfFov * 0.5));
+    else if (uLens == 3) theta = asin(r * sin(min(uHalfFov, 1.5707963)));
+    else theta = r * uHalfFov;
+    float phi = atan(p.y, p.x);
+    vec3 dir = vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float edge = 1.0 - smoothstep(1.0 - 1.5 / uRadius, 1.0, r);
+    gl_FragColor = vec4(textureCube(uCube, dir).rgb * edge, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+const PREVIEW_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`
+// The same mappings the other way: a point on the dome → where it sits in the fisheye image.
+const PREVIEW_FRAG = /* glsl */ `
+  uniform sampler2D uFish;
+  uniform float uHalfFov;
+  uniform int uLens;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize(vDir);
+    float theta = acos(clamp(d.y, -1.0, 1.0));
+    float r;
+    if (uLens == 1) r = sin(theta * 0.5) / sin(uHalfFov * 0.5);
+    else if (uLens == 2) r = tan(theta * 0.5) / tan(uHalfFov * 0.5);
+    else if (uLens == 3) r = sin(theta) / sin(min(uHalfFov, 1.5707963));
+    else r = theta / uHalfFov;
+    vec3 c = vec3(0.012);                                  // the unlit dome fabric below the picture's edge
+    if (r <= 1.0 && d.y > -0.02) {
+      float phi = atan(d.z, d.x);
+      c = max(texture2D(uFish, 0.5 + 0.5 * r * vec2(cos(phi), sin(phi))).rgb, vec3(0.004));
+    }
+    gl_FragColor = vec4(c, 1.0);
+    #include <colorspace_fragment>
+  }
+`
+
+/** A piece of the dome's inside surface between two azimuths (0 is the front, positive to the right) and two elevations. */
+function domePatch(az0, az1, el0, el1, radius, cols = 40, rows = 6) {
+  const pos = [], uv = [], idx = []
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
+    const u = i / cols, v = j / rows
+    const az = az0 + (az1 - az0) * u, el = el0 + (el1 - el0) * v
+    pos.push(Math.sin(az) * Math.cos(el) * radius, Math.sin(el) * radius, -Math.cos(az) * Math.cos(el) * radius)
+    uv.push(u, v)
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1
+    idx.push(a, b, c, b, c + 1, c)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  return g
+}
+
+/** A curved label: a canvas on a patch of the dome. Angles in degrees. */
+function makeLabel(azDeg, elDeg, pxW, pxH, at) {
+  const canvas = document.createElement('canvas')
+  canvas.width = pxW; canvas.height = pxH
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  const geometry = at
+    ? domePatch((at.az - azDeg / 2) * RAD, (at.az + azDeg / 2) * RAD, at.el * RAD, (at.el + elDeg) * RAD, LABEL_RADIUS)
+    : domePatch((-azDeg / 2) * RAD, (azDeg / 2) * RAD, (-elDeg / 2) * RAD, (elDeg / 2) * RAD, LABEL_RADIUS)
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }))
+  mesh.renderOrder = 10
+  mesh.frustumCulled = false
+  return { canvas, ctx: canvas.getContext('2d'), texture, mesh }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath()
+}
+/** Text in the largest size up to `px` that fits `maxW`. */
+function fitText(ctx, text, x, y, maxW, px, weight = 400) {
+  let size = px
+  ctx.font = `${weight} ${size}px ${FONT}`
+  while (size > 18 && ctx.measureText(text).width > maxW) { size -= 2; ctx.font = `${weight} ${size}px ${FONT}` }
+  ctx.fillText(text, x, y)
+}
+function wrapText(ctx, text, x, y, maxW, lineH, maxLines) {
+  const words = String(text).split(/\s+/)
+  let line = '', lines = 0
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i]
+    if (ctx.measureText(test).width > maxW && line) {
+      lines++
+      if (lines === maxLines) { ctx.fillText(`${line}…`, x, y); return y + lineH }
+      ctx.fillText(line, x, y); y += lineH; line = words[i]
+    } else line = test
+  }
+  if (line) { ctx.fillText(line, x, y); y += lineH }
+  return y
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+const days = (n) => (n === 1 ? '24 hours' : `${n} days`)
+
+/**
+ * options: { preview, preset, fov, lens, el, az, size, play, loop, rotate }
+ * hooks:   { onSelect(feature | null), onSession(on) }
+ */
+export function createDomeOutput({ container, globeScene, descriptor: d, earthUrls, options = {}, hooks = {} }) {
+  const preset = PRESETS[options.preset] || null
+  const preview = !!options.preview
+  const fov = clamp(Number(options.fov) || preset?.fov || DEFAULTS.fov, 90, 220)
+  const lens = Math.max(0, LENSES.indexOf(options.lens || DEFAULTS.lens))
+  const headsetBrowser = /OculusBrowser|Quest|Pico/i.test(navigator.userAgent)
+
+  const renderer = new THREE.WebGLRenderer({ antialias: preview, powerPreference: 'high-performance' })
+  renderer.domElement.style.cssText = `display:block;width:100%;height:100%;outline:none;touch-action:none;object-fit:contain;background:#000`
+  container.appendChild(renderer.domElement)
+
+  const scene = globeScene.scene, globe = globeScene.globe
+  const backgroundBefore = scene.background
+  scene.background = new THREE.Color(0x000000)        // a dome is dark: anything else lights the whole room
+
+  // The Earth image, as the screen output loads it.
+  let disposed = false
+  new THREE.TextureLoader().load(renderer.capabilities.maxTextureSize >= 4096 ? earthUrls.large : earthUrls.small, (tex) => {
+    if (disposed) { tex.dispose(); return }
+    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+    globeScene.setEarthTexture(tex)
+  })
+
+  // ─── Scene → cube → fisheye ───────────────────────────────────────────────
+  // Half-float targets: the scene is kept in linear light until the last pass, and 8 bits would band the dark ocean.
+  const cubeSize = clamp(Number(options.cube) || (headsetBrowser ? 1024 : 1536), 256, 4096)
+  const cubeTarget = new THREE.WebGLCubeRenderTarget(cubeSize, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
+  const cubeCamera = new THREE.CubeCamera(0.05, 60, cubeTarget)
+  const fishUniforms = { uCube: { value: cubeTarget.texture }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 1 }, uHalfFov: { value: (fov / 2) * RAD }, uLens: { value: lens } }
+  const fishQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: FISHEYE_VERT, fragmentShader: FISHEYE_FRAG, uniforms: fishUniforms, depthTest: false, depthWrite: false }))
+  fishQuad.frustumCulled = false
+  const fishScene = new THREE.Scene()
+  fishScene.add(fishQuad)
+  const fishCamera = new THREE.Camera()
+
+  // ─── Preview: the fisheye on the inside of a virtual dome ─────────────────
+  let pv = null
+  if (preview) {
+    const fishSize = preset ? Math.min(...preset.frame) : (headsetBrowser ? 1536 : 2048)
+    const target = new THREE.WebGLRenderTarget(fishSize, fishSize, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })
+    const root = new THREE.Group()
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(DOME_RADIUS, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2 + 0.03),
+      new THREE.ShaderMaterial({ vertexShader: PREVIEW_VERT, fragmentShader: PREVIEW_FRAG, side: THREE.BackSide,
+        uniforms: { uFish: { value: target.texture }, uHalfFov: fishUniforms.uHalfFov, uLens: fishUniforms.uLens } }))
+    shell.position.y = SPRING_HEIGHT
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(DOME_RADIUS, DOME_RADIUS, SPRING_HEIGHT, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x08090c, side: THREE.BackSide }))
+    wall.position.y = SPRING_HEIGHT / 2
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(DOME_RADIUS, 96), new THREE.MeshBasicMaterial({ color: 0x0d0f14 }))
+    floor.rotation.x = -Math.PI / 2
+    root.add(shell, wall, floor)
+    const pscene = new THREE.Scene()
+    pscene.background = new THREE.Color(0x000000)
+    pscene.add(root)
+    const camera = new THREE.PerspectiveCamera(78, 1, 0.05, 30)
+    camera.position.set(SEAT.x, SEAT.y, SEAT.z)
+    camera.rotation.order = 'YXZ'
+    pv = { target, root, shell, scene: pscene, camera, look: { yaw: 0, pitch: 30 }, fishSize }
+    renderer.xr.enabled = true
+  }
+
+  // ─── Size ─────────────────────────────────────────────────────────────────
+  const buffer = new THREE.Vector2()
+  function layout() {
+    const w = container.clientWidth || 1, h = container.clientHeight || 1
+    if (preview) {
+      if (renderer.xr.isPresenting) return
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(w, h, false)
+      pv.camera.aspect = w / h
+      pv.camera.updateProjectionMatrix()
+      return
+    }
+    if (preset) { renderer.setPixelRatio(1); renderer.setSize(preset.frame[0], preset.frame[1], false) }   // the projector's own frame, scaled to the window
+    else { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false) }
+    renderer.getDrawingBufferSize(buffer)
+    fishUniforms.uCenter.value.set(buffer.x / 2, buffer.y / 2)
+    fishUniforms.uRadius.value = Math.min(buffer.x, buffer.y) / 2
+  }
+  const ro = new ResizeObserver(layout)
+  ro.observe(container)
+  layout()
+
+  // ─── The globe on the dome ────────────────────────────────────────────────
+  const view = { lon: HOME.lon, lat: HOME.lat, el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
+    size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), auto: !!options.rotate }
+  const home = { ...view }
+  const fly = { on: false, lon0: 0, lat0: 0, lon1: 0, lat1: 0, start: 0 }
+  const _g = new THREE.Vector3(), _up = new THREE.Vector3(), _right = new THREE.Vector3(), _back = new THREE.Vector3()
+  const _basis = new THREE.Matrix4(), _qb = new THREE.Quaternion(), _qe = new THREE.Quaternion(), _euler = new THREE.Euler()
+  const Y = new THREE.Vector3(0, 1, 0)
+  /** The orientation of something on the dome at `dir`, upright as the audience sees it (its top toward the zenith). */
+  function uprightAt(dir, out) {
+    _up.copy(Y).addScaledVector(dir, -Y.dot(dir)).normalize()
+    _right.crossVectors(dir, _up)
+    _back.copy(dir).negate()
+    return out.setFromRotationMatrix(_basis.makeBasis(_right, _up, _back))
+  }
+  const dirOf = (azDeg, elDeg, out) => out.set(Math.sin(azDeg * RAD) * Math.cos(elDeg * RAD), Math.sin(elDeg * RAD), -Math.cos(azDeg * RAD) * Math.cos(elDeg * RAD))
+  function placeGlobe() {
+    dirOf(view.az, view.el, _g)
+    globe.position.copy(_g).multiplyScalar(GLOBE_DISTANCE)
+    globe.scale.setScalar(GLOBE_DISTANCE * Math.sin((view.size / 2) * RAD))
+    uprightAt(_g, _qb)
+    _qe.setFromEuler(_euler.set(view.lat * RAD, -Math.PI / 2 - view.lon * RAD, 0, 'XYZ'))   // (lon, lat) faces the audience
+    globe.quaternion.copy(_qb).multiply(_qe)
+    globeScene.setMarkerScale(clamp(Math.pow(DEFAULTS.size / view.size, 0.6), 0.35, 1.3))
+  }
+
+  // ─── Labels along the lower front, and beside the selection ───────────────
+  const rig = new THREE.Group()
+  const BAND = { el: 3.5, height: 11, width: 40 }
+  const left = makeLabel(BAND.width, BAND.height, 1024, 282, { az: -42, el: BAND.el })
+  const middle = makeLabel(BAND.width, BAND.height, 1024, 282, { az: 0, el: BAND.el })
+  const right = makeLabel(BAND.width, BAND.height, 1024, 282, { az: 42, el: BAND.el })
+  const TAG = { width: 36, height: 14.4 }
+  const tag = makeLabel(TAG.width, TAG.height, 1024, 410)
+  tag.mesh.visible = false
+  const leaderPoints = new Float32Array(6)
+  const leader = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(leaderPoints, 3)),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }))
+  leader.renderOrder = 9; leader.frustumCulled = false; leader.visible = false
+  rig.add(left.mesh, middle.mesh, right.mesh, tag.mesh, leader)
+  scene.add(rig)
+
+  const ink = (ctx) => { ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left' }
+  function drawLeft() {
+    const { ctx, canvas } = left, W = canvas.width
+    ctx.clearRect(0, 0, W, canvas.height); ink(ctx)
+    ctx.fillStyle = '#fff'; fitText(ctx, d.title, 24, 112, W - 48, 104, 700)
+    ctx.fillStyle = 'rgba(255,255,255,0.86)'
+    fitText(ctx, `Source: ${d.credit.text}`, 24, 184, W - 48, 44)
+    fitText(ctx, 'Earth image: NASA Blue Marble', 24, 242, W - 48, 44)
+    left.texture.needsUpdate = true
+  }
+  function drawRight() {
+    const { ctx, canvas } = right, W = canvas.width, x = 24, w = W - 48
+    const [lo, hi] = d.value_range
+    ctx.clearRect(0, 0, W, canvas.height); ink(ctx)
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = `600 40px ${FONT}`; ctx.fillText((d.value_label || d.title).toUpperCase(), x, 50)
+    const g = ctx.createLinearGradient(x, 0, x + w, 0)
+    g.addColorStop(0, rampColor(d.color_ramp, lo))
+    for (const [v, c] of d.color_ramp) if (v > lo && v < hi) g.addColorStop((v - lo) / (hi - lo), c)
+    g.addColorStop(1, rampColor(d.color_ramp, hi))
+    ctx.shadowBlur = 0; ctx.fillStyle = g; roundRect(ctx, x, 70, w, 40, 20); ctx.fill(); ink(ctx)
+    ctx.fillStyle = '#fff'; ctx.font = `400 46px ${FONT}`
+    ctx.textAlign = 'left'; ctx.fillText(formatValue(d, lo), x, 166)
+    ctx.textAlign = 'center'; ctx.fillText(formatValue(d, Math.round((lo + hi) / 2), 0), x + w / 2, 166)
+    ctx.textAlign = 'right'; ctx.fillText(`${formatValue(d, hi, 0)}+`, x + w, 166)
+    ctx.textAlign = 'left'
+    ctx.fillStyle = 'rgba(255,255,255,0.86)'
+    fitText(ctx, `Larger circle, larger ${(d.value_label || 'value').toLowerCase()}`, x, 242, w, 44)
+    right.texture.needsUpdate = true
+  }
+  const shownText = { date: '', line: '' }
+  function drawMiddle() {
+    const { ctx, canvas } = middle, W = canvas.width
+    ctx.clearRect(0, 0, W, canvas.height); ink(ctx); ctx.textAlign = 'center'
+    ctx.fillStyle = '#fff'; fitText(ctx, shownText.date, W / 2, 118, W - 32, 80, 700)
+    ctx.fillStyle = 'rgba(255,255,255,0.86)'; fitText(ctx, shownText.line, W / 2, 200, W - 32, 48)
+    middle.texture.needsUpdate = true
+  }
+  let selected = null
+  function drawTag() {
+    const { ctx, canvas } = tag, W = canvas.width, H = canvas.height, f = selected
+    if (!f) return
+    ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
+    ctx.fillStyle = 'rgba(8, 11, 18, 0.84)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
+    const x = 44, w = W - 88
+    ctx.fillStyle = rampColor(d.color_ramp, f.properties.value)
+    ctx.beginPath(); ctx.arc(x + 24, 78, 24, 0, Math.PI * 2); ctx.fill()
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke()
+    ctx.fillStyle = '#fff'; ctx.font = `700 62px ${FONT}`
+    let y = wrapText(ctx, f.properties.label, x + 70, 98, w - 70, 70, 2) + 6
+    ctx.font = `400 44px ${FONT}`
+    for (const row of f.properties.details.slice(0, 2)) {
+      ctx.fillStyle = 'rgba(255,255,255,0.66)'; ctx.fillText(row.name, x, y)
+      ctx.fillStyle = '#fff'; fitText(ctx, row.value, x + 190, y, w - 190, 44); ctx.font = `400 44px ${FONT}`
+      y += 56
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; fitText(ctx, `Source: ${d.credit.text}`, x, H - 34, w, 36)
+    tag.texture.needsUpdate = true
+  }
+
+  // ─── Time ─────────────────────────────────────────────────────────────────
+  const clock = createClock(d, { loop: !!options.loop })
+  let status = 'loading'
+  let wantPlay = !!options.play
+  let textAt = 0, textKey = ''
+  function refreshText(ms) {
+    if (ms - textAt < 200) return
+    textAt = ms
+    const live = clock.live
+    const date = timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
+    const n = globeScene.visibleCount.toLocaleString('en-US')
+    const line = status === 'loading' ? 'Loading…'
+      : status === 'error' ? `Could not load ${d.title.toLowerCase()} from ${d.credit.text}`
+      : live ? `${n} shown from the past ${days(d.default_window_days)}`
+      : `${n} shown from these ${d.playback.trail_hours} hours${clock.playing ? ` · playing ${clock.speed}×` : ' · paused'}`
+    const key = `${date}|${line}`
+    if (key === textKey) return
+    textKey = key; shownText.date = date; shownText.line = line
+    drawMiddle()
+  }
+
+  // ─── Selection ────────────────────────────────────────────────────────────
+  function select(f, face = true) {
+    selected = f || null
+    globeScene.select(selected?.id ?? null)
+    tag.mesh.visible = false; leader.visible = false
+    if (selected) {
+      drawTag()
+      if (face) {
+        const [lon, lat] = selected.geometry.coordinates
+        fly.lon0 = view.lon; fly.lat0 = view.lat
+        fly.lon1 = view.lon + ((((lon - view.lon) % 360) + 540) % 360) - 180      // the short way around
+        fly.lat1 = clamp(lat, -80, 80)
+        fly.start = performance.now(); fly.on = true
+      }
+    }
+    hooks.onSelect?.(selected)
+  }
+  const _stepList = []
+  /** Step to the next (+1) or previous (-1) significant item on show, by time. The first press picks the newest. */
+  function step(dir) {
+    const sig = d.significant_value ?? d.value_range[0]
+    const state = globeScene.aState.array
+    _stepList.length = 0
+    for (let i = 0; i < globeScene.count; i++) {
+      const f = globeScene.features[i]
+      if (state[i * 2] > 0 && f.properties.value >= sig) _stepList.push(f)
+    }
+    if (!_stepList.length) return
+    _stepList.sort((a, b) => Date.parse(a.properties.time) - Date.parse(b.properties.time))
+    const at = selected ? _stepList.findIndex((f) => f.id === selected.id) : -1
+    select(_stepList[at < 0 ? _stepList.length - 1 : (at + dir + _stepList.length) % _stepList.length])
+  }
+  const _m = new THREE.Vector3(), _n = new THREE.Vector3(), _c = new THREE.Vector3()
+  /** Keep the selection's label beside its marker as the globe turns; hide it when the marker goes around the back. */
+  function placeTag() {
+    if (!selected) return
+    const local = globeScene.directionOf(selected.id, _m)
+    if (!local) { tag.mesh.visible = false; leader.visible = false; return }
+    _n.copy(local).applyQuaternion(globe.quaternion)                          // the marker's outward direction
+    _m.copy(_n).multiplyScalar(globe.scale.x * 1.004).add(globe.position)     // where it is
+    const facing = -_n.dot(_c.copy(_m).normalize())
+    const on = facing > 0.12 && globeScene.ring.visible
+    tag.mesh.visible = on; leader.visible = on
+    if (!on) return
+    _m.normalize()
+    const el = Math.asin(clamp(_m.y, -1, 1)) / RAD, az = Math.atan2(_m.x, -_m.z) / RAD
+    const tagEl = clamp(el + 9, BAND.el + BAND.height + TAG.height / 2, 78)
+    const tagAz = az + (TAG.width / 2 + 5) / Math.max(0.35, Math.cos(tagEl * RAD))
+    dirOf(tagAz, tagEl, _c)
+    uprightAt(_c, tag.mesh.quaternion)
+    // the leader runs from the marker to the label's near bottom corner
+    _n.set(-Math.sin((TAG.width / 2) * RAD) * Math.cos((TAG.height / 2) * RAD), -Math.sin((TAG.height / 2) * RAD), -Math.cos((TAG.width / 2) * RAD) * Math.cos((TAG.height / 2) * RAD))
+      .applyQuaternion(tag.mesh.quaternion)
+    leaderPoints[0] = _m.x * LABEL_RADIUS; leaderPoints[1] = _m.y * LABEL_RADIUS; leaderPoints[2] = _m.z * LABEL_RADIUS
+    leaderPoints[3] = _n.x * LABEL_RADIUS; leaderPoints[4] = _n.y * LABEL_RADIUS; leaderPoints[5] = _n.z * LABEL_RADIUS
+    leader.geometry.attributes.position.needsUpdate = true
+  }
+
+  // ─── Controls: keyboard and gamepad ───────────────────────────────────────
+  const held = new Set()
+  const actions = {
+    play: () => clock.toggle(),
+    speed: (x) => clock.setSpeed(x),
+    cycleSpeed: () => clock.setSpeed(clock.speed === 1 ? 2 : clock.speed === 2 ? 4 : 1),
+    now: () => clock.goLive(),
+    next: () => step(1),
+    previous: () => step(-1),
+    clear: () => select(null),
+    auto: () => { view.auto = !view.auto },
+    reset: () => { fly.on = false; Object.assign(view, home); select(null) },
+  }
+  const KEY_ACTIONS = { ' ': 'play', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', Home: 'now', Escape: 'clear', 0: 'reset' }
+  const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
+  const onKeyDown = (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key
+    if (HOLD_KEYS.has(key)) { held.add(key); ev.preventDefault(); return }
+    if (ev.repeat) return
+    if (key === '1' || key === '2' || key === '4') { actions.speed(Number(key)); return }
+    const a = KEY_ACTIONS[key]
+    if (a) { actions[a](); ev.preventDefault() }
+  }
+  const onKeyUp = (ev) => { held.delete(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key) }
+  const onBlur = () => held.clear()
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onBlur)
+
+  // Gamepad buttons act once per press. One list of "was down" flags per pad slot, made once.
+  const wasDown = [0, 1, 2, 3, 4, 5].map(() => new Array(20).fill(false))
+  const move = { spin: 0, tilt: 0, zoom: 0, raise: 0 }
+  const stick = (v) => (Math.abs(v) < STICK_DEAD ? 0 : v)
+  function pressed(slot, pad, index) {
+    const down = !!pad.buttons[index]?.pressed, was = wasDown[slot][index]
+    wasDown[slot][index] = down
+    return down && !was
+  }
+  let leaveHeld = 0
+  function readPads(dt) {
+    // a headset's controllers (the preview in VR): right stick spins, left stick zooms
+    const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null
+    if (session) {
+      let grips = 0, slot = 0
+      for (const src of session.inputSources) {
+        const pad = src.gamepad
+        if (!pad || slot > 1) continue
+        const rightHand = src.handedness !== 'left'
+        if (rightHand) { move.spin += stick(pad.axes[2] || 0); move.tilt -= stick(pad.axes[3] || 0) } else move.zoom -= stick(pad.axes[3] || 0)
+        if (pressed(slot, pad, 0)) actions[rightHand ? 'next' : 'previous']()
+        if (pressed(slot, pad, 4)) actions.play()
+        if (pressed(slot, pad, 5)) actions.auto()
+        if (pad.buttons[1]?.pressed) grips++
+        slot++
+      }
+      leaveHeld = grips >= 2 ? leaveHeld + dt : 0
+      if (leaveHeld > 1) { leaveHeld = 0; session.end() }                    // both grips for a second leaves VR
+      return
+    }
+    const pads = navigator.getGamepads ? navigator.getGamepads() : null
+    if (!pads) return
+    for (let i = 0; i < pads.length && i < 4; i++) {
+      const pad = pads[i]
+      if (!pad || !pad.connected) continue
+      const slot = i + 2
+      move.spin += stick(pad.axes[0] || 0); move.tilt -= stick(pad.axes[1] || 0); move.zoom -= stick(pad.axes[3] || 0)
+      if (pressed(slot, pad, 0)) actions.play()
+      if (pressed(slot, pad, 1)) actions.auto()
+      if (pressed(slot, pad, 2)) actions.cycleSpeed()
+      if (pressed(slot, pad, 3)) actions.now()
+      if (pressed(slot, pad, 4) || pressed(slot, pad, 14)) actions.previous()
+      if (pressed(slot, pad, 5) || pressed(slot, pad, 15)) actions.next()
+      if (pressed(slot, pad, 9)) actions.reset()
+    }
+  }
+  function steer(dt, ms) {
+    move.spin = 0; move.tilt = 0; move.zoom = 0; move.raise = 0
+    if (held.has('ArrowRight')) move.spin += 1
+    if (held.has('ArrowLeft')) move.spin -= 1
+    if (held.has('ArrowUp')) move.tilt += 1
+    if (held.has('ArrowDown')) move.tilt -= 1
+    if (held.has('+') || held.has('=')) move.zoom += 1
+    if (held.has('-') || held.has('_')) move.zoom -= 1
+    if (held.has('PageUp')) move.raise += 1
+    if (held.has('PageDown')) move.raise -= 1
+    readPads(dt)
+    const turning = move.spin || move.tilt
+    if (turning) fly.on = false
+    if (fly.on) {
+      const k = Math.min(1, (ms - fly.start) / FLY_MS), e = k * k * (3 - 2 * k)
+      view.lon = fly.lon0 + (fly.lon1 - fly.lon0) * e
+      view.lat = fly.lat0 + (fly.lat1 - fly.lat0) * e
+      if (k >= 1) fly.on = false
+    }
+    const fine = clamp(DEFAULTS.size / view.size, 0.3, 1.2)                  // slower when the globe is large
+    view.lon += move.spin * SPIN_RATE * fine * dt
+    view.lat = clamp(view.lat + move.tilt * TILT_RATE * fine * dt, -85, 85)
+    if (view.auto && !selected && !turning) view.lon -= AUTO_RATE * dt       // a selection holds the globe still
+    view.lon = ((view.lon + 540) % 360) - 180
+    view.size = clamp(view.size * (1 + move.zoom * ZOOM_RATE * dt), SIZE_MIN, SIZE_MAX)
+    view.el = clamp(view.el + move.raise * RAISE_RATE * dt, EL_MIN, EL_MAX)
+  }
+
+  // Preview on a flat screen: drag to look around the dome, wheel to widen or narrow the view.
+  const el = renderer.domElement
+  let drag = null
+  const onDown = (ev) => { if (pv) { drag = { x: ev.clientX, y: ev.clientY }; el.setPointerCapture?.(ev.pointerId) } }
+  const onMove = (ev) => {
+    if (!drag) return
+    const k = pv.camera.fov / (container.clientHeight || 1)
+    pv.look.yaw += (ev.clientX - drag.x) * k; pv.look.pitch = clamp(pv.look.pitch + (ev.clientY - drag.y) * k, -20, 89)
+    drag.x = ev.clientX; drag.y = ev.clientY
+  }
+  const onUp = () => { drag = null }
+  const onWheel = (ev) => { if (!pv) return; ev.preventDefault(); pv.camera.fov = clamp(pv.camera.fov + ev.deltaY * 0.05, 35, 110); pv.camera.updateProjectionMatrix() }
+  el.addEventListener('pointerdown', onDown)
+  el.addEventListener('pointermove', onMove)
+  el.addEventListener('pointerup', onUp)
+  el.addEventListener('pointercancel', onUp)
+  el.addEventListener('wheel', onWheel, { passive: false })
+  if (pv) el.style.cursor = 'grab'
+
+  const onSessionStart = () => hooks.onSession?.(true)
+  const onSessionEnd = () => { layout(); hooks.onSession?.(false) }
+  renderer.xr.addEventListener('sessionstart', onSessionStart)
+  renderer.xr.addEventListener('sessionend', onSessionEnd)
+
+  drawLeft(); drawRight(); drawMiddle()
+  placeGlobe()
+
+  // ─── The frame ────────────────────────────────────────────────────────────
+  let last = 0
+  const applied = { t: NaN, playing: false, speed: 1 }
+  renderer.setAnimationLoop((ms) => {
+    const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0
+    last = ms
+    steer(dt, ms)
+    placeGlobe()
+    if (wantPlay && status === 'ready') { wantPlay = false; clock.play() }
+    clock.tick(dt * 1000)
+    // hand the moment to the scene only when it moved, so a still globe rewrites no markers
+    if (clock.t !== applied.t || clock.playing !== applied.playing || clock.speed !== applied.speed) {
+      applied.t = clock.t; applied.playing = clock.playing; applied.speed = clock.speed
+      clock.apply(globeScene)
+    }
+    globeScene.update(ms / 1000)
+    placeTag()
+    refreshText(ms)
+    cubeCamera.update(renderer, scene)
+    if (!pv) { renderer.render(fishScene, fishCamera); return }
+    // the fisheye into its texture, then the virtual dome wearing it
+    const target = renderer.getRenderTarget(), xr = renderer.xr.enabled
+    renderer.xr.enabled = false
+    fishUniforms.uCenter.value.set(pv.fishSize / 2, pv.fishSize / 2); fishUniforms.uRadius.value = pv.fishSize / 2
+    renderer.setRenderTarget(pv.target)
+    renderer.render(fishScene, fishCamera)
+    renderer.setRenderTarget(target)
+    renderer.xr.enabled = xr
+    if (!renderer.xr.isPresenting) pv.camera.rotation.set(pv.look.pitch * RAD, pv.look.yaw * RAD, 0)   // the picture follows the drag
+    renderer.render(pv.scene, pv.camera)
+  })
+
+  return {
+    renderer,
+    clock,
+    view,
+    preview,
+    fov,
+    lens: LENSES[lens],
+    select,
+    step,
+    actions,
+    /** 'loading' | 'ready' | 'error', for the line under the date. */
+    setStatus(next) { status = next; textAt = 0 },
+    get presenting() { return renderer.xr.isPresenting },
+    /** The preview can be entered in a headset; the fisheye itself cannot. */
+    async supported() {
+      if (!pv || !navigator.xr?.isSessionSupported) return false
+      try { return await navigator.xr.isSessionSupported('immersive-vr') } catch { return false }
+    },
+    /** Must be called from a click or tap. Throws an Error whose `step` says how far it got, as the headset output does. */
+    async enterVR() {
+      let session
+      try {
+        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'layers'] })
+      } catch (err) { err.step = 'request'; throw err }
+      try {
+        let space = 'local-floor'
+        try { await session.requestReferenceSpace('local-floor') } catch { space = 'local' }
+        pv.root.position.y = space === 'local' ? -EYE_HEIGHT : 0
+        renderer.xr.setReferenceSpaceType(space)
+        await renderer.xr.setSession(session)
+      } catch (err) {
+        err.step = 'start'
+        try { await session.end() } catch { /* already closed */ }
+        throw err
+      }
+    },
+    debug: { rig, tag, left, middle, right, cubeTarget, pv, fishUniforms },
+    dispose() {
+      disposed = true
+      renderer.setAnimationLoop(null)
+      try { renderer.xr.getSession()?.end() } catch { /* not in a session */ }
+      renderer.xr.removeEventListener('sessionstart', onSessionStart)
+      renderer.xr.removeEventListener('sessionend', onSessionEnd)
+      ro.disconnect()
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+      el.removeEventListener('pointerdown', onDown)
+      el.removeEventListener('pointermove', onMove)
+      el.removeEventListener('pointerup', onUp)
+      el.removeEventListener('pointercancel', onUp)
+      el.removeEventListener('wheel', onWheel)
+      scene.remove(rig)
+      scene.background = backgroundBefore
+      globe.position.set(0, 0, 0); globe.quaternion.identity(); globe.scale.setScalar(1)
+      for (const l of [left, middle, right, tag]) { l.mesh.geometry.dispose(); l.mesh.material.dispose(); l.texture.dispose() }
+      leader.geometry.dispose(); leader.material.dispose()
+      cubeTarget.dispose()
+      fishQuad.geometry.dispose(); fishQuad.material.dispose()
+      if (pv) { pv.target.dispose(); pv.root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose() }) }
+      renderer.dispose()
+      el.remove()
+    },
+  }
+}

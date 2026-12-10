@@ -1,0 +1,177 @@
+/**
+ * The dome page: /:subsite/dome. A black, full-window page whose only picture is the fisheye circle drawn by
+ * ./outputs/dome.js, or with ?preview=1 the same picture on the inside of a virtual dome.
+ *
+ * Nothing on the dome itself is DOM. This file adds only what a presenter needs at a laptop, and only while the
+ * mouse is moving: a list of the keys, a full-screen button, and "Enter VR" on the preview. It all fades after a
+ * few seconds, so nothing but the image reaches a projector.
+ *
+ * URL options (the only URL state on these pages, as the plan says):
+ *   preview=1          the virtual dome instead of the bare fisheye
+ *   preset=mu2         Digitarium Mu 2: a 2160-pixel circle in a 3840 x 2160 frame, 175°
+ *   fov=180            field of view in degrees (90 to 220)
+ *   lens=equidistant   or equisolid, stereographic, orthographic
+ *   el=45 az=0 size=56 where the globe sits (degrees up from the horizon, degrees right of front) and how wide it is
+ *   play=1 loop=1      start playing; with loop, play again after each pass (an unattended show)
+ *   rotate=1           start with slow rotation on
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { GlobeScene } from './scene/GlobeScene.js'
+import { createDomeOutput, DEFAULTS, LENSES, PRESETS } from './outputs/dome.js'
+import { capFeatures } from './contract/features.js'
+import { useUnlisted } from './useUnlisted.js'
+import s from './Globe.module.css'
+
+const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
+const CHROME_MS = 3500
+
+export const KEYS = [
+  ['← →', 'Spin the globe'],
+  ['↑ ↓', 'Tilt it'],
+  ['+  −', 'Make it larger or smaller'],
+  ['Page Up / Page Down', 'Raise or lower it on the dome'],
+  ['N  P', 'Next or previous significant item'],
+  ['Esc', 'Clear the selection'],
+  ['R', 'Slow rotation on or off'],
+  ['Space', 'Play or pause'],
+  ['1  2  4', 'Playback speed'],
+  ['Home', 'Back to now'],
+  ['0', 'Reset the view'],
+  ['F', 'Full screen'],
+  ['?', 'Show or hide this list'],
+]
+export const PAD = [
+  ['Left stick', 'Spin and tilt'],
+  ['Right stick, up and down', 'Larger or smaller'],
+  ['A', 'Play or pause'],
+  ['B', 'Slow rotation on or off'],
+  ['X', 'Playback speed'],
+  ['Y', 'Back to now'],
+  ['Bumpers or D-pad left and right', 'Previous or next significant item'],
+  ['Start', 'Reset the view'],
+]
+
+function readOptions() {
+  const q = new URLSearchParams(window.location.search)
+  const on = (k) => q.get(k) === '1' || q.get(k) === 'true'
+  const preset = PRESETS[q.get('preset')] ? q.get('preset') : null
+  const lens = LENSES.includes(q.get('lens')) ? q.get('lens') : DEFAULTS.lens
+  return { preview: on('preview'), preset, lens, fov: q.get('fov'), el: q.get('el'), az: q.get('az'), size: q.get('size'), cube: q.get('cube'),
+    play: on('play'), loop: on('loop'), rotate: on('rotate') }
+}
+
+export default function DomeView({ layer }) {
+  const d = layer.descriptor
+  const [options] = useState(readOptions)
+  useUnlisted(`${d.title} on the dome${options.preview ? ' (preview)' : ''} | EarthAtlas`)
+  const holder = useRef(null)
+  const sceneRef = useRef(null)
+  const outputRef = useRef(null)
+  const [chrome, setChrome] = useState(true)
+  const [help, setHelp] = useState(false)
+  const [canVR, setCanVR] = useState(false)
+  const [inVR, setInVR] = useState(false)
+  const [vrError, setVrError] = useState(null)
+
+  useEffect(() => {
+    const scene = new GlobeScene()
+    scene.setLayer(d)
+    sceneRef.current = scene
+    const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
+      hooks: { onSession: (on) => setInVR(on) } })
+    outputRef.current = output
+    let alive = true
+    const check = () => output.supported().then((ok) => { if (alive) setCanVR(ok) })
+    check()
+    navigator.xr?.addEventListener?.('devicechange', check)
+    if (import.meta.env.DEV) window.__eaDome = { scene, output }   // for checks from the console
+    return () => { alive = false; navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+  }, [d, options])
+
+  // Load, then reload on the layer's interval while the dome is showing now.
+  const load = useCallback(async (announce, signal) => {
+    const output = outputRef.current
+    try {
+      const collection = await layer.load(signal)
+      if (signal?.aborted || !sceneRef.current) return
+      const { features } = capFeatures(collection.features, d.max_features)
+      sceneRef.current.setFeatures(features, { announce })
+      output?.clock.setNow(Date.now())
+      output?.setStatus('ready')
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') return
+      if (!sceneRef.current?.count) output?.setStatus('error')   // a failed refresh keeps what is on the dome
+    }
+  }, [layer, d])
+  useEffect(() => {
+    const ac = new AbortController()
+    load(false, ac.signal)
+    const id = setInterval(() => {
+      const clock = outputRef.current?.clock
+      if (clock && clock.live && !clock.playing) load(true, ac.signal)
+    }, d.refresh_seconds * 1000)
+    return () => { ac.abort(); clearInterval(id) }
+  }, [load, d])
+
+  // Presenter furniture: there while the mouse moves, gone a few seconds after it stops.
+  useEffect(() => {
+    let timer = setTimeout(() => setChrome(false), CHROME_MS)
+    const wake = () => { setChrome(true); clearTimeout(timer); timer = setTimeout(() => setChrome(false), CHROME_MS) }
+    window.addEventListener('pointermove', wake)
+    window.addEventListener('pointerdown', wake)
+    return () => { clearTimeout(timer); window.removeEventListener('pointermove', wake); window.removeEventListener('pointerdown', wake) }
+  }, [])
+  const fullScreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen?.()
+    else document.documentElement.requestFullscreen?.().catch(() => {})
+  }
+  useEffect(() => {
+    const onKey = (ev) => {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+      if (ev.key === '?' || ev.key === 'h' || ev.key === 'H') setHelp((v) => !v)
+      else if (ev.key === 'f' || ev.key === 'F') fullScreen()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const enterVR = async () => {
+    setVrError(null)
+    try { await outputRef.current.enterVR() } catch (err) {
+      const why = [err?.name, err?.message].filter(Boolean).join(': ') || String(err)
+      setVrError(`VR did not start (${err?.step === 'start' ? 'the session opened but could not be shown' : 'the browser refused the session'}). ${why}`)
+    }
+  }
+
+  const show = chrome || help
+  const fov = outputRef.current?.fov
+  return (
+    <div className={s.dome} style={{ cursor: show || options.preview ? undefined : 'none' }}>
+      <div ref={holder} className={s.stage} />
+      {inVR && <div className={s.inVR}>Showing in the headset. Squeeze both grips for a second to leave VR.</div>}
+      {!inVR && (
+        <div className={`${s.domeChrome} ${show ? '' : s.domeChromeOff}`}>
+          <div className={s.domeBar}>
+            <a href={`/${d.id}/lab`}>Test hub</a>
+            <button type="button" onClick={() => setHelp((v) => !v)}>{help ? 'Hide keys' : 'Keys'}</button>
+            <button type="button" onClick={fullScreen}>Full screen</button>
+            {options.preview && canVR && <button type="button" className={s.domeVR} onClick={enterVR}>Enter VR</button>}
+          </div>
+          <div className={s.domeNote}>
+            {options.preview ? 'Dome preview: drag to look around, scroll to widen the view.' : 'Dome fisheye: the image a projector shows.'}
+            {fov ? ` ${fov}° ${outputRef.current.lens}${options.preset ? `, ${options.preset} preset` : ''}.` : ''}
+          </div>
+          {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
+          {help && (
+            <div className={s.domeHelp}>
+              <h2>Keyboard</h2>
+              <dl>{KEYS.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+              <h2>Gamepad</h2>
+              <dl>{PAD.map(([k, what]) => <div key={k}><dt>{k}</dt><dd>{what}</dd></div>)}</dl>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

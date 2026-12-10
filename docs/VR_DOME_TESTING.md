@@ -3,9 +3,10 @@
 A plain guide to seeing the globe viewer on a Mac, in a headset and on a dome. Written for someone who has not
 used a VR headset before.
 
-Status: 9 Dec 2026, step 4 of the build. What works today is the **screen view**, the **test hub** and
-**headset mode in the Chrome emulator**. Headset mode has not been on a real headset yet. Sections marked
-"step 5" or "not set up yet" are placeholders. Plan: `docs/briefs/vr-dome-output-plan.md`.
+Status: 9 Dec 2026, step 5 of the build. What works today: the **screen view**, the **test hub**, **headset mode**
+(checked in the Chrome emulator, and Josh has entered VR on a real Quest from earthatlas.org), and the **dome
+fisheye and dome preview** (checked on the Mac and in the emulator). The dome views have not been on a real dome,
+and the dome preview has not been tried in a real headset. Plan: `docs/briefs/vr-dome-output-plan.md`.
 
 ## What exists today
 
@@ -13,8 +14,8 @@ Status: 9 Dec 2026, step 4 of the build. What works today is the **screen view**
 |---|---|---|
 | `/quakes/lab` | Test hub: every output as a large button, the build version, and whether the browser has WebXR | Works |
 | `/quakes/vr` | The 3D globe with live quakes. With a headset or the emulator it also shows "Enter VR" | Works on screen and in the emulator |
-| `/quakes/dome` | The circular fisheye image for a planetarium | Step 5 |
-| `/quakes/dome?preview=1` | The fisheye image shown inside a virtual dome | Step 5 |
+| `/quakes/dome` | The circular fisheye image for a planetarium projector | Works on the Mac; not yet on a dome |
+| `/quakes/dome?preview=1` | The fisheye image shown inside a virtual dome | Works on the Mac and in the emulator |
 
 None of these is linked from the site or listed for search engines.
 
@@ -123,20 +124,109 @@ its ray crosses the globe or a button.
 
 An easy first try: push the right **Stick** to spin the globe, then press **A** to play the month.
 
-### The dome on the Mac (arrives with step 5)
+### The dome on the Mac
 
-`/quakes/dome?preview=1` will show the fisheye image inside a virtual dome. Keyboard and gamepad controls are
-listed here when the dome is built.
+There are two dome pages. Both are black, with nothing on them but the picture. Move the mouse and three small
+buttons appear top left (Test hub, Keys, Full screen); they fade a few seconds after the mouse stops.
 
-## On the headset (not set up yet)
+**Dome fisheye, `/quakes/dome`.** One circle: the image a dome projector shows. The middle of the circle is the
+top of the dome, the bottom edge is the front, where the audience faces. So the globe sits in the lower half of
+the circle and the words along the bottom curve. That is correct: on a dome they come out level.
 
-Nothing has been tried on a real headset yet. The controls are the same as in the emulator table above: trigger
-selects and presses, grip spins and resizes, thumbstick spins, A or X plays.
+**Dome preview, `/quakes/dome?preview=1`.** The same circle, put on the inside of a virtual dome about 6 m
+across, seen from a seat near the middle. Drag to look around; scroll to widen or narrow the view. This is how
+the dome is judged without the dome.
 
-The headset needs an `https` address; `localhost` on the Mac is not reachable from it. How the headset gets one
-is still to be settled (the live site after a reviewed build is merged, or a tunnel from the Mac). First-time
-Quest setup, opening and bookmarking the test hub in the Quest browser, and entering and leaving VR are written
-up here once that path exists.
+What is on the dome:
+
+- The globe, toward the front and part way up.
+- Along the lower front: the title and sources on the left, the date and the count in the middle, the legend on
+  the right.
+- A label beside a quake when one is selected.
+
+Keys (press **?** on either page for this list):
+
+| Key | What it does |
+|---|---|
+| ← → | Spin the globe |
+| ↑ ↓ | Tilt it |
+| + and − | Make it larger or smaller |
+| Page Up, Page Down | Raise or lower it on the dome |
+| N, P | Step to the next or previous significant quake (M4.5 and above), by time. The first press picks the newest. The globe turns to face it and its label appears |
+| Esc | Clear the selection |
+| R | Slow rotation on or off (once around in two minutes). A selection holds the globe still |
+| Space | Play the past 30 days, or pause |
+| 1, 2, 4 | Playback speed |
+| Home | Back to now |
+| 0 | Reset the view |
+| F | Full screen |
+
+Gamepad (any standard controller, such as an Xbox or PlayStation pad; press a button once so the browser sees
+it). Not yet tried with a real gamepad.
+
+| Control | What it does |
+|---|---|
+| Left stick | Spin and tilt |
+| Right stick, up and down | Larger or smaller |
+| A | Play or pause |
+| B | Slow rotation on or off |
+| X | Playback speed (1×, 2×, 4×) |
+| Y | Back to now |
+| Bumpers, or D-pad left and right | Previous or next significant quake |
+| Start | Reset the view |
+
+Options go on the address, after a `?` and joined by `&`:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `preview=1` | The virtual dome instead of the bare circle | off |
+| `preset=mu2` | Digitarium Mu 2: a 2160-pixel circle in a 3840 × 2160 frame, 175° | off |
+| `fov=180` | Field of view in degrees, 90 to 220 | 180 |
+| `lens=equidistant` | The lens mapping: `equidistant`, `equisolid`, `stereographic` or `orthographic` | equidistant |
+| `el=45` | How far up the dome the globe sits, in degrees above the horizon | 45 |
+| `az=0` | Degrees right of the front | 0 |
+| `size=56` | How wide the globe is, in degrees | 56 |
+| `play=1` | Start playing | off |
+| `loop=1` | With `play=1`: play again after each pass, for an unattended show | off |
+| `rotate=1` | Start with slow rotation on | off |
+
+Example: `/quakes/dome?preset=mu2&play=1&loop=1&rotate=1`.
+
+The Mu 2's real lens mapping and field of view are not confirmed by Digitalis. `lens` and `fov` are there so
+the image can be matched to the projector on the day.
+
+### The dome preview in the emulator or a headset
+
+Open `/quakes/dome?preview=1` with the emulator on (or in the Quest browser), move the mouse so the buttons
+show, and press **Enter VR**. You stand in the middle of the dome. The emulator must be in controller mode, not
+hand mode (the hand or gamepad icon in its top toolbar).
+
+| Control | What it does |
+|---|---|
+| Right thumbstick | Spin and tilt the globe |
+| Left thumbstick, up and down | Larger or smaller |
+| Right trigger, left trigger | Next, previous significant quake |
+| A or X | Play / pause |
+| B or Y | Slow rotation on or off |
+| Both grips, held for a second | Leave VR |
+
+## On the headset
+
+Josh has entered VR at `/quakes/vr` on a real Quest. The dome preview has not been tried on one yet.
+
+The headset needs an `https` address; `localhost` on the Mac is not reachable from it. For now that is the live
+site, after a build has been pushed to `main` with Josh's go-ahead:
+
+1. In the Quest browser, open `https://earthatlas.org/quakes/lab` and bookmark it. Everything else is one tap
+   from there.
+2. Check the **Build** line shows the build you expect, and that "WebXR in this browser" reads "Yes". If the
+   build is old, reload.
+3. Tap **VR**, then the red **Enter VR** button, top right. The first time, the headset asks permission.
+4. For the dome, tap **Dome preview**, then **Enter VR**.
+
+In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and move a hand spins the globe, both
+grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
+headset's own menu button also leaves VR.
 
 ## If something looks wrong
 
@@ -148,12 +238,18 @@ up here once that path exists.
 | The test hub shows an old build | The dev server was started before the latest commit | Stop it and run `npm run dev:vr` again |
 | A page says "No VR view for this subsite yet" | Only quakes has a layer so far | Use `/quakes/vr` |
 | No **Enter VR** button | The browser reports no headset. In Chrome the emulator is off for this site | Click the IWE toolbar button on the page, let it reload, and check the test hub's WebXR line |
-| "VR did not start" | The headset or emulator refused the session | Reload the page and press Enter VR again |
+| "VR did not start", followed by a reason | The headset or emulator refused the session, or could not show it | Reload and press Enter VR again. If it repeats, note the reason after the message |
+| On a dome page the keys do nothing | The page does not have the keyboard | Click once on the picture, then try again |
+| The dome fisheye looks squashed into the lower half | Nothing is wrong: the bottom of the circle is the front of the dome | Open the dome preview to see it as an audience would |
+| In the dome preview in VR, the thumbsticks do nothing | The emulator is in hand mode, or the headset is tracking hands | Switch the emulator to controllers; on a headset, pick the controllers up |
 
 ## For developers
 
 - Code: `src/globe/`. The scene (`scene/GlobeScene.js`) knows nothing about cameras or the page; each output in
-  `outputs/` draws it its own way: `screen.js`, and `headset.js` on the same renderer through WebXR.
+  `outputs/` draws it its own way: `screen.js`, `headset.js` on the same renderer through WebXR, and `dome.js`,
+  which draws the scene to a cube and resamples it to a fisheye (and, for the preview, onto a virtual dome).
+- `scene/clock.js` is the playback clock for outputs that run their own frame loop (the dome).
 - A layer is a descriptor plus features (`src/globe/contract/schema.js`). Add one in `src/globe/layers/`.
 - Contract test: `npm run test:globe` (no network).
 - In the dev server, `window.__eaGlobe` holds the scene and the screen output for checks from the console.
+  On the dome pages it is `window.__eaDome`.

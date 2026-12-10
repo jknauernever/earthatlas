@@ -31,9 +31,9 @@ export default function LabPage({ layer }) {
   const outputs = [
     { name: 'Screen', href: `${base}/vr`, what: 'The 3D globe on this screen. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
     { name: 'VR', href: `${base}/vr`, what: 'The same address in a headset browser or with the VR emulator on. Press Enter VR, top right of the globe page. The button only appears when this browser reports a headset.' },
-    { name: 'Dome fisheye', soon: 'Step 5', what: 'The circular image a planetarium projector shows.' },
-    { name: 'Dome preview', soon: 'Step 5', what: 'The fisheye image mapped onto the inside of a virtual dome.' },
-    { name: 'Dome preview, Mu 2 preset', soon: 'Step 5', what: 'The preview at the Digitarium Mu 2 settings: a 2160-pixel circle and a 175° field of view.' },
+    { name: 'Dome fisheye', href: `${base}/dome`, what: 'The circular image a planetarium projector shows. Arrow keys spin the globe; press ? for every key.' },
+    { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'The fisheye image on the inside of a virtual dome. Drag to look around. In a headset, press Enter VR to stand inside it.' },
+    { name: 'Dome preview, Mu 2 preset', href: `${base}/dome?preview=1&preset=mu2`, what: 'The preview at the Digitarium Mu 2 settings: a 2160-pixel circle and a 175° field of view.' },
   ]
   return (
     <div className={s.plain}>

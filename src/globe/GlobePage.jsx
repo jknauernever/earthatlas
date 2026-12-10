@@ -5,12 +5,14 @@
  * Each route is thin: it reads the subsite, looks its layer up by id (./layers), and hands { layer, output } on.
  * Nothing here is specific to a dataset. A subsite with no layer gets a plain page saying so.
  *
- * Built so far: /:subsite/vr, as a screen view (step 3) and in a headset through "Enter VR" (step 4). The dome is step 5.
+ * /:subsite/vr is the screen view and, through "Enter VR", the headset. /:subsite/dome is the fisheye image for a
+ * dome projector and, with ?preview=1, that image inside a virtual dome.
  * Unlisted until step 7: noindex, not in the sitemap, linked from nowhere.
  */
 import { useParams } from 'react-router-dom'
 import { globeLayer } from './layers/index.js'
 import ScreenView from './ScreenView.jsx'
+import DomeView from './DomeView.jsx'
 import LabPage from './LabPage.jsx'
 import { useUnlisted } from './useUnlisted.js'
 import s from './Globe.module.css'
@@ -40,13 +42,6 @@ export default function GlobePage({ output }) {
     )
   }
   if (output === 'lab') return <LabPage layer={layer} />
-  if (output === 'dome') {
-    return (
-      <Plain title="The dome view is not built yet">
-        <p>The fisheye dome view of {layer.descriptor.title} comes in step 5 of the build.</p>
-        <p><a href={`/${subsite}/vr`}>Open the screen view</a> · <a href={`/${subsite}/lab`}>Test hub</a></p>
-      </Plain>
-    )
-  }
+  if (output === 'dome') return <DomeView layer={layer} />
   return <ScreenView layer={layer} />
 }

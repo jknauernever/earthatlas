@@ -5,7 +5,7 @@
  * Each route is thin: it reads the subsite, looks its layer up by id (./layers), and hands { layer, output } on.
  * Nothing here is specific to a dataset. A subsite with no layer gets a plain page saying so.
  *
- * Built so far: the screen view at /:subsite/vr (step 3). Headset mode is step 4 and the dome is step 5.
+ * Built so far: /:subsite/vr, as a screen view (step 3) and in a headset through "Enter VR" (step 4). The dome is step 5.
  * Unlisted until step 7: noindex, not in the sitemap, linked from nowhere.
  */
 import { useParams } from 'react-router-dom'

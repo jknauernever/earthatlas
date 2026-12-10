@@ -1,0 +1,374 @@
+/**
+ * Headset output: the same scene (../scene/GlobeScene.js) through WebXR, on the screen output's renderer.
+ * Step 4 of docs/briefs/vr-dome-output-plan.md. Built against Meta's Immersive Web Emulator; scale, comfort and
+ * frame rate are judged only on a real headset.
+ *
+ *   the globe      floats in front of you at chest height, about 60 cm across
+ *   grip           hold and move a hand to spin the globe; hold both and pull apart or together to resize it
+ *   thumbstick     spins and tilts the globe (the fallback when grabbing is awkward)
+ *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
+ *   A or X         play / pause
+ *
+ * Panels are canvases drawn into textures (no text library, nothing fetched): one on the left with the legend,
+ * the time on show, playback and the source credit; one on the right with the selected item's details. They are
+ * redrawn only when what they say changes. The frame loop allocates nothing.
+ *
+ * Everything here is the output's own. It is added to the scene when a session starts and removed when it ends,
+ * and the globe group is put back exactly as the screen output left it.
+ */
+import * as THREE from 'three'
+import { formatValue, rampColor } from '../contract/features.js'
+
+const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
+const GLOBE_RADIUS = 0.3
+const RADIUS_MIN = 0.12, RADIUS_MAX = 0.9
+const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
+const STICK_RATE = 1.6                                // radians per second at full thumbstick
+const STICK_DEAD = 0.15
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
+
+/** A flat panel whose face is a canvas. `draw(ctx, w, h)` paints it and may return clickable regions. */
+function makePanel(widthM, heightM, pxW, pxH) {
+  const canvas = document.createElement('canvas')
+  canvas.width = pxW; canvas.height = pxH
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(widthM, heightM),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
+  mesh.renderOrder = 5
+  return { canvas, ctx: canvas.getContext('2d'), texture, mesh, widthM, heightM, buttons: [], inverse: new THREE.Matrix4() }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath()
+}
+
+/** Draw text wrapped to `maxW`; returns the y after the last line. */
+function wrapText(ctx, text, x, y, maxW, lineH, maxLines = 4) {
+  const words = String(text).split(/\s+/)
+  let line = '', lines = 0
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i]
+    if (ctx.measureText(test).width > maxW && line) {
+      lines++
+      if (lines === maxLines) { ctx.fillText(`${line}…`, x, y); return y + lineH }
+      ctx.fillText(line, x, y); y += lineH; line = words[i]
+    } else line = test
+  }
+  if (line) { ctx.fillText(line, x, y); y += lineH }
+  return y
+}
+
+export function createHeadset({ renderer, camera, controls, globeScene, hooks }) {
+  renderer.xr.enabled = true
+  const globe = globeScene.globe
+  const scene = globeScene.scene
+
+  const rig = new THREE.Group()                    // everything this output adds to the scene
+  const info = makePanel(0.56, 0.56, 1024, 1024)
+  const card = makePanel(0.56, 0.36, 1024, 660)
+  info.mesh.rotation.y = 0.5
+  card.mesh.rotation.y = -0.5
+  card.mesh.visible = false
+  rig.add(info.mesh, card.mesh)
+  /** The panels stand either side of the globe and step outward as it is made larger. */
+  function placePanels(radius) {
+    const x = Math.max(0.66, radius + 0.36)
+    info.mesh.position.set(-x, 1.3, -0.82)
+    card.mesh.position.set(x, 1.3, -0.82)
+    rig.updateMatrixWorld(true)
+    info.inverse.copy(info.mesh.matrixWorld).invert()
+    card.inverse.copy(card.mesh.matrixWorld).invert()
+  }
+  placePanels(GLOBE_RADIUS)
+
+  // A faint ring on the floor, so you are not standing in a void.
+  const floor = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.52, 96), new THREE.MeshBasicMaterial({ color: 0x3b4a66, transparent: true, opacity: 0.7 }))
+  floor.rotation.x = -Math.PI / 2
+  rig.add(floor)
+
+  // Controllers: a ray and a small pointer each. No controller models are fetched.
+  const rayGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)])
+  const hands = [0, 1].map((i) => {
+    const space = renderer.xr.getController(i)
+    const line = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }))
+    line.scale.z = 2.5
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: 0xd1d5db }))
+    tip.rotation.x = -Math.PI / 2
+    space.add(line, tip)
+    rig.add(space)
+    const hand = { space, line, source: null, grabbing: false, prev: new THREE.Vector3(), over: null, wasA: false,
+      origin: new THREE.Vector3(), dir: new THREE.Vector3() }
+    space.addEventListener('connected', (e) => { hand.source = e.data })
+    space.addEventListener('disconnected', () => { hand.source = null; hand.grabbing = false })
+    space.addEventListener('selectstart', () => onTrigger(hand))
+    space.addEventListener('squeezestart', () => { hand.grabbing = true; hand.prev.copy(space.position); grabSpan = 0 })
+    space.addEventListener('squeezeend', () => { hand.grabbing = false; grabSpan = 0 })
+    return hand
+  })
+  let grabSpan = 0                                  // distance between two gripping hands when the pinch began
+  let grabRadius = GLOBE_RADIUS
+
+  // ─── What the panels say (pushed by the page; redrawn only on change) ─────
+  let state = { descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
+  let infoDirty = true, cardDirty = true
+
+  function drawInfo() {
+    const { ctx, canvas } = info, d = state.descriptor, W = canvas.width, H = canvas.height
+    info.buttons = []
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.9)'; roundRect(ctx, 0, 0, W, H, 44); ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 42); ctx.stroke()
+    if (!d) return
+    const x = 64, w = W - 128
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(d.title, x, 122)
+    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(state.countText, x, 182)
+
+    // legend: the layer's ramp across its value range, then the size rule
+    const [lo, hi] = d.value_range
+    ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = `600 28px ${FONT}`; ctx.fillText((d.value_label || d.title).toUpperCase(), x, 258)
+    const g = ctx.createLinearGradient(x, 0, x + w, 0)
+    g.addColorStop(0, rampColor(d.color_ramp, lo))
+    for (const [v, c] of d.color_ramp) if (v > lo && v < hi) g.addColorStop((v - lo) / (hi - lo), c)
+    g.addColorStop(1, rampColor(d.color_ramp, hi))
+    ctx.fillStyle = g; roundRect(ctx, x, 278, w, 34, 17); ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `400 34px ${FONT}`
+    ctx.textAlign = 'left'; ctx.fillText(formatValue(d, lo), x, 358)
+    ctx.textAlign = 'center'; ctx.fillText(formatValue(d, Math.round((lo + hi) / 2), 0), x + w / 2, 358)
+    ctx.textAlign = 'right'; ctx.fillText(`${formatValue(d, hi, 0)}+`, x + w, 358)
+    ctx.textAlign = 'left'
+    let cx = x + 14
+    for (const k of [0, 0.5, 1]) {
+      const r = 10 + k * 22
+      ctx.strokeStyle = rampColor(d.color_ramp, lo + (hi - lo) * k); ctx.lineWidth = 5
+      ctx.beginPath(); ctx.arc(cx + r, 424, r, 0, Math.PI * 2); ctx.stroke()
+      cx += r * 2 + 22
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = `400 32px ${FONT}`
+    ctx.fillText(`Larger circle, larger ${(d.value_label || 'value').toLowerCase()}`, cx + 6, 436)
+
+    // the time on show, and where it sits in the span
+    ctx.fillStyle = '#fff'; ctx.font = `700 42px ${FONT}`; ctx.fillText(state.timeLabel, x, 556)
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(ctx, x, 588, w, 12, 6); ctx.fill()
+    ctx.fillStyle = '#fbbf24'; roundRect(ctx, x, 588, Math.max(12, w * Math.max(0, Math.min(1, state.progress))), 12, 6); ctx.fill()
+
+    // buttons: play or pause, the three speeds, now, leave
+    const button = (id, label, bx, by, bw, bh, on) => {
+      ctx.fillStyle = on ? '#fbbf24' : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, bh, 22); ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke()
+      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.font = `600 40px ${FONT}`; ctx.textAlign = 'center'
+      ctx.fillText(label, bx + bw / 2, by + bh / 2 + 14); ctx.textAlign = 'left'
+      info.buttons.push({ id, x: bx, y: by, w: bw, h: bh })
+    }
+    button('play', state.playing ? 'Pause' : 'Play', x, 640, 250, 96, false)
+    let sx = x + 278
+    for (const sp of [1, 2, 4]) { button(`speed:${sp}`, `${sp}×`, sx, 640, 122, 96, state.speed === sp); sx += 136 }
+    button('now', state.live ? 'Now' : 'Go to now', x, 760, 330, 96, state.live)
+    button('exit', 'Leave VR', x + 358, 760, 300, 96, false)
+
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
+    ctx.fillText(`Source: ${d.credit.text}`, x, 930)
+    ctx.fillText('Earth image: NASA Blue Marble', x, 972)
+    info.texture.needsUpdate = true
+  }
+
+  function drawCard() {
+    const f = state.selected, d = state.descriptor
+    card.mesh.visible = !!f
+    card.buttons = []
+    if (!f || !d) return
+    const { ctx, canvas } = card, W = canvas.width, H = canvas.height
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.92)'; roundRect(ctx, 0, 0, W, H, 44); ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 42); ctx.stroke()
+    const x = 64, w = W - 128
+    ctx.fillStyle = rampColor(d.color_ramp, f.properties.value)
+    ctx.beginPath(); ctx.arc(x + 20, 96, 20, 0, Math.PI * 2); ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.stroke()
+    ctx.fillStyle = '#fff'; ctx.font = `700 48px ${FONT}`; ctx.textBaseline = 'alphabetic'
+    let y = wrapText(ctx, f.properties.label, x + 62, 112, w - 62, 58, 3) + 18
+    for (const row of f.properties.details.slice(0, 4)) {
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = `400 36px ${FONT}`; ctx.fillText(row.name, x, y)
+      ctx.fillStyle = '#fff'
+      y = wrapText(ctx, row.value, x + 260, y, w - 260, 46, 2) + 8
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
+    ctx.fillText(`Source: ${d.credit.text}`, x, H - 118)
+    ctx.fillStyle = 'rgba(147,197,253,0.95)'
+    wrapText(ctx, f.properties.source_url.replace(/^https?:\/\//, ''), x, H - 76, w - 250, 36, 2)
+    // close
+    const bw = 170, bh = 80, bx = W - x - bw, by = H - 124
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, bh, 20); ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 20); ctx.stroke()
+    ctx.fillStyle = '#fff'; ctx.font = `600 36px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('Close', bx + bw / 2, by + bh / 2 + 13); ctx.textAlign = 'left'
+    card.buttons.push({ id: 'close', x: bx, y: by, w: bw, h: bh })
+    card.texture.needsUpdate = true
+  }
+
+  // ─── Pointing ─────────────────────────────────────────────────────────────
+  const _ray = new THREE.Ray(), _local = new THREE.Ray(), _p = new THREE.Vector3()
+  /** Where a hand's ray meets a panel: the button id under it, '' for bare panel, null for a miss. Sets hand.reach. */
+  function overPanel(hand, panel) {
+    if (!panel.mesh.visible) return null
+    _local.copy(_ray).applyMatrix4(panel.inverse)
+    if (Math.abs(_local.direction.z) < 1e-6) return null
+    const k = -_local.origin.z / _local.direction.z
+    if (k <= 0) return null
+    _local.at(k, _p)
+    const hw = panel.widthM / 2, hh = panel.heightM / 2
+    if (Math.abs(_p.x) > hw || Math.abs(_p.y) > hh) return null
+    hand.reach = k * hand.rayScale
+    const px = ((_p.x + hw) / panel.widthM) * panel.canvas.width, py = ((hh - _p.y) / panel.heightM) * panel.canvas.height
+    for (let i = 0; i < panel.buttons.length; i++) {
+      const b = panel.buttons[i]
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return b.id
+    }
+    return ''
+  }
+  function aim(hand) {
+    hand.space.getWorldPosition(hand.origin)
+    hand.space.getWorldDirection(hand.dir).negate()        // a controller points down its own -z
+    _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
+    hand.rayScale = 1
+    hand.reach = 2.5
+    hand.over = overPanel(hand, info) ?? overPanel(hand, card)
+    hand.line.scale.z = hand.reach
+  }
+  function onTrigger(hand) {
+    aim(hand)
+    const id = hand.over
+    if (id) {
+      if (id === 'play') hooks.onTogglePlay?.()
+      else if (id === 'now') hooks.onLive?.()
+      else if (id === 'exit') renderer.xr.getSession()?.end()
+      else if (id === 'close') hooks.onSelect?.(null)
+      else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
+      return
+    }
+    if (id === '') return                                  // bare panel: nothing behind it is selected
+    _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
+    const f = globeScene.pick(_ray, PICK_TOLERANCE)
+    if (f) hooks.onSelect?.(f)
+  }
+
+  // ─── Moving the globe ─────────────────────────────────────────────────────
+  const _n = new THREE.Vector3(), _d = new THREE.Vector3(), _axis = new THREE.Vector3(), _q = new THREE.Quaternion()
+  const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0)
+  function moveGlobe(dt) {
+    const [a, b] = hands
+    if (a.grabbing && b.grabbing) {
+      // both hands: resize by how far apart they are, compared with when the second one closed
+      const span = a.space.position.distanceTo(b.space.position)
+      if (!grabSpan) { grabSpan = span; grabRadius = globe.scale.x }
+      const r = Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, (grabRadius * span) / grabSpan))
+      if (r !== globe.scale.x) { globe.scale.setScalar(r); placePanels(r) }
+      a.prev.copy(a.space.position); b.prev.copy(b.space.position)
+    } else {
+      for (const h of hands) {
+        if (!h.grabbing) continue
+        // one hand: the globe turns as if the hand were rolling its surface
+        _n.copy(h.space.position).sub(globe.position).normalize()
+        _d.copy(h.space.position).sub(h.prev)
+        _d.addScaledVector(_n, -_d.dot(_n))
+        const len = _d.length()
+        if (len > 1e-5) {
+          _axis.crossVectors(_n, _d).normalize()
+          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, len / globe.scale.x))
+        }
+        h.prev.copy(h.space.position)
+      }
+    }
+    for (const h of hands) {
+      const pad = h.source?.gamepad
+      if (!pad) continue
+      const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
+      if (Math.abs(sx) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(Y, sx * STICK_RATE * dt))
+      if (Math.abs(sy) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(X, sy * STICK_RATE * dt))
+      const aDown = !!pad.buttons[4]?.pressed                // A on the right hand, X on the left
+      if (aDown && !h.wasA) hooks.onTogglePlay?.()
+      h.wasA = aDown
+    }
+  }
+
+  // ─── Session ──────────────────────────────────────────────────────────────
+  const saved = { camPos: new THREE.Vector3(), camQuat: new THREE.Quaternion(), background: null }
+  let presenting = false
+  let lastMs = 0
+  let redrawAt = 0
+
+  renderer.xr.addEventListener('sessionstart', () => {
+    presenting = true
+    lastMs = 0
+    saved.camPos.copy(camera.position); saved.camQuat.copy(camera.quaternion)
+    controls.enabled = false
+    camera.clearViewOffset()
+    // Carry the view over: whatever faced you on screen faces you in the headset, north up.
+    const dir = _n.copy(camera.position).normalize()
+    const lat = Math.asin(Math.max(-1, Math.min(1, dir.y))), lon = Math.atan2(-dir.z, dir.x)
+    globe.rotation.set(lat, -Math.PI / 2 - lon, 0, 'XYZ')
+    globe.position.copy(GLOBE_POS)
+    globe.scale.setScalar(GLOBE_RADIUS)
+    globeScene.setMarkerScale(1)
+    scene.add(rig)
+    placePanels(GLOBE_RADIUS)
+    infoDirty = cardDirty = true
+    hooks.onSession?.(true)
+  })
+  renderer.xr.addEventListener('sessionend', () => {
+    presenting = false
+    scene.remove(rig)
+    globe.position.set(0, 0, 0); globe.quaternion.identity(); globe.scale.setScalar(1)
+    for (const h of hands) { h.grabbing = false; h.wasA = false }
+    camera.position.copy(saved.camPos); camera.quaternion.copy(saved.camQuat)
+    controls.enabled = true
+    hooks.onSession?.(false)
+  })
+
+  return {
+    get presenting() { return presenting },
+    /** Resolves true when this browser can start an immersive VR session (a headset, or an emulator). */
+    async supported() {
+      try { return !!(await navigator.xr?.isSessionSupported?.('immersive-vr')) } catch { return false }
+    },
+    /** Must be called from a click or tap. */
+    async enter() {
+      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] })
+      renderer.xr.setReferenceSpaceType('local-floor')
+      await renderer.xr.setSession(session)
+    },
+    exit() { renderer.xr.getSession()?.end() },
+    /** What the panels say. Cheap to call often: nothing is redrawn unless something changed. */
+    setState(next) {
+      if (next.descriptor !== state.descriptor || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
+        || next.countText !== state.countText || next.live !== state.live || Math.abs((next.progress ?? 1) - state.progress) > 0.004) infoDirty = true
+      if (next.selected !== state.selected || next.descriptor !== state.descriptor) cardDirty = true
+      state = { ...state, ...next }
+    },
+    /** One frame while a session is running (the screen output's loop calls this instead of its own drawing). */
+    frame(ms) {
+      const dt = lastMs ? Math.min(0.1, (ms - lastMs) / 1000) : 0
+      lastMs = ms
+      for (const h of hands) aim(h)
+      moveGlobe(dt)
+      hooks.tick?.(dt * 1000)
+      if (ms >= redrawAt && (infoDirty || cardDirty)) {      // at most 5 redraws a second, and only when something changed
+        redrawAt = ms + 200
+        if (infoDirty) { infoDirty = false; drawInfo() }
+        if (cardDirty) { cardDirty = false; drawCard() }
+      }
+      globeScene.update(ms / 1000)
+      renderer.render(scene, camera)
+    },
+    /** For checks from the console and the emulator. */
+    debug: { rig, info, card, hands },
+    dispose() {
+      renderer.xr.getSession()?.end()
+      for (const p of [info, card]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
+      floor.geometry.dispose(); floor.material.dispose(); rayGeometry.dispose()
+    },
+  }
+}

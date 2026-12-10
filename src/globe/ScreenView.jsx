@@ -63,10 +63,16 @@ export default function ScreenView({ layer }) {
   const [speed, setSpeed] = useState(1)
   const [on, setOn] = useState(true)
   const [selected, setSelected] = useState(null)
+  const [canVR, setCanVR] = useState(false)             // this browser can start a VR session (headset or emulator)
+  const [inVR, setInVR] = useState(false)
+  const [vrError, setVrError] = useState(null)
   const live = !playing && t >= now - 1000
   const windowMs = live ? restMs : trailMs
   const stateRef = useRef({})
   stateRef.current = { live, playing }
+  // What the headset's own frame loop reads and calls (it cannot wait for a React render)
+  const xr = useRef({ t: null, synced: 0 })
+  const liveRef = useRef({})
 
   // ─── The scene and its screen output (made once) ──────────────────────────
   useEffect(() => {
@@ -74,10 +80,21 @@ export default function ScreenView({ layer }) {
     scene.setLayer(d)
     sceneRef.current = scene
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH,
-      onSelect: (f) => setSelected(f || null) })
+      onSelect: (f) => setSelected(f || null),
+      headsetHooks: {
+        onSession: (on) => { xr.current.t = null; setInVR(on) },
+        onTogglePlay: () => liveRef.current.toggle(),
+        onSpeed: (x) => setSpeed(x),
+        onLive: () => liveRef.current.goLive(),
+        tick: (ms) => liveRef.current.tick(ms),
+      } })
     outputRef.current = output
-    if (import.meta.env.DEV) window.__eaGlobe = { scene, output }   // for checks from the console
-    return () => { output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+    let alive = true
+    const check = () => output.headset.supported().then((ok) => { if (alive) setCanVR(ok) })
+    check()
+    navigator.xr?.addEventListener?.('devicechange', check)
+    if (import.meta.env.DEV) window.__eaGlobe = { scene, output, recheckVR: check }   // for checks from the console
+    return () => { alive = false; navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d])
 
   // ─── Load, then reload on the layer's interval while showing now ──────────
@@ -107,14 +124,16 @@ export default function ScreenView({ layer }) {
   }, [load, d])
 
   // ─── The clock: shared playback (usePlayback), one cursor handed to the scene ─
-  usePlayback({ playing, speed, rate, onAdvance: (ms) => setT((cur) => {
+  // In a headset the page's animation frames stop, so the headset's own loop moves the same cursor (tick, below).
+  usePlayback({ playing: playing && !inVR, speed, rate, onAdvance: (ms) => setT((cur) => {
     const next = cur + ms
     if (next >= now) { setPlaying(false); return now }
     return next
   }) })
   useEffect(() => {
+    if (inVR && playing) return   // the headset loop is setting the clock every frame
     sceneRef.current?.setClock({ t, windowMs, fade: live ? 'age' : 'trail', pulseMs: playing ? rate * speed * 0.7 : 0 })
-  }, [t, windowMs, live, playing, rate, speed, data])
+  }, [t, windowMs, live, playing, rate, speed, data, inVR])
   useEffect(() => { sceneRef.current?.setLayerVisible(on) }, [on])
   useEffect(() => {
     sceneRef.current?.select(selected?.id ?? null)
@@ -128,6 +147,22 @@ export default function ScreenView({ layer }) {
     setPlaying((p) => !p)
   }
   const goLive = () => { setPlaying(false); setT(now); load(true) }
+  // Headset playback: same rate rule and speeds as usePlayback, driven by the headset's frames. The scene gets
+  // every frame; React hears about it four times a second, for the labels.
+  const tick = (ms) => {
+    const x = xr.current
+    if (!playing) { x.t = null; return }
+    x.t = (x.t ?? t) + (rate * speed * ms) / 1000
+    if (x.t >= now) { x.t = null; setPlaying(false); setT(now); return }
+    sceneRef.current?.setClock({ t: x.t, windowMs: trailMs, fade: 'trail', pulseMs: rate * speed * 0.7 })
+    const at = performance.now()
+    if (at - x.synced > 250) { x.synced = at; setT(x.t) }
+  }
+  liveRef.current = { toggle: () => { xr.current.t = null; toggle() }, goLive, tick }
+  const enterVR = async () => {
+    setVrError(null)
+    try { await outputRef.current.headset.enter() } catch (err) { setVrError('VR did not start. Check that the headset or emulator is on, then try again.') }
+  }
 
   // ─── Keep the globe in the space the panel and the time bar leave free ────
   useEffect(() => {
@@ -153,6 +188,14 @@ export default function ScreenView({ layer }) {
     return n
   }, [data, t, windowMs])
 
+  const label = timeLabel({ at: t / 1000, hours: windowMs / HOUR, timeZone: LOCAL_ZONE })
+  const shownText = live ? `${count(shown)} shown from the past ${days(d.default_window_days)}` : `${count(shown)} shown from these ${d.playback.trail_hours} hours`
+  // The headset's panels say the same things as this page's panel and time bar.
+  useEffect(() => {
+    outputRef.current?.headset.setState({ descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
+      progress: (t - min) / spanMs, live, selected })
+  }, [d, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR])
+
   const [lo, hi] = d.value_range
   const stops = [[lo, rampColor(d.color_ramp, lo)], ...d.color_ramp.filter(([v]) => v > lo && v < hi), [hi, rampColor(d.color_ramp, hi)]]
   const gradient = `linear-gradient(to right, ${stops.map(([v, c]) => `${c} ${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`).join(', ')})`
@@ -164,7 +207,7 @@ export default function ScreenView({ layer }) {
     : status === 'error' ? <span className={s.error}>Could not load {d.title.toLowerCase()} from {d.credit.text}. Reload the page to try again.</span>
     : (
       <>
-        {live ? `${count(shown)} shown from the past ${days(d.default_window_days)}` : `${count(shown)} shown from these ${d.playback.trail_hours} hours`}
+        {shownText}
         {' · '}{credit}
         {data.dropped > 0 && <span className={s.statusNote}>Showing the {count(data.features.length)} largest of {count(data.total)} from the past {days(d.playback.span_days)}.</span>}
       </>
@@ -175,7 +218,7 @@ export default function ScreenView({ layer }) {
       <div className={s.stage} ref={holder} />
 
       <TimeBar shifted={!isMobile} timeZone={LOCAL_ZONE}
-        label={timeLabel({ at: t / 1000, hours: windowMs / HOUR, timeZone: LOCAL_ZONE })}
+        label={label}
         live={live} onLive={goLive} liveLabel="Now" goLiveLabel="Go to now" endLabel="Now"
         playing={playing} onToggle={toggle}
         onStep={(dir, big) => seek(t + dir * (big ? DAY : 6 * HOUR))} stepTitle="six hours"
@@ -236,6 +279,17 @@ export default function ScreenView({ layer }) {
           <a className={s.cardLink} href={selected.properties.source_url} target="_blank" rel="noopener noreferrer">Source: {d.credit.text} ↗</a>
         </aside>
       )}
+
+      {canVR && !inVR && (
+        <button type="button" className={s.enterVR} onClick={enterVR}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-2.6a2 2 0 0 1-1.7-.9l-.9-1.4a1.5 1.5 0 0 0-2.6 0l-.9 1.4a2 2 0 0 1-1.7.9H5.5A2.5 2.5 0 0 1 3 15.5z" /><circle cx="8" cy="11.5" r="1.6" /><circle cx="16" cy="11.5" r="1.6" />
+          </svg>
+          Enter VR
+        </button>
+      )}
+      {inVR && <div className={s.inVR}>Showing in the headset. Use "Leave VR" on the panel there to come back.</div>}
+      {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
 
       <div className={s.creditLine}>
         {d.title}: {credit} · Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a>

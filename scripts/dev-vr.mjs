@@ -20,9 +20,9 @@ function printUrls(note) {
   EarthAtlas VR and dome, local  ${note}
 
     Test hub      ${BASE}/${SUBSITE}/lab      start here; every output is a button
-    Screen view   ${BASE}/${SUBSITE}/vr       the 3D globe with live quakes and playback
+    Globe and VR  ${BASE}/${SUBSITE}/vr       the 3D globe; with the VR emulator on, press Enter VR
 
-    Dome views arrive in step 5 and headset mode in step 4.
+    Dome views arrive in step 5.
     Guide: docs/VR_DOME_TESTING.md        Stop the server: Ctrl+C
 `)
 }

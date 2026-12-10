@@ -30,7 +30,7 @@ export default function LabPage({ layer }) {
   const base = `/${d.id}`
   const outputs = [
     { name: 'Screen', href: `${base}/vr`, what: 'The 3D globe on this screen. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
-    { name: 'VR', href: `${base}/vr`, soon: 'Step 4', what: 'The same address in a headset browser, with an Enter VR button. Until step 4 is built it opens the screen view.' },
+    { name: 'VR', href: `${base}/vr`, what: 'The same address in a headset browser or with the VR emulator on. Press Enter VR, top right of the globe page. The button only appears when this browser reports a headset.' },
     { name: 'Dome fisheye', soon: 'Step 5', what: 'The circular image a planetarium projector shows.' },
     { name: 'Dome preview', soon: 'Step 5', what: 'The fisheye image mapped onto the inside of a virtual dome.' },
     { name: 'Dome preview, Mu 2 preset', soon: 'Step 5', what: 'The preview at the Digitarium Mu 2 settings: a 2160-pixel circle and a 175° field of view.' },

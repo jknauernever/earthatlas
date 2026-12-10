@@ -10,6 +10,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
+import { createHeadset } from './headset.js'
 
 const FOV = 35
 const HOME_DISTANCE = 4.6      // globe radii from the center: the whole Earth with room around it
@@ -17,7 +18,7 @@ const MIN_DISTANCE = 1.18      // roughly regional scale; the Earth image has no
 const MAX_DISTANCE = 9
 const HOME = { lon: -150, lat: 18 }   // the Pacific rim, where most of any month's quakes are
 
-export function createScreenOutput({ container, globeScene, onSelect, earthUrls }) {
+export function createScreenOutput({ container, globeScene, onSelect, earthUrls, headsetHooks = {} }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none'
@@ -99,7 +100,12 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls 
   const fly = { on: false, from: new THREE.Vector3(), to: new THREE.Vector3(), start: 0, ms: 700 }
   controls.addEventListener('start', () => { fly.on = false })
 
+  // The same renderer and scene in a headset (./headset.js). While a session runs, it draws the frame.
+  const headset = createHeadset({ renderer, camera, controls, globeScene,
+    hooks: { ...headsetHooks, onSelect, onSession: (on) => { if (!on) layout(); headsetHooks.onSession?.(on) } } })
+
   renderer.setAnimationLoop((ms) => {
+    if (headset.presenting) { headset.frame(ms); return }
     const d = camera.position.length()
     if (fly.on) {
       const k = Math.min(1, (ms - fly.start) / fly.ms), e = k * k * (3 - 2 * k)
@@ -116,6 +122,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls 
   return {
     renderer,
     camera,
+    headset,
     /** Space covered on the left (an open panel) and the bottom (the time bar), in CSS pixels. */
     setInset(left, bottom) {
       if (inset.left === left && inset.bottom === bottom) return
@@ -135,6 +142,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls 
     },
     dispose() {
       disposed = true
+      headset.dispose()
       renderer.setAnimationLoop(null)
       ro.disconnect()
       el.removeEventListener('pointerdown', onDown)

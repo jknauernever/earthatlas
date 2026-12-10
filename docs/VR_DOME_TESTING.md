@@ -285,6 +285,15 @@ Zoom doubles about every quarter second at full stick. While you zoom or drag, n
 sharpens once you stop. **Hold the left trigger and move your hand** to drag the Earth (either grip does the same);
 a quick left tap still selects, and the right trigger always selects.
 
+A held grip or trigger moves the Earth three times the hand's own travel (`DRAG_GAIN`), and on the curved screen
+0.45 m of hand travel drags the map one screen-width.
+
+Each change of stage keeps the place you are **facing** and puts it straight ahead (the curved screen opens on the
+spot the left controller points at, since that is what the zoom was closing on). A bug worth remembering (fixed
+10 Dec 2026): the outside-to-inside change used the controller's ray, but with the globe at full size a hand held
+out is already inside it, so the ray met the far side and the view jumped to the other side of the world.
+Measured in the emulator from Seattle: screen to inside lands within 0.2 degrees; inside to outside within a few.
+
 A bug worth remembering (fixed 10 Dec 2026): seen from inside, the map is drawn at 1.004 times the globe's radius,
 level with the markers. Zoom used to measure to radius 1, so far in, the map sat kilometres behind the spot being
 zoomed on and the picture stopped getting closer near z12. Anything that measures closeness to the surface uses
@@ -314,7 +323,7 @@ show on the curved screen and on the globe's tiles alike:
 - `sst`: /inmotion's sea temperature, baked once into a whole-world picture with its own color ramp, opacity and
   land mask (cells are about 20 km, so narrow channels look blocky close in, as on /inmotion).
 - `tracks`: /ships' US-wide tracks, and from zoom 9 its detailed Salish Sea tracks (newest month), in /ships' own
-  line style. The detailed lines open on tankers, as /ships does; `kinds=cargo,tanker` or `kinds=all` picks others.
+  line style. Both show tankers only, as /ships opens (June 2026 is the newest month of each); `kinds=cargo,tanker` or `kinds=all` picks others.
 
 To open straight onto the screen, add `at=lon,lat,zoom` (zoom 9 or more), for example
 `/quakes/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`. This is how a regional site such as `/shoreline`

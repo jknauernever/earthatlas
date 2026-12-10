@@ -190,7 +190,7 @@ function mapboxPainter(styleId) {
     // under the basemap's labels, as on /ships
     const labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     map.addSource('ea-tracks', { type: 'vector', tiles: [window.location.origin + info.url('{z}', '{x}', '{y}')], minzoom: TRACK_ZOOMS[0], maxzoom: TRACK_ZOOMS[1] })
-    map.addLayer({ id: 'ea-tracks', type: 'line', source: 'ea-tracks', 'source-layer': 'tracks',
+    map.addLayer({ id: 'ea-tracks', type: 'line', source: 'ea-tracks', 'source-layer': 'tracks', ...(TRACK_KINDS ? { filter: ['in', ['get', 'kind'], ['literal', TRACK_KINDS]] } : {}),
       layout: { 'line-join': 'round' }, paint: TRACK_PAINT }, labels)
     // The US tiles leave the Salish Sea to /ships' detailed tracks from zoom 9 (ShipsApp.jsx, SALISH_Z), so add
     // those too: the newest month of the same tileset /ships reads.

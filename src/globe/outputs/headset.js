@@ -39,6 +39,7 @@ const INSIDE_RADIUS = 3                               // metres: the inside view
 const INSIDE_HEIGHT = 1.4
 const HEADSET_PX_PER_RAD = 1150                       // about 20 pixels a degree: what a Quest-class display shows
 const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
+const DRAG_GAIN = 3                                   // a held grip or trigger moves the Earth this many times the hand's own travel (Josh, 10 Dec 2026: much faster)
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
 const ZOOM_RATE = 2.6                                 // the zoom doubles in about a quarter of a second at full stick
@@ -397,6 +398,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   function beginTable(hand) {
     if (change.on || !surfaceAlong(hand.origin, hand.dir, _hit)) return
     const level = globeScene.zoomLevel(hand.origin, hand.dir, HEADSET_PX_PER_RAD)
+    globe.updateMatrixWorld(true)
     globe.worldToLocal(change.place.copy(_hit)).normalize()
     change.toTable = { ...lonLatOf(change.place), zoom: level }
     change.fromTable = false
@@ -416,11 +418,15 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (change.on) return
     change.toTable = null; change.fromTable = false
     renderer.xr.getCamera().getWorldPosition(_head)
-    // the place to keep: where the controller points, else what you face
-    if (!surfaceAlong(hand.origin, hand.dir, _hit)) {
-      if (toInside) _hit.copy(_head).sub(globe.position).setLength(Math.abs(globe.scale.y)).add(globe.position)
-      else { renderer.xr.getCamera().getWorldDirection(_ahead); if (!surfaceAlong(_head, _ahead, _hit)) return }
+    // The place to keep is the one you face, since the new stage puts it straight ahead. (Not where the controller
+    // points: with the globe at full size a hand held out is already inside it, so its ray met the far side and
+    // the view jumped to the other side of the world.)
+    renderer.xr.getCamera().getWorldDirection(_ahead)
+    if (!surfaceAlong(_head, _ahead, _hit)) {
+      if (!toInside) return
+      _hit.copy(_head).sub(globe.position).setLength(Math.abs(globe.scale.y)).add(globe.position)
     }
+    globe.updateMatrixWorld(true)
     globe.worldToLocal(change.place.copy(_hit)).normalize()
     change.on = true; change.t = 0; change.done = false; change.toInside = toInside
     fade.visible = true
@@ -440,22 +446,28 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         globe.position.set(0, INSIDE_HEIGHT + yOffset, 0)
         insideCenter.copy(globe.position)
         setZoom(1)
+        // the place goes where your gaze meets the surface (your eyes are not at the globe's center)
         renderer.xr.getCamera().getWorldDirection(_ahead)
-        uprightTurn(change.place, _ahead, true, globe.quaternion)
+        if (!surfaceAlong(_head, _ahead, _hit)) _hit.copy(globe.position).addScaledVector(_ahead, INSIDE_RADIUS)
+        uprightTurn(change.place, _d.copy(_hit).sub(globe.position).normalize(), true, globe.quaternion)
         placePanels(GLOBE_RADIUS)
         if (change.fromTable) {
           // arrive just below the table's range, so the same stick carries on out (or back in)
           globe.updateMatrixWorld(true)
           const cosLat = Math.sqrt(Math.max(0.0025, 1 - change.place.y * change.place.y))
           const k = (2 ** (SCREEN_MIN_ZOOM - 0.5) * 512) / (2 * Math.PI * cosLat * HEADSET_PX_PER_RAD * globeScene.surfaceRadius)
-          if (k > 1 && surfaceAlong(_head, _ahead, _hit)) { globe.position.sub(_hit).multiplyScalar(k).add(_hit); setZoom(k) }
+          if (k > 1) { globe.position.sub(_hit).multiplyScalar(k).add(_hit); setZoom(k) }
         }
       } else {
         zoom = 1
         globe.position.copy(GLOBE_POS); globe.position.y += yOffset
         globe.scale.setScalar(RADIUS_MAX * 0.85)
         globeScene.setMarkerScale(1)
-        uprightTurn(change.place, _ahead.copy(_head).sub(globe.position).normalize(), false, globe.quaternion)
+        // the place goes where your gaze meets the globe, else on the side facing you
+        renderer.xr.getCamera().getWorldDirection(_ahead)
+        if (surfaceAlong(_head, _ahead, _hit)) _ahead.copy(_hit).sub(globe.position).normalize()
+        else _ahead.copy(_head).sub(globe.position).normalize()
+        uprightTurn(change.place, _ahead, false, globe.quaternion)
         placePanels(globe.scale.x)
       }
     }
@@ -534,7 +546,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         if (len > 1e-5) {
           if (len > 0.002) globeScene.tiles?.hold()
           _axis.crossVectors(_n, _d).normalize()
-          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x))
+          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, (inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x) * DRAG_GAIN))
         }
         h.prev.copy(h.space.position)
       }

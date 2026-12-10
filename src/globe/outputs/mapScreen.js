@@ -34,7 +34,7 @@ const MAP_W = HEADSET ? 2048 : 2560        // the hidden map's size, in CSS pixe
 const MAP_H = Math.round(MAP_W / ASPECT)
 const WIDTH = ARC * RADIUS, HEIGHT = WIDTH / ASPECT
 const CENTER_Y = Math.max(1.5, HEIGHT / 2 + 0.12)   // metres above the floor: the bottom edge just clears it
-const GRAB = 1.3                           // metres of hand travel that drags the map one screen-width
+const GRAB = 0.45                          // metres of hand travel that drags the map one screen-width
 export const SCREEN_MIN_ZOOM = 8.5          // zoom out past this and the view returns to the globe
 export const SCREEN_MAX_ZOOM = 21
 const ZOOM_RATE = 3.2                      // levels a second at full stick

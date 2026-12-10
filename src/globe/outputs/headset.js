@@ -101,6 +101,14 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
   const info = makePanel(0.56, 0.56, 1024, 1024)
   const card = makePanel(0.56, 0.36, 1024, 660)
+  // The catalog's layers (layers/catalog.js), when the page lends them: switches, and a legend for each one on.
+  const lay = hooks.layers || null
+  const layers = makePanel(0.5, 0.62, 896, 1112)
+  layers.mesh.rotation.y = 1.0
+  layers.mesh.visible = !!lay
+  rig.add(layers.mesh)
+  let layersDirty = true
+  lay?.subscribe(() => { layersDirty = true })
   info.mesh.rotation.y = 0.5
   card.mesh.rotation.y = -0.5
   card.mesh.visible = false
@@ -110,10 +118,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const x = Math.max(0.66, radius + 0.36)
     info.mesh.position.set(-x, 1.3 + yOffset, -0.82)
     card.mesh.position.set(x, 1.3 + yOffset, -0.82)
+    layers.mesh.position.set(-x - 0.4, 1.3 + yOffset, -0.47)      // beside the info panel, turned further toward you
     floor.position.y = yOffset
     rig.updateMatrixWorld(true)
     info.inverse.copy(info.mesh.matrixWorld).invert()
     card.inverse.copy(card.mesh.matrixWorld).invert()
+    layers.inverse.copy(layers.mesh.matrixWorld).invert()
   }
   placePanels(GLOBE_RADIUS)
 
@@ -229,6 +239,55 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     info.texture.needsUpdate = true
   }
 
+  function drawLayers() {
+    const { ctx, canvas } = layers, W = canvas.width, H = canvas.height
+    layers.buttons = []
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.9)'; roundRect(ctx, 0, 0, W, H, 44); ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 42); ctx.stroke()
+    const x = 48, w = W - 96
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
+    ctx.fillStyle = '#fff'; ctx.font = `700 52px ${FONT}`; ctx.fillText('Layers', x, 92)
+    const list = lay?.catalog
+    if (!list) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 32px ${FONT}`; ctx.fillText('Loading…', x, 160); layers.texture.needsUpdate = true; return }
+    // switches, two to a row, in the websites' group order
+    const bw = (w - 20) / 2, bh = 70
+    list.forEach((l, i) => {
+      const bx = x + (i % 2) * (bw + 20), by = 124 + Math.floor(i / 2) * (bh + 14), on = lay.isOn(l.id), busy = lay.isLoading(l.id)
+      ctx.fillStyle = on ? l.hue : 'rgba(255,255,255,0.1)'; roundRect(ctx, bx, by, bw, bh, 18); ctx.fill()
+      ctx.strokeStyle = on ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 18); ctx.stroke()
+      const text = busy ? `${l.name}…` : l.name
+      let size = 30; ctx.font = `600 ${size}px ${FONT}`
+      while (size > 20 && ctx.measureText(text).width > bw - 28) { size -= 2; ctx.font = `600 ${size}px ${FONT}` }
+      ctx.fillStyle = on ? '#0b1020' : '#fff'; ctx.textAlign = 'center'; ctx.fillText(text, bx + bw / 2, by + bh / 2 + size * 0.36); ctx.textAlign = 'left'
+      layers.buttons.push({ id: `layer:${l.id}`, x: bx, y: by, w: bw, h: bh })
+    })
+    // a legend and its source for each layer that is on, as many as fit
+    let y = 124 + Math.ceil(list.length / 2) * (bh + 14) + 34
+    for (const l of list) {
+      if (!lay.isOn(l.id) || y > H - 130) continue
+      ctx.fillStyle = '#fff'; ctx.font = `600 30px ${FONT}`; ctx.fillText(l.name, x, y)
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = `400 24px ${FONT}`; ctx.textAlign = 'right'; ctx.fillText(l.source.name.slice(0, 34), x + w, y); ctx.textAlign = 'left'
+      if (l.legend) {
+        const { min, max, stops, ticks } = l.legend, g = ctx.createLinearGradient(x, 0, x + w, 0)
+        for (const [v, c] of stops) if (v >= min && v <= max) g.addColorStop((v - min) / (max - min), c)
+        ctx.fillStyle = g; roundRect(ctx, x, y + 16, w, 24, 12); ctx.fill()
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `400 26px ${FONT}`
+        ticks.forEach((t, i) => {
+          const k = ticks.length > 1 ? i / (ticks.length - 1) : 0
+          ctx.textAlign = k === 0 ? 'left' : k === 1 ? 'right' : 'center'; ctx.fillText(t, x + w * k, y + 72)
+        })
+        ctx.textAlign = 'left'
+        y += 122
+      } else {
+        ctx.strokeStyle = l.hue; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y + 28); ctx.lineTo(x + 120, y + 28); ctx.stroke()
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `400 26px ${FONT}`; ctx.fillText(l.sub, x + 140, y + 37)
+        y += 86
+      }
+    }
+    layers.texture.needsUpdate = true
+  }
+
   function drawCard() {
     const f = state.selected, d = state.descriptor
     card.mesh.visible = !!f
@@ -288,7 +347,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
     hand.rayScale = 1
     hand.reach = 2.5
-    hand.over = overPanel(hand, info) ?? overPanel(hand, card)
+    hand.over = overPanel(hand, info) ?? overPanel(hand, layers) ?? overPanel(hand, card)
     hand.line.scale.z = hand.reach
   }
   function onTrigger(hand) {
@@ -301,6 +360,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       else if (id === 'north') northUp()
       else if (id === 'close') hooks.onSelect?.(null)
       else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
+      else if (id.startsWith('layer:')) lay?.setLayer(id.slice(6), !lay.isOn(id.slice(6)))
       return
     }
     if (id === '') return                                  // bare panel: nothing behind it is selected
@@ -631,7 +691,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     // asked to open at a place (the page's `at=lon,lat,zoom`): straight to the map table when it is close enough
     const at = hooks.startAt
     if (at && tableFor() && at.zoom >= SCREEN_MIN_ZOOM + 0.5) showTable(at)
-    infoDirty = cardDirty = true
+    infoDirty = cardDirty = layersDirty = true
     hooks.onSession?.(true)
   })
   renderer.xr.addEventListener('sessionend', () => {
@@ -701,10 +761,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         cam.getWorldPosition(_head); cam.getWorldDirection(_ahead)
         globeScene.setViewer(_head, _ahead, 1.25, HEADSET_PX_PER_RAD)
       }
-      if (ms >= redrawAt && (infoDirty || cardDirty)) {      // at most 5 redraws a second, and only when something changed
+      if (ms >= redrawAt && (infoDirty || cardDirty || layersDirty)) {      // at most 5 redraws a second, and only when something changed
         redrawAt = ms + 200
         if (infoDirty) { infoDirty = false; drawInfo() }
         if (cardDirty) { cardDirty = false; drawCard() }
+        if (layersDirty) { layersDirty = false; if (lay) drawLayers() }
       }
       globeScene.update(ms / 1000)
       renderer.render(scene, camera)
@@ -719,10 +780,10 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
     zoomBy(factor, hand = 0) { zoomStick(factor, hands[hand]) },
-    debug: { rig, info, card, hands },
+    debug: { rig, info, card, hands, layersPanel: layers },
     dispose() {
       renderer.xr.getSession()?.end()
-      for (const p of [info, card]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
+      for (const p of [info, card, layers]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
       floor.geometry.dispose(); floor.material.dispose(); rayGeometry.dispose()
     },
   }

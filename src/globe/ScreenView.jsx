@@ -23,7 +23,8 @@ import { usePlayback } from '../components/timebar/usePlayback.js'
 import { timeLabel } from '../components/timebar/timeLabel.js'
 import MapSheet from '../components/MapSheet.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
-import { DatasetRow, SourcesFooter } from '../components/panel/index.js'
+import { DatasetRow, PanelGroup, SourcesFooter } from '../components/panel/index.js'
+import { byGroup } from './layers/catalog.js'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { GlobeScene } from './scene/GlobeScene.js'
 import { createScreenOutput } from './outputs/screen.js'
@@ -80,6 +81,7 @@ export default function ScreenView({ layer }) {
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
   const [proof, setProof] = useState(null)
+  const [, setLayerTick] = useState(0)             // a catalog layer was switched, or the catalog arrived
   // What the shared ZoomIndicator needs from a map: its zoom, and a call when it changes.
   const [zoomSource, setZoomSource] = useState(null)
   useEffect(() => {
@@ -105,6 +107,7 @@ export default function ScreenView({ layer }) {
     scene.setLayer(d)
     const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
     setProof(proof)
+    proof?.subscribe(() => setLayerTick((n) => n + 1))
     scene.setInside(INSIDE)
     sceneRef.current = scene
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
@@ -112,6 +115,7 @@ export default function ScreenView({ layer }) {
       headsetHooks: {
         vrInside: VIEW !== 'outside',
         startAt: AT,
+        layers: proof?.mapbox ? proof : null,            // the catalog's layers, switchable from the VR panel
         onSession: (on) => { xr.current.t = null; setInVR(on) },
         onTogglePlay: () => liveRef.current.toggle(),
         onSpeed: (x) => setSpeed(x),
@@ -123,7 +127,7 @@ export default function ScreenView({ layer }) {
     const check = () => output.headset.supported().then((ok) => { if (alive) setCanVR(ok) })
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
-    if (import.meta.env.DEV) window.__eaGlobe = { scene, output, recheckVR: check }   // for checks from the console
+    if (import.meta.env.DEV) window.__eaGlobe = { scene, output, proof, recheckVR: check }   // for checks from the console
     return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d])
 
@@ -291,10 +295,28 @@ export default function ScreenView({ layer }) {
                 circle for its details and a link to the original record.
               </>
             )} />
+          {proof?.catalog && byGroup(proof.catalog).map((g) => (
+            <PanelGroup key={g.id} title={g.label}>
+              {g.layers.map((l) => (
+                <DatasetRow key={l.id} storageKey={`globe.layer.${l.id}`} name={l.name} sub={l.sub} hue={l.hue}
+                  icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: l.iconSvg }} />}
+                  on={proof.isOn(l.id)} disabled={proof.isLoading(l.id)} onToggle={() => proof.setLayer(l.id, !proof.isOn(l.id))}
+                  status={proof.isLoading(l.id) ? <div className={s.status}>Loading…</div> : null}
+                  legend={(
+                    <div className={s.legend}>
+                      {l.legend && <><div className={s.legendBar} style={{ background: l.legend.gradient }} />
+                        <div className={s.legendScale}>{l.legend.ticks.map((t) => <span key={t}>{t}</span>)}</div></>}
+                      <div className={s.legendNote}>Source: <a href={l.source.url} target="_blank" rel="noopener noreferrer">{l.source.name}</a></div>
+                    </div>
+                  )} />
+              ))}
+            </PanelGroup>
+          ))}
           <SourcesFooter basemap={false}
             sections={[
               { heading: d.title, sources: [{ name: d.credit.text, href: d.credit.url,
                 method: `The past ${days(d.playback.span_days)}, read by your browser and reloaded every ${refreshText}. Each item links to its original record.` }] },
+              ...(proof?.catalog ? proof.catalog.filter((l) => proof.isOn(l.id)).map((l) => ({ heading: l.name, sources: [{ name: l.source.name, href: l.source.url, method: l.kind === 'grid' ? 'The newest field, read by your browser and colored with the same ramp as on /inmotion.' : 'Vessel track tiles, the same ones /ships draws.' }] })) : []),
               EARTH_SOURCE,
             ]} />
         </div>

@@ -57,6 +57,7 @@ export default function LabPage({ layer }) {
       more: [
         { name: 'Big curved screen: Salish Sea, tankers and sea temperature', href: `${base}/vr?earth=mapbox&layers=sst,tracks&at=-123.2,48.3,9.6`, what: '/ships tanker tracks over /inmotion sea temperature' },
         { name: 'The same, every kind of ship', href: `${base}/vr?earth=mapbox&layers=sst,tracks&kinds=all&at=-123.2,48.3,9.6`, what: 'all vessel kinds for the month' },
+        { name: 'Layers: the websites’ map with /inmotion’s layers', href: `${base}/vr?earth=mapbox&layers=sst`, what: 'switch any of 13 /inmotion layers and ship tracks from the left panel, or from the Layers panel in VR' },
         { name: 'Big curved screen: Seattle', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12`, what: 'Enter VR opens straight onto a map on a screen that wraps half way round you' },
         { name: 'Big curved screen: San Juan Islands', href: `${base}/vr?earth=mapbox&layers=tracks&at=-123.02,48.55,11`, what: 'the same, at the scale /shoreline works at' },
         { name: 'Gentler curve (120°)', href: `${base}/vr?earth=mapbox&layers=tracks&at=-122.34,47.6,12&curve=120`, what: 'to compare with the 180° wrap' },

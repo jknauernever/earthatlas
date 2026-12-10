@@ -154,12 +154,13 @@ function mapboxPainter(styleId) {
    * Add /inmotion's sea temperature to the map itself, the way /inmotion does on its globe: the grid baked once into
    * a whole-world mercator picture with the layer's own color ramp, draped under the labels.
    */
-  paint.addSeaTemperature = async () => {
-    const [{ LAYERS }, { loadGridField }, { buildLut }, { loadLandMask, isLand }] = await Promise.all([import('../../systems/layerDefs.js'), import('../../systems/windField.js'), import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js')])
-    const def = LAYERS.find((l) => l.id === 'sst')
-    const [field, bits] = await Promise.all([loadGridField(def.dataset, def.expectKind), loadLandMask().catch(() => null)])   // /inmotion's own land mask
+  paint.addGrid = async (def) => {
+    const id = `ea-grid-${def.id}`
+    const [{ loadGridField }, { buildLut }, { loadLandMask, isLand }] = await Promise.all([import('../../systems/windField.js'), import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js')])
+    const water = def.scalar?.mask === 'water'
+    const [field, bits] = await Promise.all([loadGridField(def.dataset, def.expectKind), water ? loadLandMask().catch(() => null) : null])   // /inmotion's own land mask
     await ready
-    if (gone || map.getSource('ea-sst')) return
+    if (gone || map.getSource(id)) return
     const { min, max } = def.legend, lut = buildLut(def.stops, min, max), levels = lut.length / 4
     const size = HEADSET ? 1024 : 2048
     const c = document.createElement('canvas'); c.width = c.height = size
@@ -176,11 +177,25 @@ function mapboxPainter(styleId) {
       }
     }
     ctx.putImageData(img, 0, 0)
-    map.addSource('ea-sst', { type: 'canvas', canvas: c, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
+    if (gone || map.getSource(id)) return
+    map.addSource(id, { type: 'canvas', canvas: c, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
     const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
-    const under = map.getLayer('ea-tracks') ? 'ea-tracks' : firstSymbol          // ships stay on top of the water's color
-    map.addLayer({ id: 'ea-sst', type: 'raster', source: 'ea-sst', paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
+    const under = map.getLayer('ea-tracks') ? 'ea-tracks' : firstSymbol          // ships stay on top of the wash
+    map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
     blocks.clear()                                                               // tiles painted before this lack it
+  }
+  /**
+   * Turn a catalog layer (layers/catalog.js) on or off on the map. Resolves when the map has it. A grid layer's
+   * picture is built once and kept, so switching it back on is instant.
+   */
+  paint.setLayer = async (layer, on) => {
+    const ids = layer.kind === 'lines' ? ['ea-tracks', 'ea-tracks-salish'] : [`ea-grid-${layer.id}`]
+    await ready
+    if (gone) return
+    if (on && !map.getLayer(ids[0])) await (layer.kind === 'lines' ? paint.addTracks() : paint.addGrid(layer.def))
+    if (gone) return
+    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    blocks.clear()
   }
   /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
   paint.addTracks = async () => {
@@ -366,26 +381,73 @@ export const PROOF_LAYERS = {
   seafloor: { name: 'Seafloor depth', credit: { text: 'GEBCO 2026 Grid', url: 'https://www.gebco.net/data-products/gridded-bathymetry-data' } },
 }
 
-/** Read `earth`, `style` and `layers` from the address and, if asked, give the scene a tiled Earth. Returns what is on, or null. */
+/**
+ * Read `earth`, `style` and `layers` from the address and, if asked, give the scene a tiled Earth. Returns what is
+ * on, or null.
+ *
+ * With the websites' map (`earth=mapbox`) the layers are the viewer's catalog (layers/catalog.js): any of them can
+ * be named in `layers=` and switched while the page is open with `setLayer(id, on)`; `subscribe(fn)` hears each
+ * change, and the address keeps `layers=` current (docs/MAP_TOOL_CONVENTIONS.md: shareable state).
+ */
 export function tilesFromUrl(scene) {
   const q = new URLSearchParams(window.location.search)
   const kind = q.get('earth')
   if (kind !== 'tiles' && kind !== 'mapbox') return null
-  const on = (q.get('layers') || '').split(',').map((v) => v.trim()).filter((v) => PROOF_LAYERS[v])
+  const asked = (q.get('layers') || '').split(',').map((v) => v.trim()).filter(Boolean)
   const mapbox = kind === 'mapbox' ? mapboxPainter(q.get('style') || 'satellite') : null
+  const on = mapbox ? [] : asked.filter((v) => PROOF_LAYERS[v])
   const painters = [mapbox || paintImagery]
   if (on.includes('seafloor')) painters.push(paintSeafloor)
-  if (on.includes('tracks')) { if (mapbox) mapbox.addTracks().catch(() => {}); else painters.push(paintTracks) }   // the Mapbox map draws them itself
+  if (on.includes('tracks')) painters.push(paintTracks)
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status; earth.mapbox = mapbox }
   let alive = true
-  if (on.includes('sst') && mapbox) mapbox.addSeaTemperature().catch((e) => console.warn('[globe] sea temperature on the map failed:', e))
-  else if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
+  if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
+
+  // The catalog's layers, drawn by the map itself.
+  const shown = new Set(), loading = new Set(), heard = new Set()
+  let catalog = null
+  const tell = () => { for (const fn of heard) fn() }
+  const setLayer = async (id, want) => {
+    const layer = catalog?.find((l) => l.id === id)
+    if (!mapbox || !layer || loading.has(id) || shown.has(id) === want) return
+    loading.add(id); tell()
+    try {
+      await mapbox.setLayer(layer, want)
+      if (want) shown.add(id); else shown.delete(id)
+      if (alive) earth.setPainters(earth.painters)                 // tiles already painted lack (or still have) it
+    } catch (e) { console.warn(`[globe] layer ${id} failed:`, e) }
+    loading.delete(id)
+    if (!alive) return
+    const url = new URL(window.location.href)
+    if (shown.size) url.searchParams.set('layers', [...shown].join(',')); else url.searchParams.delete('layers')
+    window.history.replaceState(window.history.state, '', url)
+    tell()
+  }
+  const ready = mapbox
+    ? import('../layers/catalog.js').then(({ loadCatalog }) => loadCatalog()).then(async (list) => {
+        catalog = list; tell()
+        for (const id of asked) await setLayer(id, true)
+        return list
+      }).catch((e) => { console.warn('[globe] the layer catalog failed to load:', e); return [] })
+    : Promise.resolve([])
+
   return {
     earth,
     mapbox,
-    layers: on,
-    credits: [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))],
-    dispose() { alive = false; mapbox?.dispose() },
+    ready,
+    get catalog() { return catalog },
+    isOn: (id) => shown.has(id),
+    isLoading: (id) => loading.has(id),
+    setLayer,
+    subscribe(fn) { heard.add(fn); return () => heard.delete(fn) },
+    get layers() { return mapbox ? [...shown] : on },
+    get credits() {
+      const layers = mapbox
+        ? (catalog || []).filter((l) => shown.has(l.id)).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
+        : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
+      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers]
+    },
+    dispose() { alive = false; heard.clear(); mapbox?.dispose() },
   }
 }

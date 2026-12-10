@@ -472,3 +472,26 @@ headset.
 - Contract test: `npm run test:globe` (no network).
 - In the dev server, `window.__eaGlobe` holds the scene and the screen output for checks from the console.
   On the dome pages it is `window.__eaDome`.
+
+## The layer catalog: /inmotion's layers in the viewer (10 Dec 2026)
+
+`src/globe/layers/catalog.js` is the viewer's one list of layers. It reads /inmotion's own definitions
+(`src/systems/layerDefs.js`), so names, sources, color ramps, legends, opacity and land masks are not restated.
+Today it holds /inmotion's 13 grid layers (air temperature, precipitation, smoke, dust, PM2.5, carbon monoxide,
+carbon dioxide, methane, sea temperature, waves, ocean heat anomaly, ocean acidity, bird migration) and ship tracks.
+
+With the websites' map on (`earth=mapbox`):
+
+- **On the page**, each layer is a row in the left panel (the shared `DatasetRow`), grouped as on /inmotion, with its
+  legend and source when on.
+- **In VR**, a **Layers** panel stands left of the main panel: a switch per layer, and a legend and source for each
+  one that is on. Point and pull the trigger.
+- The hidden Mapbox map draws them, so they show on the globe, inside the Earth and on the big curved screen alike.
+- `layers=` in the address names what is on and stays current as you switch (for example `layers=waves,tracks`).
+
+Not in the catalog yet: /inmotion's wind and current particles, storms, fire hotspots, emission sources, clouds,
+rain radar, vegetation and fungi (other drawing kinds); playback for the grid layers (they show the newest field);
+layer switches on the dome page (it honors `layers=` in the address).
+
+three-globe was tested and removed the same day: its columns and hex bins only read on the outside globe, and its
+heatmap cost 1.3 million triangles.

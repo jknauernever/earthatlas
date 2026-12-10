@@ -19,6 +19,7 @@ import * as THREE from 'three'
 import { TileEarth } from './TileEarth.js'
 import { readLines } from './mvt.js'
 
+const HEADSET = /OculusBrowser|Quest|Pico/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent)
 const BLOB = import.meta.env.VITE_BLOB_PUBLIC_BASE || 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com'
 
 // ─── Loading tile images ─────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ function mapboxPainter(styleId) {
       return image
     }).catch((e) => { busy = false; stats.error = String(e?.message || e).slice(0, 40); return null }))
     blocks.set(key, p)
-    if (blocks.size > 14) { const [old, gone] = blocks.entries().next().value; blocks.delete(old); gone.then((img) => img?.close()) }
+    if (blocks.size > (HEADSET ? 6 : 14)) { const [old, gone] = blocks.entries().next().value; blocks.delete(old); gone.then((img) => img?.close()) }
     return p
   }
   const paint = async (ctx, tile, size) => {
@@ -293,7 +294,7 @@ export function tilesFromUrl(scene) {
   const painters = [mapbox || paintImagery]
   if (on.includes('seafloor')) painters.push(paintSeafloor)
   if (on.includes('tracks')) painters.push(paintTracks)
-  const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 18 : 10 }))
+  const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   if (mapbox) { earth.onFrame = mapbox.pump; earth.describe = mapbox.status }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})

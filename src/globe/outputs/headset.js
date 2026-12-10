@@ -9,6 +9,7 @@
  *   left stick     forward zooms in on the spot that controller points at, back zooms out. Zoomed out, the globe
  *                  floats in front of you; zoom in past its largest size and you are inside it; zoom back out past
  *                  full size and you are outside again. The same place stays in front of you through the change.
+ *   left trigger   hold and move the hand to drag the Earth (as either grip does); a quick tap still selects
  *   North up       on the left panel, or press a thumbstick in: the Earth rights itself, the place ahead of you stays put
  *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
  *   A or X         play / pause
@@ -38,7 +39,7 @@ const HEADSET_PX_PER_RAD = 1150                       // about 20 pixels a degre
 const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
-const ZOOM_RATE = 1.3                                 // inside view: the zoom doubles in about half a second at full stick
+const ZOOM_RATE = 2.6                                 // the zoom doubles in about a quarter of a second at full stick
 const ZOOM_MAX = 3, ZOOM_MAX_TILED = 36               // how many times larger the inside globe may grow; a tiled Earth doubles this for each level finer than 10
 const FADE_OUT = 0.15, FADE_IN = 0.25                 // seconds: the dip to dark when zoom carries you between outside and inside
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
@@ -122,11 +123,24 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     tip.rotation.x = -Math.PI / 2
     space.add(line, tip)
     rig.add(space)
-    const hand = { space, line, source: null, grabbing: false, prev: new THREE.Vector3(), over: null, wasA: false,
+    const hand = { space, line, source: null, grabbing: false, byTrigger: false, tapAt: 0, tapFrom: new THREE.Vector3(), prev: new THREE.Vector3(), over: null, wasA: false,
       origin: new THREE.Vector3(), dir: new THREE.Vector3() }
     space.addEventListener('connected', (e) => { hand.source = e.data })
     space.addEventListener('disconnected', () => { hand.source = null; hand.grabbing = false })
-    space.addEventListener('selectstart', () => onTrigger(hand))
+    // The right trigger selects. The left trigger grabs the Earth to move it (as either grip does); a quick left
+    // tap with no movement still selects, and on a panel it presses the button.
+    space.addEventListener('selectstart', () => {
+      if (hand.source?.handedness !== 'left') { onTrigger(hand); return }
+      aim(hand)
+      if (hand.over) { onTrigger(hand); return }
+      hand.grabbing = true; hand.byTrigger = true; hand.prev.copy(space.position); grabSpan = 0
+      hand.tapAt = performance.now(); hand.tapFrom.copy(space.position)
+    })
+    space.addEventListener('selectend', () => {
+      if (!hand.byTrigger) return
+      hand.byTrigger = false; hand.grabbing = false; grabSpan = 0
+      if (performance.now() - hand.tapAt < 350 && hand.tapFrom.distanceTo(space.position) < 0.015) onTrigger(hand)
+    })
     space.addEventListener('squeezestart', () => { hand.grabbing = true; hand.prev.copy(space.position); grabSpan = 0 })
     space.addEventListener('squeezeend', () => { hand.grabbing = false; grabSpan = 0 })
     return hand
@@ -315,7 +329,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const insideCenter = new THREE.Vector3(), _hit = new THREE.Vector3()
   /** Where a ray meets the globe's surface: the far wall from inside, the near side from outside. */
   function surfaceAlong(origin, dir, out) {
-    const r = Math.abs(globe.scale.y)
+    const r = Math.abs(globe.scale.y) * globeScene.surfaceRadius   // where the picture is drawn, not the nominal radius
     _d.copy(origin).sub(globe.position)
     const b = _d.dot(dir), c = _d.lengthSq() - r * r, disc = b * b - c
     if (disc < 0) return false
@@ -397,6 +411,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   /** The zoom stick: `factor` above 1 zooms in. */
   function zoomStick(factor, hand) {
     if (change.on) return
+    globeScene.tiles?.hold()                              // sharpen once the zoom stops, not for every level passed through
     if (globeScene.inside) {
       if (factor < 1 && zoom <= 1) beginChange(false, hand)
       else zoomBy(factor, hand)
@@ -442,6 +457,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         _d.addScaledVector(_n, -_d.dot(_n))
         const len = _d.length()
         if (len > 1e-5) {
+          if (len > 0.002) globeScene.tiles?.hold()
           _axis.crossVectors(_n, _d).normalize()
           globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x))
         }
@@ -490,7 +506,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     meter.reset()
     preferSteadyRate(renderer.xr.getSession())
     saved.camPos.copy(camera.position); saved.camQuat.copy(camera.quaternion)
-    saved.far = camera.far; camera.far = 2e5               // a zoomed-in inside globe reaches many kilometres away
+    saved.far = camera.far; camera.far = 2e6               // a zoomed-in inside globe reaches hundreds of kilometres away
     controls.enabled = false
     camera.clearViewOffset()
     // Carry the view over: whatever faced you on screen faces you in the headset, north up.
@@ -598,6 +614,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     /** For checks from the console and the emulator. */
     northUp,
     get zoom() { return zoom },
+    /** For checks from the console. */
+    get debug() { return { hands: hands.map((h) => ({ handed: h.source?.handedness, grabbing: h.grabbing, byTrigger: h.byTrigger, pos: h.space.position.toArray().map((v) => +v.toFixed(3)) })) } },
     /** The map zoom level ahead of you, on the websites' scale. */
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */

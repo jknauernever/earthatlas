@@ -272,7 +272,7 @@ The **left thumbstick** zooms, forward in and back out, on the spot the left con
 - Zoomed out, the globe floats in front of you and the stick makes it larger or smaller.
 - Zoom in past its largest size and you are **inside** it, the place you pointed at straight ahead.
 - Keep going and the surface grows around that spot, which stays a few metres away: 3 times with the ordinary
-  Earth, 36 with NASA tiles, about 9,000 (street level) with the Mapbox-painted map.
+  Earth, 36 with NASA tiles, and to about z21 (single buildings) with the Mapbox-painted map.
 - Zoom back out past full size and you are **outside** again, that place facing you.
 
 The change between outside and inside is a short dip to dark: the surface cannot pass through your head, and
@@ -280,6 +280,15 @@ inside the map is mirrored so it reads correctly. It leaves the Earth north-up. 
 come back to the middle before it zooms again. Turning slows as you zoom in. **North up** (panel, or a thumbstick
 pressed in) also returns you to the center at full size. The right thumbstick turns and tilts. Checked in the
 Chrome emulator (10 Dec 2026).
+
+Zoom doubles about every quarter second at full stick. While you zoom or drag, no new tiles are fetched; the view
+sharpens once you stop. **Hold the left trigger and move your hand** to drag the Earth (either grip does the same);
+a quick left tap still selects, and the right trigger always selects.
+
+A bug worth remembering (fixed 10 Dec 2026): seen from inside, the map is drawn at 1.004 times the globe's radius,
+level with the markers. Zoom used to measure to radius 1, so far in, the map sat kilometres behind the spot being
+zoomed on and the picture stopped getting closer near z12. Anything that measures closeness to the surface uses
+`GlobeScene.surfaceRadius`.
 
 ## The zoom level readout
 

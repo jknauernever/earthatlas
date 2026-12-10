@@ -107,6 +107,7 @@ class Tile {
 
 export class TileEarth {
   constructor({ globe, painters = [], onChange, maxZoom = 10, budget } = {}) {
+    this.holdUntil = 0                                     // no new tiles are fetched before this time (see hold)
     this.describe = null                                   // extra words for statusText (a painter's own state)
     this.onFrame = null                                    // called once a frame (a painter that needs driving)
     this.globe = globe
@@ -163,11 +164,14 @@ export class TileEarth {
   /** Where the viewer is and looks, in world space. `gaze` null = looks every way. `pxPerRad`: screen pixels per radian of view. */
   setViewer(eye, gaze, halfAngle, pxPerRad) {
     this.globe.updateMatrixWorld()
-    this.globe.worldToLocal(this.eye.copy(eye))
+    this.globe.worldToLocal(this.eye.copy(eye)).divideScalar(this.shared.uRadius.value)   // measured against where the tiles are drawn
     this.hasGaze = !!gaze
-    if (gaze) { this.globe.worldToLocal(this.gaze.copy(eye).add(gaze)).sub(this.eye).normalize() }
+    if (gaze) { this.globe.worldToLocal(this.gaze.copy(eye).add(gaze)).divideScalar(this.shared.uRadius.value).sub(this.eye).normalize() }
     this.halfAngle = halfAngle; this.pxPerRad = pxPerRad
   }
+
+  /** The view is still moving (zooming, being dragged): fetch nothing new for `ms`, so tiles are not loaded for places passed through. */
+  hold(ms = 300) { this.holdUntil = performance.now() + ms }
 
   /** A live color wash over a data grid, or null to turn it off. */
   setWash(wash) {
@@ -199,22 +203,26 @@ export class TileEarth {
     }
     return true
   }
-  _px(t) { return (t.size / Math.max(1e-4, this._a.copy(t.center).sub(this.eye).length())) * this.pxPerRad }
+  _px(t) { return (t.size / Math.max(1e-10, this._a.copy(t.center).sub(this.eye).length())) * this.pxPerRad }
 
   _select() {
     const leaves = this.leaves
     leaves.length = 0
-    for (const t of this.roots) { t.seen = this._visible(t); t.px = t.seen ? this._px(t) : 0; leaves.push(t) }
+    // The budget is for tiles in view: one out of view is never fetched or drawn, so it costs nothing. (Counting
+    // them stopped the zoom about six levels short, since every split leaves siblings behind out of view.)
+    let seen = 0
+    for (const t of this.roots) { t.seen = this._visible(t); t.px = t.seen ? this._px(t) : 0; leaves.push(t); if (t.seen) seen++ }
     const limit = TILE_PX * this.stretch
     for (;;) {
-      if (leaves.length + 3 > this.budget) break
+      if (seen + 3 > this.budget || leaves.length > this.budget * 6) break
       let pick = -1, most = limit
       for (let i = 0; i < leaves.length; i++) { const t = leaves[i]; if (t.seen && t.z < this.maxZoom && t.px > most) { most = t.px; pick = i } }
       if (pick < 0) break
       const kids = this._children(leaves[pick])
       leaves[pick] = kids[0]
       leaves.push(kids[1], kids[2], kids[3])
-      for (const k of kids) { k.seen = this._visible(k); k.px = k.seen ? this._px(k) : 0 }
+      seen--
+      for (const k of kids) { k.seen = this._visible(k); k.px = k.seen ? this._px(k) : 0; if (k.seen) seen++ }
     }
     // what to draw: each leaf, or its nearest loaded ancestor while it loads
     const show = this.show
@@ -231,7 +239,8 @@ export class TileEarth {
     // nearest the middle of the view first
     for (const t of wanted) t.score = t.z === MIN_Z ? -1 : this.hasGaze ? this._a.copy(t.center).sub(this.eye).angleTo(this.gaze) : this._a.copy(t.center).sub(this.eye).length()
     wanted.sort((a, b) => a.score - b.score)
-    for (const t of wanted) { if (this.loading >= 6) break; this._load(t) }
+    const held = performance.now() < this.holdUntil
+    for (const t of wanted) { if (this.loading >= 6) break; if (held && t.z > MIN_Z) continue; this._load(t) }
     let ready = 0
     for (const t of this.tiles.values()) {
       if (t.status === 'ready') { ready++; t.mesh.visible = show.has(t) }

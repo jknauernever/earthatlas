@@ -144,12 +144,19 @@ export class GlobeScene {
   }
 
   /**
+   * Where the picture of the Earth actually is, as a fraction of the globe's radius. Seen from inside it is drawn a
+   * little beyond radius 1 (level with the markers, or the plain Earth image just behind them). Anything that
+   * measures how close a viewer is to the surface must use this: zoomed far in, that small difference is kilometres.
+   */
+  get surfaceRadius() { return this.inside ? (this.tiles ? LIFT : 1.012) : 1 }
+
+  /**
    * The map zoom level a viewer is seeing, on the same scale as the websites' maps (Mapbox zoom: the level at which
    * one screen pixel covers this much ground at this latitude). `eye` and `dir` are in world space; `pxPerRad` is
    * how many pixels the view gives to one radian.
    */
   zoomLevel(eye, dir, pxPerRad) {
-    const g = this.globe, r = Math.abs(g.scale.y)
+    const g = this.globe, r = Math.abs(g.scale.y) * this.surfaceRadius
     _zv.copy(eye).sub(g.position)
     const b = _zv.dot(dir), c = _zv.lengthSq() - r * r, disc = b * b - c
     let dist = Math.abs(_zv.length() - r), cosLat = 1

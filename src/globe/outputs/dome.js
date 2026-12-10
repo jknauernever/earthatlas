@@ -294,7 +294,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   ro.observe(container)
   layout()
 
-  const zoomMax = globeScene.tiles ? TILED_ZOOM_MAX * 2 ** Math.max(0, globeScene.tiles.maxZoom - 10) : ZOOM_MAX
+  const zoomMax = globeScene.tiles ? TILED_ZOOM_MAX * 2 ** Math.min(8, Math.max(0, globeScene.tiles.maxZoom - 10)) : ZOOM_MAX
   // ─── The globe on the dome ────────────────────────────────────────────────
   const view = { el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
     size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, zoomMax), auto: !!options.rotate }
@@ -337,7 +337,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       // The Earth is all around, mirrored so the map reads the right way round from inside.
       globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
       // Zoom: the Earth's center slides back, away from the place in focus, which brings that part of the surface nearer.
-      globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * (1 - 1 / view.zoom))
+      globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * globeScene.surfaceRadius * (1 - 1 / view.zoom))   // the picture's surface, not the nominal radius
       globeScene.setMarkerScale(clamp(Math.pow(view.zoom, -0.6), 0.4, 1))
       return
     }

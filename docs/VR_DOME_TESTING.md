@@ -12,7 +12,7 @@ and the dome preview has not been tried in a real headset. Plan: `docs/briefs/vr
 
 | Address | What it is | State |
 |---|---|---|
-| `/quakes/lab` | Test hub: every output as a large button, the build version, and whether the browser has WebXR | Works |
+| `/quakes/lab` | Test hub: the outputs grouped by where you are (in a headset, on a dome projector, on this screen), the build version, and whether the browser has WebXR | Works |
 | `/quakes/vr` | The 3D globe with live quakes. With a headset or the emulator it also shows "Enter VR", which puts you inside the Earth | Works on screen, in the emulator and in a headset |
 | `/quakes/vr?view=outside` | The same page; Enter VR keeps the globe floating in front of you | Works |
 | `/quakes/vr?view=inside` | The inside view on a flat screen: the Earth wrapped around you, seen from its center | Works |
@@ -80,6 +80,8 @@ This view is flipped so it reads like a normal map: north up, east on the right.
 
 - Drag to look around; the picture follows the pointer. Scroll to narrow or widen the view.
 - Click a circle for its details. Play, the legend and the time bar work as in the screen view.
+- In VR, **North up** on the left panel (or a thumbstick pressed in) rights the Earth after you have dragged it
+  around, keeping the place straight ahead of you where it is.
 - With a headset or the emulator, **Enter VR** puts you at the center of a globe about 6 m across. This is
   what Enter VR does from plain `/quakes/vr` too, with the part of the Earth you were looking at straight
   ahead; `/quakes/vr?view=outside` keeps the globe floating in front of you instead. Grip and
@@ -146,15 +148,15 @@ An easy first try: push the right **Stick** to spin the globe, then press **A** 
 
 ### The dome on the Mac
 
-There are two dome pages. Both are black, with nothing on them but the picture. Move the mouse and three small
-buttons appear top left (Test hub, Keys, Full screen); they fade a few seconds after the mouse stops.
+There are two dome pages. Both are black, with nothing on them but the picture. Move the mouse and a few small
+buttons appear top left (Test hub, Keys, North up, Full screen); they fade a few seconds after the mouse stops.
 
 **Dome fisheye, `/quakes/dome`.** One circle: the image a dome projector shows. The middle of the circle is the
 top of the dome, the bottom edge is the front, where the audience faces. So the place in focus sits in the lower
 half of the circle and the words along the bottom curve. That is correct: on a dome they come out level.
 
 **Dome preview, `/quakes/dome?preview=1`.** The same circle, put on the inside of a virtual dome about 6 m
-across, seen from a seat near the middle. Drag to look around; scroll to widen or narrow the view. This is how
+across, seen from a seat near the middle. Drag turns the Earth; hold Shift and drag to look around. This is how
 the dome is judged without the dome.
 
 Two views (Josh, 9 Dec 2026: inside is the default):
@@ -163,6 +165,12 @@ Two views (Josh, 9 Dec 2026: inside is the default):
   it reads the right way round, north up and east on the right. Half the planet shows at a time; the keys turn
   the rest around, and stepping to a quake swings it to the front. `+` and `−` zoom in up to 4 times.
 - **Outside, `view=outside`.** A globe floating toward the front of a dark dome. `+` and `−` change its size.
+
+Turning the Earth (both views): **drag** and the spot you grab follows the pointer, on any axis, so any part of
+the planet can be pulled up from below the horizon. **Scroll** zooms. The map can end up sideways or upside
+down; **North up** (the button top left, the `U` key, or a gamepad stick pressed in) rights it and keeps the
+same place in front. Stepping to a quake and reset also right it. In the preview, hold **Shift** and drag to
+look around the dome, and Shift-scroll to widen the view.
 
 What is on the dome:
 

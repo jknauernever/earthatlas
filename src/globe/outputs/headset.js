@@ -6,6 +6,7 @@
  *   the globe      floats in front of you at chest height, about 60 cm across
  *   grip           hold and move a hand to spin the globe; hold both and pull apart or together to resize it
  *   thumbstick     spins and tilts the globe (the fallback when grabbing is awkward)
+ *   North up       on the left panel, or press a thumbstick in: the Earth rights itself, the place ahead of you stays put
  *   trigger        point the ray at a circle to select it, or at a button on the panel to press it
  *   A or X         play / pause
  *
@@ -23,6 +24,7 @@
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
+import { placeAt, uprightTurn } from '../scene/orient.js'
 
 const GLOBE_POS = new THREE.Vector3(0, 1.22, -0.95)   // metres from where you stand: chest height, arm's length
 const GLOBE_RADIUS = 0.3
@@ -181,8 +183,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     button('play', state.playing ? 'Pause' : 'Play', x, 640, 250, 96, false)
     let sx = x + 278
     for (const sp of [1, 2, 4]) { button(`speed:${sp}`, `${sp}×`, sx, 640, 122, 96, state.speed === sp); sx += 136 }
-    button('now', state.live ? 'Now' : 'Go to now', x, 760, 330, 96, state.live)
-    button('exit', 'Leave VR', x + 358, 760, 300, 96, false)
+    button('now', 'Now', x, 760, 150, 96, state.live)             // lit while showing the newest data
+    button('north', 'North up', x + 166, 760, 250, 96, false)
+    button('exit', 'Leave VR', x + 432, 760, 250, 96, false)
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     ctx.fillText(`Source: ${d.credit.text}`, x, 930)
@@ -260,6 +263,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       if (id === 'play') hooks.onTogglePlay?.()
       else if (id === 'now') hooks.onLive?.()
       else if (id === 'exit') renderer.xr.getSession()?.end()
+      else if (id === 'north') northUp()
       else if (id === 'close') hooks.onSelect?.(null)
       else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
       return
@@ -273,8 +277,29 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   // ─── Moving the globe ─────────────────────────────────────────────────────
   const _n = new THREE.Vector3(), _d = new THREE.Vector3(), _axis = new THREE.Vector3(), _q = new THREE.Quaternion()
   const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0)
+  // North up: the place straight ahead of you stays there, and the Earth turns until north is toward the ceiling.
+  const righting = { on: false, from: new THREE.Quaternion(), to: new THREE.Quaternion(), t: 0 }
+  const _head = new THREE.Vector3(), _place = new THREE.Vector3(), _ahead = new THREE.Vector3()
+  function northUp() {
+    renderer.xr.getCamera().getWorldPosition(_head)
+    if (globeScene.inside) renderer.xr.getCamera().getWorldDirection(_ahead)          // the map ahead of you
+    else _ahead.copy(_head).sub(globe.position).normalize()                             // the side of the globe facing you
+    placeAt(globe, _ahead, _place)
+    righting.from.copy(globe.quaternion)
+    uprightTurn(_place, _ahead, globeScene.inside, righting.to)
+    righting.t = 0; righting.on = true
+  }
   function moveGlobe(dt) {
     const [a, b] = hands
+    if (righting.on) {
+      if (a.grabbing || b.grabbing) righting.on = false
+      else {
+        righting.t = Math.min(1, righting.t + dt / 0.7)
+        const e = righting.t * righting.t * (3 - 2 * righting.t)
+        globe.quaternion.copy(righting.from).slerp(righting.to, e)
+        if (righting.t >= 1) righting.on = false
+      }
+    }
     const inside = globeScene.inside
     if (a.grabbing && b.grabbing && !inside) {
       // both hands: resize by how far apart they are, compared with when the second one closed
@@ -303,9 +328,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       if (!pad) continue
       const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
       const turn = (inside ? -0.6 : 1) * STICK_RATE * dt     // inside, the surface ahead of you is the far side: turn the other way, and slower
+      if (Math.abs(sx) > STICK_DEAD || Math.abs(sy) > STICK_DEAD) righting.on = false
       if (Math.abs(sx) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(Y, sx * turn))
       if (Math.abs(sy) > STICK_DEAD) globe.quaternion.premultiply(_q.setFromAxisAngle(X, sy * turn))
       const aDown = !!pad.buttons[4]?.pressed                // A on the right hand, X on the left
+      const stickDown = !!pad.buttons[3]?.pressed            // the thumbstick pressed in: north up
+      if (stickDown && !h.wasStick) northUp()
+      h.wasStick = stickDown
       if (aDown && !h.wasA) hooks.onTogglePlay?.()
       h.wasA = aDown
     }
@@ -416,6 +445,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       renderer.render(scene, camera)
     },
     /** For checks from the console and the emulator. */
+    northUp,
     debug: { rig, info, card, hands },
     dispose() {
       renderer.xr.getSession()?.end()

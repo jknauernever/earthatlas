@@ -32,6 +32,9 @@
  * in them are drawn (usually three or four of six), and in a headset the picture is redrawn on every other frame
  * while head tracking stays at full rate. A still dome costs one draw of the virtual dome per eye.
  *
+ * Turning. The Earth turns on any axis: drag and the spot you grab follows the pointer. `actions.north()` (U,
+ * the North up button, a thumbstick pressed in) rights it; stepping to a quake and reset do too.
+ *
  * Controls are the output's own (keyboard and gamepad; see KEYS in ../DomeView.jsx for the list people read).
  * The frame loop allocates nothing.
  */
@@ -40,6 +43,8 @@ import { createClock } from '../scene/clock.js'
 import { formatValue, rampColor } from '../contract/features.js'
 import { timeLabel } from '../../components/timebar/timeLabel.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
+import { lonLatToVec3 } from '../scene/GlobeScene.js'
+import { placeAt, uprightTurn } from '../scene/orient.js'
 
 const RAD = Math.PI / 180
 const HOUR = 3.6e6
@@ -289,10 +294,12 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   layout()
 
   // ─── The globe on the dome ────────────────────────────────────────────────
-  const view = { lon: HOME.lon, lat: HOME.lat, el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
+  const view = { el: clamp(Number(options.el) || DEFAULTS.el, EL_MIN, EL_MAX), az: clamp(Number(options.az) || DEFAULTS.az, -180, 180),
     size: clamp(Number(options.size) || DEFAULTS.size, SIZE_MIN, SIZE_MAX), zoom: clamp(Number(options.zoom) || 1, ZOOM_MIN, ZOOM_MAX), auto: !!options.rotate }
   const home = { ...view }
-  const fly = { on: false, lon0: 0, lat0: 0, lon1: 0, lat1: 0, start: 0 }
+  // The Earth turns freely, on any axis: its rotation is kept whole, not as a longitude and latitude.
+  const earth = new THREE.Quaternion()
+  const fly = { on: false, from: new THREE.Quaternion(), to: new THREE.Quaternion(), start: 0 }
   const _g = new THREE.Vector3(), _up = new THREE.Vector3(), _right = new THREE.Vector3(), _back = new THREE.Vector3()
   const _basis = new THREE.Matrix4(), _qb = new THREE.Quaternion(), _qe = new THREE.Quaternion(), _euler = new THREE.Euler()
   const Y = new THREE.Vector3(0, 1, 0)
@@ -304,14 +311,28 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     return out.setFromRotationMatrix(_basis.makeBasis(_right, _up, _back))
   }
   const dirOf = (azDeg, elDeg, out) => out.set(Math.sin(azDeg * RAD) * Math.cos(elDeg * RAD), Math.sin(elDeg * RAD), -Math.cos(azDeg * RAD) * Math.cos(elDeg * RAD))
+  const _p = new THREE.Vector3(), _f = new THREE.Vector3(), _gPrev = new THREE.Vector3(), _qt = new THREE.Quaternion()
+  /** The dome direction of the place in focus, seen from the Earth's center: ahead when inside, back toward the audience when outside. */
+  const focusDir = (out) => (inside ? out.copy(_g) : out.copy(_g).negate())
+  /** The rotation that brings (lon, lat) to the focus, north toward the top of the dome. */
+  const turnFor = (lon, lat, out) => uprightTurn(lonLatToVec3(lon, lat, _p), focusDir(_f), inside, out)
+  /** [lon, lat] of the place now in focus. */
+  function focus() {
+    globe.quaternion.copy(earth)
+    placeAt(globe, focusDir(_f), _p)
+    return [Math.atan2(-_p.z, _p.x) / RAD, Math.asin(clamp(_p.y, -1, 1)) / RAD]
+  }
+  function flyTo(target) { fly.from.copy(earth); fly.to.copy(target); fly.start = performance.now(); fly.on = true }
+  /** Turn the Earth back to north-up, keeping the place in focus where it is. */
+  function northUp() { const [lon, lat] = focus(); flyTo(turnFor(lon, lat, _qt)) }
+
   function placeGlobe() {
+    _gPrev.copy(_g)
     dirOf(view.az, view.el, _g)
-    uprightAt(_g, _qb)
+    if (_gPrev.lengthSq() > 0 && _gPrev.distanceToSquared(_g) > 1e-12) earth.premultiply(_qt.setFromUnitVectors(_gPrev, _g))   // the Earth moves with its place on the dome
+    globe.quaternion.copy(earth)
     if (inside) {
-      // The Earth is all around. Seen from inside, a mirrored globe puts (lon, lat) at longitude 180° - lon, so this
-      // turn brings the place in focus to straight ahead of the dome direction `_g`, north toward the zenith.
-      _qe.setFromEuler(_euler.set(-view.lat * RAD, view.lon * RAD - Math.PI / 2, 0, 'XYZ'))
-      globe.quaternion.copy(_qb).multiply(_qe)
+      // The Earth is all around, mirrored so the map reads the right way round from inside.
       globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
       // Zoom: the Earth's center slides back, away from the place in focus, which brings that part of the surface nearer.
       globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * (1 - 1 / view.zoom))
@@ -320,10 +341,11 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     }
     globe.position.copy(_g).multiplyScalar(GLOBE_DISTANCE)
     globe.scale.setScalar(GLOBE_DISTANCE * Math.sin((view.size / 2) * RAD))
-    _qe.setFromEuler(_euler.set(view.lat * RAD, -Math.PI / 2 - view.lon * RAD, 0, 'XYZ'))   // (lon, lat) faces the audience
-    globe.quaternion.copy(_qb).multiply(_qe)
     globeScene.setMarkerScale(clamp(Math.pow(DEFAULTS.size / view.size, 0.6), 0.35, 1.3))
   }
+  dirOf(view.az, view.el, _g)
+  globe.scale.x = inside ? -1 : 1
+  turnFor(HOME.lon, HOME.lat, earth)
 
   // ─── Labels along the lower front, and beside the selection ───────────────
   const rig = new THREE.Group()
@@ -445,10 +467,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       drawTag()
       if (face) {
         const [lon, lat] = selected.geometry.coordinates
-        fly.lon0 = view.lon; fly.lat0 = view.lat
-        fly.lon1 = view.lon + ((((lon - view.lon) % 360) + 540) % 360) - 180      // the short way around
-        fly.lat1 = clamp(lat, -80, 80)
-        fly.start = performance.now(); fly.on = true
+        flyTo(turnFor(lon, lat, _qt))                                          // to the front, north-up
       }
     }
     hooks.onSelect?.(selected)
@@ -507,9 +526,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     previous: () => step(-1),
     clear: () => select(null),
     auto: () => { view.auto = !view.auto },
-    reset: () => { fly.on = false; Object.assign(view, home); select(null) },
+    north: () => northUp(),
+    reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor(HOME.lon, HOME.lat, earth); select(null) },
   }
-  const KEY_ACTIONS = { ' ': 'play', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', Home: 'now', Escape: 'clear', 0: 'reset' }
+  const KEY_ACTIONS = { ' ': 'play', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
   const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
   const onKeyDown = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -549,6 +569,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
         if (pressed(slot, pad, 0)) actions[rightHand ? 'next' : 'previous']()
         if (pressed(slot, pad, 4)) actions.play()
         if (pressed(slot, pad, 5)) actions.auto()
+        if (pressed(slot, pad, 3)) actions.north()                           // press the thumbstick in
         if (pad.buttons[1]?.pressed) grips++
         slot++
       }
@@ -570,6 +591,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       if (pressed(slot, pad, 4) || pressed(slot, pad, 14)) actions.previous()
       if (pressed(slot, pad, 5) || pressed(slot, pad, 15)) actions.next()
       if (pressed(slot, pad, 9)) actions.reset()
+      if (pressed(slot, pad, 8) || pressed(slot, pad, 10)) actions.north()
     }
   }
   function steer(dt, ms) {
@@ -583,42 +605,104 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (held.has('PageUp')) move.raise += 1
     if (held.has('PageDown')) move.raise -= 1
     readPads(dt)
-    const turning = move.spin || move.tilt
+    const turning = move.spin || move.tilt || !!grab
     if (turning) fly.on = false
     if (fly.on) {
       const k = Math.min(1, (ms - fly.start) / FLY_MS), e = k * k * (3 - 2 * k)
-      view.lon = fly.lon0 + (fly.lon1 - fly.lon0) * e
-      view.lat = fly.lat0 + (fly.lat1 - fly.lat0) * e
+      earth.copy(fly.from).slerp(fly.to, e)
       if (k >= 1) fly.on = false
     }
     const fine = inside ? 1 / view.zoom : clamp(DEFAULTS.size / view.size, 0.3, 1.2)   // slower when zoomed in or when the globe is large
-    view.lon += move.spin * SPIN_RATE * fine * dt
-    view.lat = clamp(view.lat + move.tilt * TILT_RATE * fine * dt, -85, 85)
-    if (view.auto && !selected && !turning) view.lon -= AUTO_RATE * dt       // a selection holds the globe still
-    view.lon = ((view.lon + 540) % 360) - 180
+    const side = inside ? 1 : -1
+    // spin: around the Earth's own poles, wherever they now point. tilt: around the dome's left-to-right line at the focus.
+    let spin = move.spin * SPIN_RATE * fine * dt
+    if (view.auto && !selected && !turning) spin -= AUTO_RATE * dt            // a selection holds the globe still
+    if (spin) earth.multiply(_qt.setFromAxisAngle(Y, side * spin * RAD))
+    if (move.tilt) {
+      _up.copy(Y).addScaledVector(_g, -Y.dot(_g)).normalize(); _right.crossVectors(_g, _up)
+      earth.premultiply(_qt.setFromAxisAngle(_right, -side * move.tilt * TILT_RATE * fine * dt * RAD))
+    }
+    if (spin || move.tilt) earth.normalize()
     if (inside) view.zoom = clamp(view.zoom * (1 + move.zoom * ZOOM_RATE * dt), ZOOM_MIN, ZOOM_MAX)
     else view.size = clamp(view.size * (1 + move.zoom * ZOOM_RATE * dt), SIZE_MIN, SIZE_MAX)
     view.el = clamp(view.el + move.raise * RAISE_RATE * dt, EL_MIN, EL_MAX)
   }
 
-  // Preview on a flat screen: drag to look around the dome, wheel to widen or narrow the view.
+  // Pointer. Drag turns the Earth on any axis: the spot you grab follows the pointer. Wheel zooms.
+  // In the preview, Shift-drag (or a drag that starts off the dome) looks around, and Shift-wheel widens the view.
   const el = renderer.domElement
-  let drag = null
-  const onDown = (ev) => { if (pv) { drag = { x: ev.clientX, y: ev.clientY }; el.setPointerCapture?.(ev.pointerId) } }
+  let drag = null, grab = null
+  const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _ball2 = new THREE.Sphere(new THREE.Vector3(0, SPRING_HEIGHT, 0), DOME_RADIUS)
+  const _hit = new THREE.Vector3(), _d1 = new THREE.Vector3(), _ax = new THREE.Vector3()
+  /** The dome direction under the pointer, or null when the pointer is off the dome. */
+  function domeDirAt(ev, out) {
+    const box = el.getBoundingClientRect()
+    if (pv) {
+      _ndc.set(((ev.clientX - box.left) / box.width) * 2 - 1, -((ev.clientY - box.top) / box.height) * 2 + 1)
+      pv.camera.updateMatrixWorld()
+      _ray.setFromCamera(_ndc, pv.camera)
+      // the far crossing of the dome's sphere: the seat is inside it
+      const o = _ray.ray.origin, dir = _ray.ray.direction
+      _hit.copy(o).sub(_ball2.center)
+      const bq = _hit.dot(dir), cq = _hit.lengthSq() - DOME_RADIUS * DOME_RADIUS, disc = bq * bq - cq
+      if (disc < 0) return null
+      out.copy(_hit).addScaledVector(dir, -bq + Math.sqrt(disc)).normalize()
+      return out.y < -0.02 ? null : out
+    }
+    const rad = Math.min(box.width, box.height) / 2
+    const px = (ev.clientX - (box.left + box.width / 2)) / rad, py = -(ev.clientY - (box.top + box.height / 2)) / rad
+    const r = Math.hypot(px, py)
+    if (r > 1) return null
+    const half = fishUniforms.uHalfFov.value
+    const theta = lens === 1 ? 2 * Math.asin(r * Math.sin(half / 2)) : lens === 2 ? 2 * Math.atan(r * Math.tan(half / 2))
+      : lens === 3 ? Math.asin(r * Math.sin(Math.min(half, Math.PI / 2))) : r * half
+    const k = r > 1e-6 ? Math.sin(theta) / r : 0
+    return out.set(px * k, Math.cos(theta), py * k)
+  }
+  const onDown = (ev) => {
+    if (renderer.xr.isPresenting) return
+    const d0 = ev.shiftKey || ev.button === 2 ? null : domeDirAt(ev, _d1)
+    if (d0) grab = { dir: d0.clone() }
+    else if (pv) drag = { x: ev.clientX, y: ev.clientY }
+    else return
+    el.setPointerCapture?.(ev.pointerId); el.style.cursor = 'grabbing'
+  }
   const onMove = (ev) => {
+    if (grab) {
+      const d1 = domeDirAt(ev, _d1)
+      if (!d1) return
+      const angle = grab.dir.angleTo(d1)
+      if (angle < 1e-5) return
+      _ax.crossVectors(grab.dir, d1).normalize()
+      // Inside, the map is on the dome and follows the pointer one for one (less when zoomed in). Outside, the near
+      // side of a small globe is under the pointer: it turns the other way round its center, and further.
+      const turn = inside ? angle / view.zoom : -angle / Math.max(0.15, Math.sin((view.size / 2) * RAD))
+      earth.premultiply(_qt.setFromAxisAngle(_ax, turn)).normalize()
+      grab.dir.copy(d1)
+      return
+    }
     if (!drag) return
     const k = pv.camera.fov / (container.clientHeight || 1)
     pv.look.yaw += (ev.clientX - drag.x) * k; pv.look.pitch = clamp(pv.look.pitch + (ev.clientY - drag.y) * k, -20, 89)
     drag.x = ev.clientX; drag.y = ev.clientY
   }
-  const onUp = () => { drag = null }
-  const onWheel = (ev) => { if (!pv) return; ev.preventDefault(); pv.camera.fov = clamp(pv.camera.fov + ev.deltaY * 0.05, 35, 110); pv.camera.updateProjectionMatrix() }
+  const idleCursor = pv ? 'grab' : ''                  // the projector page keeps its hidden pointer
+  const onUp = () => { drag = null; grab = null; el.style.cursor = idleCursor }
+  const onWheel = (ev) => {
+    ev.preventDefault()
+    if (pv && ev.shiftKey) { pv.camera.fov = clamp(pv.camera.fov + (ev.deltaY || ev.deltaX) * 0.05, 35, 110); pv.camera.updateProjectionMatrix(); return }
+    const k = Math.exp(-ev.deltaY * 0.0015)
+    if (inside) view.zoom = clamp(view.zoom * k, ZOOM_MIN, ZOOM_MAX)
+    else view.size = clamp(view.size * k, SIZE_MIN, SIZE_MAX)
+  }
+  const onMenu = (ev) => ev.preventDefault()
   el.addEventListener('pointerdown', onDown)
   el.addEventListener('pointermove', onMove)
   el.addEventListener('pointerup', onUp)
   el.addEventListener('pointercancel', onUp)
   el.addEventListener('wheel', onWheel, { passive: false })
-  if (pv) el.style.cursor = 'grab'
+  el.addEventListener('contextmenu', onMenu)
+  el.style.cursor = idleCursor
 
   const onSessionStart = () => { preferSteadyRate(renderer.xr.getSession()); meter.reset(); hooks.onSession?.(true) }
   const onSessionEnd = () => { meter.reset(); layout(); hooks.onSession?.(false) }
@@ -669,16 +753,18 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   // ─── The frame ────────────────────────────────────────────────────────────
   let last = 0, frame = 0, sceneVersion = -1
   const applied = { t: NaN, playing: false, speed: 1 }
-  const placed = { lon: NaN, lat: NaN, el: NaN, az: NaN, size: NaN, zoom: NaN }
+  const placedQ = new THREE.Quaternion(2, 2, 2, 2)       // never a real rotation, so the first frame places the globe
+  const placed = { el: NaN, az: NaN, size: NaN, zoom: NaN }
   renderer.setAnimationLoop((ms) => {
     const dt = last ? Math.min(0.1, (ms - last) / 1000) : 0
     last = ms
     frame++
     meter.tick(ms)
     steer(dt, ms)
-    if (view.lon !== placed.lon || view.lat !== placed.lat || view.el !== placed.el || view.az !== placed.az || view.size !== placed.size || view.zoom !== placed.zoom) {
-      placed.zoom = view.zoom; placed.lon = view.lon; placed.lat = view.lat; placed.el = view.el; placed.az = view.az; placed.size = view.size
+    if (!placedQ.equals(earth) || view.el !== placed.el || view.az !== placed.az || view.size !== placed.size || view.zoom !== placed.zoom) {
+      placed.zoom = view.zoom; placed.el = view.el; placed.az = view.az; placed.size = view.size
       placeGlobe()
+      placedQ.copy(earth)
       dirty = true
     }
     if (wantPlay && status === 'ready') { wantPlay = false; clock.play() }
@@ -707,6 +793,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     view,
     preview,
     inside,
+    focus,
     fov,
     lens: LENSES[lens],
     select,
@@ -755,6 +842,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       el.removeEventListener('pointerup', onUp)
       el.removeEventListener('pointercancel', onUp)
       el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('contextmenu', onMenu)
       scene.remove(rig)
       scene.background = backgroundBefore
       globeScene.setInside(false)

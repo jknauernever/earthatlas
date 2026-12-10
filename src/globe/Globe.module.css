@@ -200,3 +200,10 @@ a.hubBtn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 2
 
 .hubCheck { display: flex; gap: 10px; align-items: flex-start; margin: -8px 0 24px; font-size: 15px; line-height: 1.4; color: rgba(255, 255, 255, 0.8); cursor: pointer; }
 .hubCheck input { width: 20px; height: 20px; margin: 1px 0 0; flex: 0 0 auto; accent-color: #f87171; }
+
+.hubGroup { margin: 26px 0 0; }
+.hubGroup h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #fca5a5; }
+.hubHint { margin: 4px 0 10px; font-size: 15px; color: rgba(255, 255, 255, 0.6); }
+.hubMore { margin: 10px 0 0; padding: 0 0 0 4px; list-style: none; display: grid; gap: 6px; font-size: 15px; line-height: 1.4; color: rgba(255, 255, 255, 0.6); }
+.hubMore a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.hubCheck { margin-top: 30px; }

@@ -30,37 +30,49 @@ export default function LabPage({ layer }) {
   const [fps, setFps] = useState(false)
   const withFps = (href) => (fps ? `${href}${href.includes('?') ? '&' : '?'}fps=1` : href)
   const base = `/${d.id}`
-  const outputs = [
-    { name: 'Screen', href: `${base}/vr`, what: 'The 3D globe on this screen. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
-    { name: 'VR', href: `${base}/vr`, what: 'The same address in a headset browser or with the VR emulator on. Press Enter VR, top right of the globe page, to stand inside the Earth with the map all around you. The button only appears when this browser reports a headset.' },
-    { name: 'VR, globe in front of you', href: `${base}/vr?view=outside`, what: 'Enter VR with the globe floating in front of you, about 60 cm across, to grab, spin and resize.' },
-    { name: 'Inside the globe, on this screen', href: `${base}/vr?view=inside`, what: 'The Earth wrapped around you, seen from its center, with the map the right way round. Drag to look around.' },
-    { name: 'Dome fisheye', href: `${base}/dome`, what: 'The circular image a planetarium projector shows, with the Earth covering the dome and the audience at its center. Arrow keys turn the Earth; press ? for every key.' },
-    { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'The fisheye image on the inside of a virtual dome. Drag to look around. In a headset, press Enter VR to stand inside it.' },
-    { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'The earlier dome picture: a globe floating toward the front of a dark dome.' },
-    { name: 'Dome preview, Mu 2 preset', href: `${base}/dome?preview=1&preset=mu2`, what: 'The preview at the Digitarium Mu 2 settings: a 2160-pixel circle and a 175° field of view.' },
+  // Grouped by where you are standing. One main button per group; the variations are small links under it.
+  const groups = [
+    { where: 'In a headset', hint: 'Open this page in the headset browser, or turn the VR emulator on.',
+      main: { name: 'Inside the Earth', href: `${base}/vr`, what: 'Press Enter VR, top right of the page that opens. You stand at the center of the Earth with the map all around you.' },
+      more: [
+        { name: 'Globe in front of you', href: `${base}/vr?view=outside`, what: 'a 60 cm globe to grab, spin and resize' },
+        { name: 'Sit in a planetarium', href: `${base}/dome?preview=1`, what: 'the dome show from a seat; press Enter VR on the page' },
+      ] },
+    { where: 'On a dome projector', hint: 'The circular picture a planetarium projector shows.',
+      main: { name: 'Dome picture', href: `${base}/dome`, what: 'The Earth covers the dome and the audience sits at its center. Drag or use the arrow keys to turn it; press ? for every key.' },
+      more: [
+        { name: 'Digitarium Mu 2 settings', href: `${base}/dome?preset=mu2`, what: 'a 2160-pixel circle at 175°' },
+        { name: 'Globe in front', href: `${base}/dome?view=outside`, what: 'a globe floating on a dark dome' },
+      ] },
+    { where: 'On this screen', hint: 'No headset or dome needed.',
+      main: { name: 'Globe', href: `${base}/vr`, what: 'The 3D globe. Drag to spin, scroll or pinch to zoom, click a circle, press play.' },
+      more: [
+        { name: 'Inside the Earth', href: `${base}/vr?view=inside`, what: 'the map all around you; drag to look' },
+        { name: 'Dome preview', href: `${base}/dome?preview=1`, what: 'the dome picture as it looks from a seat' },
+        { name: 'Dome preview, globe in front', href: `${base}/dome?preview=1&view=outside`, what: 'the floating-globe version' },
+      ] },
   ]
   return (
     <div className={s.plain}>
       <div className={s.plainBox}>
         <a href="/" className={s.plainMark}>Earth<em>Atlas</em></a>
         <h1>{d.title}: VR and dome test hub</h1>
-        <p>Every output of the globe viewer, one tap each. This page is not linked from the site.</p>
-        <ul className={s.hubList}>
-          {outputs.map((o) => {
-            const body = (
-              <>
-                <span className={s.hubName}>{o.name}{o.soon && <span className={s.hubTag}>{o.soon}: not built yet</span>}</span>
-                <span className={s.hubWhat}>{o.what}</span>
-              </>
-            )
-            return (
-              <li key={o.name}>
-                {o.href ? <a className={s.hubBtn} href={withFps(o.href)}>{body}</a> : <span className={`${s.hubBtn} ${s.hubSoon}`}>{body}</span>}
-              </li>
-            )
-          })}
-        </ul>
+        <p>Pick where you are. This page is not linked from the site.</p>
+        {groups.map((g) => (
+          <section key={g.where} className={s.hubGroup}>
+            <h2>{g.where}</h2>
+            <p className={s.hubHint}>{g.hint}</p>
+            <a className={s.hubBtn} href={withFps(g.main.href)}>
+              <span className={s.hubName}>{g.main.name}</span>
+              <span className={s.hubWhat}>{g.main.what}</span>
+            </a>
+            <ul className={s.hubMore}>
+              {g.more.map((o) => (
+                <li key={o.name}><a href={withFps(o.href)}>{o.name}</a><span>: {o.what}</span></li>
+              ))}
+            </ul>
+          </section>
+        ))}
         <label className={s.hubCheck}>
           <input type="checkbox" checked={fps} onChange={(ev) => setFps(ev.target.checked)} />
           <span>Show the frame rate. In a headset it appears on the left panel, and on the dome under the date.</span>

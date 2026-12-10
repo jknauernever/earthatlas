@@ -28,6 +28,9 @@ const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
 const CHROME_MS = 3500
 
 export const KEYS = [
+  ['Drag', 'Turn the Earth any way: the spot you grab follows the pointer'],
+  ['Scroll', 'Zoom in or out'],
+  ['U', 'North up: right the Earth, keeping the same place in front'],
   ['← →', 'Turn the Earth'],
   ['↑ ↓', 'Tilt it'],
   ['+  −', 'Zoom in or out'],
@@ -51,6 +54,7 @@ export const PAD = [
   ['Y', 'Back to now'],
   ['Bumpers or D-pad left and right', 'Previous or next significant item'],
   ['Start', 'Reset the view'],
+  ['Back, or a stick pressed in', 'North up'],
 ]
 
 function readOptions() {
@@ -156,11 +160,12 @@ export default function DomeView({ layer }) {
           <div className={s.domeBar}>
             <a href={`/${d.id}/lab`}>Test hub</a>
             <button type="button" onClick={() => setHelp((v) => !v)}>{help ? 'Hide keys' : 'Keys'}</button>
+            <button type="button" onClick={() => outputRef.current?.actions.north()}>North up</button>
             <button type="button" onClick={fullScreen}>Full screen</button>
             {options.preview && canVR && <button type="button" className={s.domeVR} onClick={enterVR}>Enter VR</button>}
           </div>
           <div className={s.domeNote}>
-            {options.preview ? 'Dome preview: drag to look around, scroll to widen the view.' : 'Dome fisheye: the image a projector shows.'}
+            {options.preview ? 'Dome preview: drag to turn the Earth, scroll to zoom. Hold Shift and drag to look around the dome.' : 'Dome fisheye: the image a projector shows. Drag to turn the Earth, scroll to zoom.'}
             {fov ? ` ${fov}° ${outputRef.current.lens}${options.preset ? `, ${options.preset} preset` : ''}.` : ''}
           </div>
           {vrError && <div className={s.vrError} role="alert">{vrError}</div>}

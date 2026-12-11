@@ -61,6 +61,8 @@ const FRAG = /* glsl */ `
   uniform vec2 uGridSize;    // columns, rows
   uniform sampler2D uOver;   // a whole-world web-mercator picture laid over the tiles (a layer at one moment in time)
   uniform float uOverOn;
+  uniform sampler2D uFlow;   // the same kind of picture for moving streaks (wind, currents), on top of it
+  uniform float uFlowOn;
   varying vec2 vUv;
   varying vec2 vLL;
   void main() {
@@ -81,6 +83,11 @@ const FRAG = /* glsl */ `
       float my = 0.5 + log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307;
       vec4 over = texture2D(uOver, vec2(vLL.x / 6.283185307 + 0.5, my));
       color = mix(color, over.rgb, over.a);
+    }
+    if (uFlowOn > 0.5 && abs(vLL.y) < 1.4844) {
+      float fy = 0.5 + log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307;
+      vec4 flow = texture2D(uFlow, vec2(vLL.x / 6.283185307 + 0.5, fy));
+      color = mix(color, flow.rgb, flow.a);
     }
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
@@ -131,7 +138,7 @@ export class TileEarth {
     blank.needsUpdate = true
     this.blank = blank
     this.shared = {
-      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 },
+      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 }, uFlow: { value: blank }, uFlowOn: { value: 0 },
       uGridGeo: { value: new THREE.Vector4(0, 1, 0, 1) }, uGridSize: { value: new THREE.Vector2(1, 1) },
     }
     this.tiles = new Map()
@@ -194,6 +201,13 @@ export class TileEarth {
   setOverlay(texture) {
     this.shared.uOver.value = texture || this.blank
     this.shared.uOverOn.value = texture ? 1 : 0
+    this.onChange()
+  }
+
+  /** A second whole-world picture for moving streaks (flowLayers.js), drawn over the first, or null. */
+  setFlow(texture) {
+    this.shared.uFlow.value = texture || this.blank
+    this.shared.uFlowOn.value = texture ? 1 : 0
     this.onChange()
   }
 

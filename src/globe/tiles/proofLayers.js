@@ -17,6 +17,8 @@
  */
 import * as THREE from 'three'
 import { createLayerPlayer } from './layerPlayer.js'
+import { createFlowLayers } from './flowLayers.js'
+import { createPointLayers } from './pointLayers.js'
 import { TileEarth } from './TileEarth.js'
 import { readLines } from './mvt.js'
 
@@ -142,6 +144,7 @@ function mapboxPainter(styleId) {
     await ready
     whole = true; busy = false
     for (const id of gridOn) syncGrid(id)
+    for (const id of pointsOn) syncPoints(id)
     holder.style.width = `${w}px`; holder.style.height = `${h}px`
     map.resize()
     return map
@@ -152,6 +155,7 @@ function mapboxPainter(styleId) {
     map.resize()
     whole = false
     for (const id of gridOn) syncGrid(id)
+    for (const id of pointsOn) syncPoints(id)
   }
   /**
    * A grid layer on the map itself, for whole views (the curved screen): `canvas` is the layer player's picture of
@@ -171,6 +175,23 @@ function mapboxPainter(styleId) {
     map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' }, paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)
   }
   paint.showGrid = (id, on) => { if (on) gridOn.add(id); else gridOn.delete(id); if (!gone) ready.then(() => { if (!gone) syncGrid(id) }) }
+  /**
+   * A point layer (pointLayers.js: fires, storms) as circles on the map, for whole views only. On the globe the
+   * same points are their own mesh, so tiles never carry them.
+   */
+  const pointsOn = new Set()
+  const syncPoints = (id) => { if (map.getLayer(`ea-pts-${id}`)) map.setLayoutProperty(`ea-pts-${id}`, 'visibility', whole && pointsOn.has(id) ? 'visible' : 'none') }
+  paint.addPoints = async (layerId, geojson, glow) => {
+    const id = `ea-pts-${layerId}`
+    await ready
+    if (gone || map.getSource(id)) return
+    map.addSource(id, { type: 'geojson', data: geojson })
+    const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+    map.addLayer({ id, type: 'circle', source: id, layout: { visibility: 'none' },
+      paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'c'], 'circle-opacity': ['get', 'a'], 'circle-blur': glow ? 0.85 : 0.1,
+        'circle-stroke-width': glow ? 0 : 1.5, 'circle-stroke-color': '#ffffff', 'circle-stroke-opacity': glow ? 0 : 0.7 } }, firstSymbol)
+  }
+  paint.showPoints = (id, on) => { if (on) pointsOn.add(id); else pointsOn.delete(id); if (!gone) ready.then(() => { if (!gone) syncPoints(id) }) }
   paint.redrawWhole = null                                                       // set by the curved screen while it has the map
   /**
    * Turn a catalog layer (layers/catalog.js) on or off on the map. Resolves when the map has it. A grid layer's
@@ -191,6 +212,38 @@ function mapboxPainter(styleId) {
       const fungi = new FungiTilesOverlay(map, index, def.scalar.opacity)
       if (!fungi.show(def.measure)) throw new Error(`no fungi tiles for ${def.measure}`)
       pictures.set(def.id, { ids: [], fungi })
+      return
+    }
+    if (def.id === 'emissions') {
+      // Climate TRACE's facilities exist only as map tiles (/inmotion reads them off its map to paint its canvas),
+      // so the map draws them here: /inmotion's sector colors and its area-shows-emissions disc size, from each
+      // facility's yearly total in the tile (one twelfth of it, where /inmotion shows the month on its time bar).
+      const { loadTraceIndex, traceTileUrl, SECTOR_STYLE } = await import('../../systems/traceData.js')
+      await loadTraceIndex()
+      // A dev machine can hold an old local index whose tiles are gone. Check one tile; if it is missing, use the
+      // release the live site points at (the same pointer file /inmotion reads in production).
+      let tiles = traceTileUrl()
+      const probe = (t) => fetch(t.replace('{z}', '0').replace('{x}', '0').replace('{y}', '0')).then((r) => r.ok).catch(() => false)
+      if (!(await probe(tiles))) {
+        const { default: cfg } = await import('../../systems/traceSource.json')
+        const pointer = await fetch(`${cfg.blobBase.replace(/\/+$/, '')}/${cfg.pointer}`, { cache: 'no-cache' }).then((r) => r.json())
+        tiles = `${window.location.origin}/api/trace-tiles?v=${encodeURIComponent(pointer.build)}${pointer.measures ? '&g=co2e_100yr' : ''}&z={z}&x={x}&y={y}`
+        if (!(await probe(tiles))) throw new Error('Climate TRACE tiles are not reachable')
+      }
+      await ready
+      if (gone) return
+      map.addSource('ea-trace', { type: 'vector', tiles: [tiles], minzoom: 0, maxzoom: 8 })
+      const yearly = ['max', ['to-number', ['get', 'y'], 0], 0]
+      const radius = (zs) => ['min', ['case', ['to-boolean', ['get', 'b']], 95, 60], ['*', zs, ['+', 0.9, ['*', 0.0115, ['sqrt', ['/', yearly, 12]]]]]]
+      const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+      map.addLayer({ id: 'ea-trace', type: 'circle', source: 'ea-trace', 'source-layer': 'facilities', filter: ['>', yearly, 0],
+        layout: { 'circle-sort-key': ['-', 0, yearly] },
+        paint: {
+          'circle-radius': ['interpolate', ['exponential', 1.3], ['zoom'], 1.38, radius(0.85), 7.28, radius(4)],
+          'circle-color': ['match', ['get', 'sec'], ...Object.entries(SECTOR_STYLE).flatMap(([k, v]) => [k, v.color]), '#e5e7eb'],
+          'circle-opacity': 0.5, 'circle-blur': 0.35,
+        } }, firstSymbol)
+      pictures.set(def.id, { ids: ['ea-trace'] })
       return
     }
     const payload = await def.load()
@@ -443,7 +496,9 @@ export function tilesFromUrl(scene, site = null) {
   if (on.includes('tracks')) painters.push(paintTracks)
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
-  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox }
+  const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
+  const points = mapbox ? createPointLayers({ scene, mapbox }) : null     // fires and storms: one mesh each on the globe
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 
@@ -456,10 +511,13 @@ export function tilesFromUrl(scene, site = null) {
     if (!mapbox || !layer || loading.has(id) || shown.has(id) === want) return
     loading.add(id); tell()
     try {
-      if (layer.kind !== 'grid') {
+      if (layer.kind === 'grid') await player.setLayer(layer.def, want)
+      else if (layer.kind === 'flow') await flow.setLayer(layer.def, want)
+      else if (layer.kind === 'points') await points.setLayer(layer, want)
+      else {
         await mapbox.setLayer(layer, want)
         if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it
-      } else await player.setLayer(layer.def, want)
+      }
       if (want) shown.add(id); else shown.delete(id)
     } catch (e) { console.warn(`[globe] layer ${id} failed:`, e) }
     loading.delete(id)
@@ -481,6 +539,8 @@ export function tilesFromUrl(scene, site = null) {
     earth,
     mapbox,
     player,
+    flow,
+    points,
     ready,
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),
@@ -494,6 +554,6 @@ export function tilesFromUrl(scene, site = null) {
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
       return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers]
     },
-    dispose() { alive = false; heard.clear(); player?.dispose(); mapbox?.dispose() },
+    dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); mapbox?.dispose() },
   }
 }

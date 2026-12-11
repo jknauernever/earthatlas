@@ -9,7 +9,8 @@
  *   id, group, groupLabel   where it sits in the panel
  *   name, sub, hue, iconSvg as the website shows it
  *   kind                    how it is drawn: 'grid' (a colored wash from a data grid, with a history to play) |
- *                           'picture' (image or picture tiles the website loads onto its map) | 'lines' (vector tile lines)
+ *                           'picture' (image, picture tiles or tile points the website's map draws) |
+ *                           'flow' (moving streaks: wind, currents) | 'points' (fires, storms) | 'lines' (vector tile lines)
  *   source { name, url }    the inline credit (prime directive: every value shows its source)
  *   legend { min, max, ticks, stops, gradient }   grid layers
  *   def                     the website's own definition, for the painter
@@ -38,12 +39,15 @@ export function loadCatalog() {
       }))
     // Layers /inmotion puts on its map as pictures: clouds (one whole-Earth image), US rain radar and vegetation
     // loss (picture tiles), underground fungi (SPUN's tiles, colored by the map). Drawn by the same map here.
-    const PICTURES = ['clouds', 'rainRadar', 'veg', 'fungi']
-    for (const l of LAYERS.filter((d) => PICTURES.includes(d.id))) {
+    // The rest of /inmotion: wind and currents (its particle drawer, tiles/flowLayers.js), active fires and
+    // storms (a mesh of points each, tiles/pointLayers.js), emission sources (the map draws Climate TRACE's tiles).
+    const KINDS = { clouds: 'picture', rainRadar: 'picture', veg: 'picture', fungi: 'picture', emissions: 'picture', wind: 'flow', currents: 'flow', hotspots: 'points', storms: 'points' }
+    const SUBS = { emissions: 'facilities, sized by yearly total · Climate TRACE' }
+    for (const l of LAYERS.filter((d) => KINDS[d.id])) {
       const lg = l.stops && l.legend && l.legend.max > l.legend.min ? l.legend : null
       grids.push({
-        id: l.id, group: l.group, groupLabel: label[l.group] || l.group, kind: 'picture',
-        name: l.name, sub: l.sub, hue: l.hue, iconSvg: l.iconSvg,
+        id: l.id, group: l.group, groupLabel: label[l.group] || l.group, kind: KINDS[l.id],
+        name: l.name, sub: SUBS[l.id] || l.sub, hue: l.hue, iconSvg: l.iconSvg,
         source: { name: l.sourceName, url: l.sourceUrl },
         legend: lg ? { min: lg.min, max: lg.max, ticks: lg.ticks || [], stops: l.stops, gradient: rampGradient(l.stops, lg.min, lg.max) } : null,
         def: l,

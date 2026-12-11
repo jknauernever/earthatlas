@@ -527,6 +527,24 @@ The track layers are the same three /ships draws (`ShipsApp.jsx`): US-wide lines
 it, US-wide lines not wholly inside the Salish Sea box plus the detailed Salish Sea tracks inside it. With
 tankers picked the hand-over is zoom 5, as on /ships.
 
+## The rest of /inmotion: wind, currents, fires, storms, emission sources
+
+All five are switches on the page's left panel and the VR Layers panel (now three switches to a row).
+
+- **Wind, Ocean currents.** /inmotion's own particle drawer (`src/systems/windParticles.js`) with its fields, colors
+  and speeds, painting a picture of the whole world that is laid over the tiles (`tiles/flowLayers.js`). Shows on the
+  globe, inside the Earth and on the dome. One picture for the whole world, so streaks go soft and blocky when you
+  zoom in, and the curved screen does not show them yet.
+- **Active fires, Storms.** One mesh of points each on the globe (`tiles/pointLayers.js`), from /inmotion's loaders,
+  colors and sizes (fires keep its rule that a glow may not outgrow its cluster's footprint). On the curved screen
+  they are circles on the borrowed map. No pulse, no selection, no storm wind fields or forecast cones yet.
+- **Emission sources.** Climate TRACE's facilities exist only as map tiles, so the hidden map draws them: /inmotion's
+  sector colors, each disc sized by the facility's yearly total (one twelfth of it; /inmotion shows the month on its
+  time bar). Switching it repaints every tile.
+
+A dev machine with an old `public/dev-data/trace/trace-index.json` and no local bake falls back to the release the
+live site points at. The Wi-Fi relay now also passes `/api/trace-tiles` and `/api/storms`.
+
 ## /inmotion's picture layers
 
 Clouds, US rain radar, vegetation loss and underground fungi are catalog kind `picture`: the hidden map adds

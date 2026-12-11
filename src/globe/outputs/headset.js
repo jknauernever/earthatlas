@@ -255,24 +255,24 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.fillStyle = '#fff'; ctx.font = `700 52px ${FONT}`; ctx.fillText('Layers', x, 92)
     const list = lay?.catalog
     if (!list) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 32px ${FONT}`; ctx.fillText('Loading…', x, 160); layers.texture.needsUpdate = true; return }
-    // switches, two to a row, in the websites' group order
-    const bw = (w - 20) / 2, bh = 70
+    // switches, three to a row, in the websites' group order
+    const PER = 3, bw = (w - 20 * (PER - 1)) / PER, bh = 70
     // the page's own point layer (earthquakes) leads the list; its legend is on the main panel
     const d = state.descriptor
     const switches = d && hooks.onTogglePoints ? [{ id: '', name: d.title, hue: rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2) }, ...list] : list
     switches.forEach((l, i) => {
-      const bx = x + (i % 2) * (bw + 20), by = 124 + Math.floor(i / 2) * (bh + 14)
+      const bx = x + (i % PER) * (bw + 20), by = 124 + Math.floor(i / PER) * (bh + 14)
       const on = l.id ? lay.isOn(l.id) : state.pointsOn !== false, busy = l.id ? lay.isLoading(l.id) : false
       ctx.fillStyle = on ? l.hue : 'rgba(255,255,255,0.1)'; roundRect(ctx, bx, by, bw, bh, 18); ctx.fill()
       ctx.strokeStyle = on ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 18); ctx.stroke()
       const text = busy ? `${l.name}…` : l.name
-      let size = 30; ctx.font = `600 ${size}px ${FONT}`
-      while (size > 20 && ctx.measureText(text).width > bw - 28) { size -= 2; ctx.font = `600 ${size}px ${FONT}` }
+      let size = 28; ctx.font = `600 ${size}px ${FONT}`
+      while (size > 16 && ctx.measureText(text).width > bw - 22) { size -= 2; ctx.font = `600 ${size}px ${FONT}` }
       ctx.fillStyle = on ? '#0b1020' : '#fff'; ctx.textAlign = 'center'; ctx.fillText(text, bx + bw / 2, by + bh / 2 + size * 0.36); ctx.textAlign = 'left'
       layers.buttons.push({ id: l.id ? `layer:${l.id}` : 'points', x: bx, y: by, w: bw, h: bh })
     })
     // a legend and its source for each layer that is on, as many as fit
-    let y = 124 + Math.ceil(switches.length / 2) * (bh + 14) + 34
+    let y = 124 + Math.ceil(switches.length / PER) * (bh + 14) + 34
     for (const l of list) {
       if (!lay.isOn(l.id) || y > H - 130) continue
       ctx.fillStyle = '#fff'; ctx.font = `600 30px ${FONT}`; ctx.fillText(l.name, x, y)

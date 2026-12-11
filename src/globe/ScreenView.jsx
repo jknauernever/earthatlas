@@ -349,7 +349,7 @@ export default function ScreenView({ layer, site = null }) {
             sections={[
               { heading: d.title, sources: [{ name: d.credit.text, href: d.credit.url,
                 method: `The past ${days(d.playback.span_days)}, read by your browser and reloaded every ${refreshText}. Each item links to its original record.` }] },
-              ...(proof?.catalog ? proof.catalog.filter((l) => proof.isOn(l.id)).map((l) => ({ heading: l.name, sources: [{ name: l.source.name, href: l.source.url, method: l.kind === 'grid' ? 'The same data and color ramp as on /inmotion, with its history on the time bar.' : l.kind === 'picture' ? 'The same pictures /inmotion loads onto its map.' : 'Vessel track tiles, the same ones /ships draws.' }] })) : []),
+              ...(proof?.catalog ? proof.catalog.filter((l) => proof.isOn(l.id)).map((l) => ({ heading: l.name, sources: [{ name: l.source.name, href: l.source.url, method: l.kind === 'grid' ? 'The same data and color ramp as on /inmotion, with its history on the time bar.' : l.id === 'emissions' ? 'The same facility tiles as on /inmotion, each sized by its yearly total.' : l.kind === 'picture' ? 'The same pictures /inmotion loads onto its map.' : l.kind === 'flow' ? 'The same field and moving streaks as on /inmotion.' : l.kind === 'points' ? 'The same data, colors and sizes as on /inmotion.' : 'Vessel track tiles, the same ones /ships draws.' }] })) : []),
               EARTH_SOURCE,
             ]} />
         </div>

@@ -63,6 +63,7 @@ const FRAG = /* glsl */ `
   uniform float uOverOn;
   uniform sampler2D uFlow;   // the same kind of picture for moving streaks (wind, currents), on top of it
   uniform float uFlowOn;
+  uniform vec3 uFlowRect;    // the part of the world that picture covers, in web-mercator units: left, top, width (it is square)
   varying vec2 vUv;
   varying vec2 vLL;
   void main() {
@@ -85,9 +86,17 @@ const FRAG = /* glsl */ `
       color = mix(color, over.rgb, over.a);
     }
     if (uFlowOn > 0.5 && abs(vLL.y) < 1.4844) {
-      float fy = 0.5 + log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307;
-      vec4 flow = texture2D(uFlow, vec2(vLL.x / 6.283185307 + 0.5, fy));
-      color = mix(color, flow.rgb, flow.a);
+      float fx = fract(vLL.x / 6.283185307 + 0.5 - uFlowRect.x) / uFlowRect.z;
+      float fy = (0.5 - log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307 - uFlowRect.y) / uFlowRect.z;
+      if (fx <= 1.0 && fy >= 0.0 && fy <= 1.0) {
+        // The picture is premultiplied (so blending between a streak and the empty pixel beside it does not
+        // darken its edge) and holds sRGB values. The faint residue a fading trail never quite loses is cut.
+        vec4 flow = texture2D(uFlow, vec2(fx, 1.0 - fy));
+        float a = max(0.0, flow.a - 0.07) / 0.93;
+        vec2 e = min(vec2(fx, fy), 1.0 - vec2(fx, fy));
+        float edge = uFlowRect.z > 0.999 ? 1.0 : smoothstep(0.0, 0.05, min(e.x, e.y));
+        color = mix(color, pow(flow.rgb / max(flow.a, 0.004), vec3(2.2)), a * edge);
+      }
     }
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
@@ -138,7 +147,7 @@ export class TileEarth {
     blank.needsUpdate = true
     this.blank = blank
     this.shared = {
-      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 }, uFlow: { value: blank }, uFlowOn: { value: 0 },
+      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 }, uFlow: { value: blank }, uFlowOn: { value: 0 }, uFlowRect: { value: new THREE.Vector3(0, 0, 1) },
       uGridGeo: { value: new THREE.Vector4(0, 1, 0, 1) }, uGridSize: { value: new THREE.Vector2(1, 1) },
     }
     this.tiles = new Map()

@@ -533,8 +533,10 @@ All five are switches on the page's left panel and the VR Layers panel (now thre
 
 - **Wind, Ocean currents.** /inmotion's own particle drawer (`src/systems/windParticles.js`) with its fields, colors
   and speeds, painting a picture of the whole world that is laid over the tiles (`tiles/flowLayers.js`). Shows on the
-  globe, inside the Earth and on the dome. One picture for the whole world, so streaks go soft and blocky when you
-  zoom in, and the curved screen does not show them yet.
+  globe, inside the Earth and on the dome. As on /inmotion, the picture is made for the view in front of you and
+  rebuilt (streaks start afresh) when you look or zoom somewhere new. The streaks are stepped at a fixed pace and
+  the faint residue of a faded trail is cut, so no gray marks are left behind. The curved screen does not show
+  them yet.
 - **Active fires, Storms.** One mesh of points each on the globe (`tiles/pointLayers.js`), from /inmotion's loaders,
   colors and sizes (fires keep its rule that a glow may not outgrow its cluster's footprint). On the curved screen
   they are circles on the borrowed map. No pulse, no selection, no storm wind fields or forecast cones yet.

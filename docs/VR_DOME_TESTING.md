@@ -272,8 +272,9 @@ screen, and the dome preview. The gestures are the same on a Meta Quest and on a
 work as before. Brief: `docs/briefs/vr-hand-input-build-brief.md`; what was checked beforehand:
 `docs/briefs/vr-hand-input-survey.md`.
 
-Checked so far: with Meta's emulator engine driving Quest-style hands by script (14 Dec 2026). **Not yet tried:
-a real Quest with the controllers down, the visionOS Simulator, a real Vision Pro.** Josh has no Vision Pro, so
+Checked so far (14 Dec 2026): with Meta's emulator engine driving Quest-style hands by script, and in the
+visionOS 27.2 Simulator (Enter VR, a pinch that selected a quake, a pinch-drag that turned the globe).
+**Not yet tried: a real Quest with the controllers down, a real Vision Pro.** Josh has no Vision Pro, so
 the Simulator is the only Vision Pro path for now, and precision and comfort there are unverified.
 
 ### Gestures, controllers and hands side by side
@@ -328,11 +329,13 @@ To learn whether the Quest gives hands without that request, add `hands=0` to th
 
 ### The visionOS Simulator on the Mac
 
-Not set up on Josh's Mac yet: Xcode is not installed (14 Dec 2026). To set it up:
+Set up on Josh's Mac on 14 Dec 2026 (Xcode 27.2, visionOS 27.2 runtime). On another Mac:
 
-1. Install Xcode from the Mac App Store (about 3 GB; needs an Apple silicon Mac).
-2. Open Xcode, then Settings > Components, and download the visionOS platform (several GB; Xcode shows the
-   size first).
+1. Install Xcode from the Mac App Store (3.7 GB installed; needs an Apple silicon Mac). Then, in a terminal:
+   `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`, `sudo xcodebuild -license`,
+   `sudo xcodebuild -runFirstLaunch`.
+2. Download the visionOS platform (7.65 GB): `xcodebuild -downloadPlatform visionOS`, or Xcode > Settings >
+   Components.
 3. Open the Simulator (Xcode > Open Developer Tool > Simulator) and start an Apple Vision Pro device.
 4. Start the dev server on the Mac (`npm run dev:vr`). In the Simulator open Safari and go to
    `http://localhost:5173/quakes/lab`. The Simulator shares the Mac's `localhost`.
@@ -340,6 +343,9 @@ Not set up on Josh's Mac yet: Xcode is not installed (14 Dec 2026). To set it up
 
 In the Simulator the mouse pointer stands in for your eyes and a click is a pinch: click to select or press,
 click and drag for pinch and drag. W, A, S, D move you and a right-button drag turns your head.
+
+The Simulator reports each pinch as a transient pointer with no left or right, one button, and no hand
+tracking; the test hub shows this after a session. The Digital Crown (Home) button leaves the session.
 
 What it cannot show: two pinches at once (so two-hand zoom; use **+** and **−**), hand tracking, and how
 precise or comfortable looking and pinching is. Those need a real Vision Pro.

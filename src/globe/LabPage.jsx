@@ -36,8 +36,23 @@ function useInputReport() {
   return report
 }
 const INPUT_NAMES = { controller: 'Controller', hand: 'Tracked hand', pinch: 'Pinch (transient pointer)' }
-const inputLine = (i) => `${INPUT_NAMES[i.kind] || i.kind}, ${i.handedness === 'none' ? 'no left or right reported' : i.handedness}`
-const inputDetail = (i) => `${i.mode}${i.sticks ? ', sticks' : ''}${i.buttons ? `, ${i.buttons} buttons` : ''}${i.joints ? ', finger joints' : ''}${i.grip ? '' : ', no grip position'}${i.profiles.length ? `: ${i.profiles.join(' ')}` : ''}`
+// One line per kind of input: left and right share a line, and only the first profile name is shown (a Quest
+// reports a long list of fallbacks for each).
+const SIDES = ['left', 'right', 'none']
+const groupInputs = (list) => {
+  const groups = new Map()
+  for (const i of list) {
+    const g = groups.get(i.kind) || { ...i, sides: new Set() }
+    g.sides.add(i.handedness)
+    groups.set(i.kind, g)
+  }
+  return Array.from(groups.values())
+}
+const inputLine = (g) => {
+  const sides = SIDES.filter((s) => g.sides.has(s) && s !== 'none')
+  return `${INPUT_NAMES[g.kind] || g.kind}, ${sides.length ? sides.join(' and ') : 'no left or right reported'}`
+}
+const inputDetail = (i) => `${i.mode}${i.sticks ? ', sticks' : ''}${i.joints ? ', finger joints' : ''}${i.grip ? '' : ', no grip position'}${i.profiles.length ? `, ${i.profiles[0]}` : ''}`
 
 export default function LabPage({ layer }) {
   const d = layer.descriptor
@@ -116,7 +131,7 @@ export default function LabPage({ layer }) {
             <dd>
               {!inputs && 'None recorded yet. Enter VR from a link above, try the controllers or a pinch, leave VR and come back here.'}
               {inputs && inputs.inputs.length === 0 && 'The headset reported no inputs. On Apple Vision Pro an input appears only while you pinch.'}
-              {inputs && inputs.inputs.map((i, n) => <div key={n}>{inputLine(i)} <code>{inputDetail(i)}</code></div>)}
+              {inputs && groupInputs(inputs.inputs).map((g) => <div key={g.kind}>{inputLine(g)} <code>{inputDetail(g)}</code></div>)}
               {inputs && <div>{new Date(inputs.at).toLocaleString()} on <code>{inputs.page}</code>. {inputs.selects ? 'A trigger or pinch was received.' : 'No trigger or pinch was received.'}{' '}
                 {inputs.features ? `Hand tracking ${inputs.features.includes('hand-tracking') ? 'was' : 'was not'} granted.` : ''}</div>}
             </dd>

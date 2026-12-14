@@ -12,6 +12,9 @@
  *
  * It relays the pages and the few tile endpoints the globe viewer reads. Every other /api/ address is refused,
  * so the dev server's database-backed endpoints are not offered to the network.
+ *
+ * A headset has no console to read, so the VR pages post short notes to /__vr-log (the inputs the headset
+ * reported, and any script error during a session). They are printed here and go nowhere else.
  */
 import https from 'node:https'
 import http from 'node:http'
@@ -55,6 +58,7 @@ if (!existsSync(key) || !existsSync(cert)) {
 const allowed = (url) => !url.startsWith('/api/') || API_ALLOWED.some((p) => url === p || url.startsWith(`${p}?`)) || /^\/api\/_[\w-]+\.js(\?[^/]*)?$/.test(url)
 
 const server = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+  if (req.method === 'POST' && req.url === '/__vr-log') { printNote(req, res); return }
   if (!allowed(req.url)) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Not offered over Wi-Fi.'); return }
   const up = http.request({ host: 'localhost', port: DEV_PORT, method: req.method, path: req.url, headers: { ...req.headers, host: `localhost:${DEV_PORT}` } }, (r) => {
     res.writeHead(r.statusCode, r.headers)
@@ -63,6 +67,18 @@ const server = https.createServer({ key: readFileSync(key), cert: readFileSync(c
   up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('The dev server did not answer.') })
   req.pipe(up)
 })
+/** Print a note a VR page sent: one line, at most 4,000 characters, with control characters removed. */
+function printNote(req, res) {
+  let body = ''
+  req.setEncoding('utf8')
+  req.on('data', (chunk) => { if (body.length < 4000) body += chunk })
+  req.on('end', () => {
+    const from = (req.socket.remoteAddress || '').replace('::ffff:', '')
+    console.log(`  [vr ${new Date().toLocaleTimeString()} ${from === ip ? 'this Mac' : from}] ${body.slice(0, 4000).replace(/[\u0000-\u001f\u007f]+/g, ' ')}`)
+    res.writeHead(204); res.end()
+  })
+  req.on('error', () => res.destroy())
+}
 // Vite's live reload is a websocket: pass the upgrade straight through.
 server.on('upgrade', (req, socket, head) => {
   const up = net.connect(DEV_PORT, 'localhost', () => {

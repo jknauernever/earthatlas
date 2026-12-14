@@ -41,6 +41,12 @@ export const PINCH_DEAD = 0.02          // metres a pinching hand may wander and
 // A headset has no console to look in, so each session notes the inputs it was given: the test hub (/quakes/lab)
 // shows them afterwards, and with `?fps=1` the headset panel shows them live. Written only when inputs change.
 const REPORT_KEY = 'ea.vr.inputs'
+/** On the dev server, send a short note to the Wi-Fi relay, which prints it on the Mac (scripts/dev-vr-wifi.mjs). */
+function tell(text) {
+  if (!import.meta.env?.DEV) return
+  try { navigator.sendBeacon('/__vr-log', String(text).slice(0, 2000)) } catch { /* no relay: nothing to tell */ }
+}
+const brief = (i) => `${i.kind} ${i.handedness} (${i.mode}${i.joints ? ', joints' : ''}${i.grip ? '' : ', no grip'}${i.profiles[0] ? `, ${i.profiles[0]}` : ''})`
 const describe = (src) => ({
   kind: inputKind(src), mode: src.targetRayMode, handedness: src.handedness, profiles: Array.from(src.profiles || []),
   joints: !!src.hand, grip: !!src.gripSpace, buttons: src.gamepad ? src.gamepad.buttons.length : 0, sticks: src.gamepad ? src.gamepad.axes.length >= 4 : false,
@@ -53,6 +59,7 @@ export function watchInputs(session) {
   const save = () => {
     const inputs = Array.from(seen.values())
     watch.text = inputs.length ? `inputs: ${inputs.map((i) => `${i.kind} ${i.handedness}`).join(', ')}` : 'no inputs yet'
+    tell(`${window.location.pathname}${window.location.search} · ${inputs.length ? inputs.map(brief).join('; ') : 'no inputs'} · ${watch.selects ? 'select received' : 'no select yet'}${features ? ` · hand tracking ${features.includes('hand-tracking') ? 'granted' : 'not granted'}` : ''}`)
     try { localStorage.setItem(REPORT_KEY, JSON.stringify({ at: Date.now(), page: window.location.pathname, features, inputs, selects: watch.selects })) } catch { /* private mode */ }
   }
   const note = (src) => {
@@ -67,7 +74,10 @@ export function watchInputs(session) {
     if (changed) save()
   })
   session.addEventListener('select', () => { watch.selects++; if (watch.selects === 1) save() })
-  session.addEventListener('end', save)
+  // a script error during the session would otherwise be invisible in a headset
+  const onError = (ev) => tell(`error: ${ev.message || ev.reason?.message || ev.reason || 'unknown'}${ev.filename ? ` (${ev.filename.split('/').pop()}:${ev.lineno})` : ''}`)
+  window.addEventListener('error', onError); window.addEventListener('unhandledrejection', onError)
+  session.addEventListener('end', () => { save(); tell('session ended'); window.removeEventListener('error', onError); window.removeEventListener('unhandledrejection', onError) })
   for (const src of session.inputSources) note(src)
   save()
   return watch

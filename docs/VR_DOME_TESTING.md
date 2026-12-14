@@ -235,8 +235,8 @@ the image can be matched to the projector on the day.
 ### The dome preview in the emulator or a headset
 
 Open `/quakes/dome?preview=1` with the emulator on (or in the Quest browser), move the mouse so the buttons
-show, and press **Enter VR**. You stand in the middle of the dome. The emulator must be in controller mode, not
-hand mode (the hand or gamepad icon in its top toolbar).
+show, and press **Enter VR**. You stand in the middle of the dome. The table below is for controllers. With
+bare hands a panel of buttons appears to your left instead; see "Bare hands" further down.
 
 | Control | What it does |
 |---|---|
@@ -264,6 +264,113 @@ site, after a build has been pushed to `main` with Josh's go-ahead:
 In `/quakes/vr`: trigger selects a quake or presses a panel button, grip and move a hand spins the globe, both
 grips resize it, the thumbstick spins and tilts, A or X plays, and **Leave VR** is on the left panel. The
 headset's own menu button also leaves VR.
+
+## Bare hands (14 Dec 2026)
+
+Every headset view works with no controllers: the globe in front of you, inside the Earth, the big curved
+screen, and the dome preview. The gestures are the same on a Meta Quest and on an Apple Vision Pro. Controllers
+work as before. Brief: `docs/briefs/vr-hand-input-build-brief.md`; what was checked beforehand:
+`docs/briefs/vr-hand-input-survey.md`.
+
+Checked so far: with Meta's emulator engine driving Quest-style hands by script (14 Dec 2026). **Not yet tried:
+a real Quest with the controllers down, the visionOS Simulator, a real Vision Pro.** Josh has no Vision Pro, so
+the Simulator is the only Vision Pro path for now, and precision and comfort there are unverified.
+
+### Gestures, controllers and hands side by side
+
+| To do this | Controllers | Bare hands |
+|---|---|---|
+| Select a quake | Right trigger with the ray on it (left: a quick tap) | Pinch on it and let go without moving. The nearest quake within about 1.5 degrees is taken |
+| Press a panel button | Trigger with the ray on it | Pinch on it. The nearest button within about 2 cm is taken |
+| Spin the Earth | Hold a grip (or the left trigger) and move the hand; or the thumbsticks | Pinch, hold and move the hand. It becomes a drag after 2 cm |
+| Slide the curved screen's map | Hold a grip and move; or the right stick | Pinch, hold and move the hand |
+| Resize the globe in front of you | Both grips, hands apart or together | Two pinches, hands apart or together |
+| Zoom inside the Earth or on the curved screen | Left thumbstick | Two pinches, hands apart or together; or hold a pinch on **+** or **−** on the left panel |
+| Move between the three stages | Left thumbstick, past a limit | Two pinches pulled or pushed well past the limit; or keep holding **+** or **−** |
+| North up | Press a thumbstick in; or the panel button | Pinch **North up** |
+| Play and pause | A or X; or the panel button | Pinch **Play** |
+| Speed, Now, Layers, Close | Trigger on the panel | Pinch on the panel |
+| Leave VR | Trigger on **Leave VR** | Pinch **Leave VR** |
+
+Zoom by two pinches or by **+** and **−** is about the place your head faces, since a hand has no ray to
+point with on a Vision Pro. After a change of stage, let go and pinch again to carry on.
+
+What you see with hands:
+
+- A small amber ring where each pinch lands. It fades in under a second.
+- On a Quest, a faint ray from each hand. On a Vision Pro, no ray: the pinch lands where you are looking.
+- A hint in front of you, low down, when a session starts with no controller in hand: "Pinch to select · Pinch
+  and drag to spin · Both hands to resize". It goes after your first pinch that does something.
+- You can pick controllers up or put them down at any time. The view follows without a reload.
+
+In the dome preview a panel stands to your left whenever no controller is held: Play, the speeds, Now,
+Previous, Next, North up, **−** and **+**, Auto-spin, Clear and Leave VR. Pinch on the dome to select the quake
+there, pinch and drag to turn the Earth, two pinches to zoom.
+
+### On a Meta Quest
+
+1. Put the controllers down where the headset cannot see them moving. Hands take over after a moment.
+2. Leave the palm-toward-face pinch alone: that is the headset's own menu.
+3. The page asks the headset for hand tracking. The Quest may ask you to allow it the first time.
+
+To learn whether the Quest gives hands without that request, add `hands=0` to the address
+(`/quakes/vr?hands=0`), enter VR, try a pinch, then read the test hub's **Inputs in the last VR session** line.
+`hands=1` forces the request on.
+
+### On an Apple Vision Pro (Safari, visionOS 2 or later)
+
+- Tap **Enter VR**. Safari asks once whether the site may start an immersive experience. Allow it.
+- There is no second prompt: the page does not ask Safari for hand tracking, because pinching does not need
+  it. (`hands=1` in the address asks for it, and then Safari shows a second prompt.)
+- Look at a thing and pinch. The page learns where you are looking only at the moment of a pinch, so nothing
+  highlights as you look around.
+- The Digital Crown leaves the session at any time.
+
+### The visionOS Simulator on the Mac
+
+Not set up on Josh's Mac yet: Xcode is not installed (14 Dec 2026). To set it up:
+
+1. Install Xcode from the Mac App Store (about 3 GB; needs an Apple silicon Mac).
+2. Open Xcode, then Settings > Components, and download the visionOS platform (several GB; Xcode shows the
+   size first).
+3. Open the Simulator (Xcode > Open Developer Tool > Simulator) and start an Apple Vision Pro device.
+4. Start the dev server on the Mac (`npm run dev:vr`). In the Simulator open Safari and go to
+   `http://localhost:5173/quakes/lab`. The Simulator shares the Mac's `localhost`.
+5. Open a VR link, tap **Enter VR**, and allow the prompt.
+
+In the Simulator the mouse pointer stands in for your eyes and a click is a pinch: click to select or press,
+click and drag for pinch and drag. W, A, S, D move you and a right-button drag turns your head.
+
+What it cannot show: two pinches at once (so two-hand zoom; use **+** and **−**), hand tracking, and how
+precise or comfortable looking and pinching is. Those need a real Vision Pro.
+
+### Hands in the Chrome emulator
+
+The Immersive Web Emulator has a hand mode: use the input-mode menu in its top toolbar to switch from
+controllers to hands. Each hand's box has a **Pinch** control. It imitates a Quest's hands, which is enough to
+try selecting, dragging, two-hand zoom and switching between controllers and hands. It cannot imitate a Vision
+Pro pinch. The emulator only offers hands when the page asks for hand tracking, which it does in Chrome.
+Not yet tried by hand in the extension (14 Dec 2026); the checks so far drove the same engine by script.
+
+### What the headset is giving the page
+
+A headset has no console, so each VR session notes the inputs it was given. After leaving VR, open the test hub
+(`/quakes/lab`): **Inputs in the last VR session** lists each one as a controller, a tracked hand or a pinch
+(transient pointer), with left or right if reported, whether a trigger or pinch arrived, and whether hand
+tracking was granted. With `fps=1` in the address the same list shows live at the foot of the left panel.
+
+### When a pinch does nothing
+
+| What you see | Likely cause | What to do |
+|---|---|---|
+| Nothing happens, and the test hub lists only controllers | The headset still sees the controllers | Put them down out of view and wait a moment |
+| Nothing happens, and the test hub lists no inputs | Quest: hands are off in the headset's settings, or were not offered. Vision Pro: no pinch reached the page | Quest: check that hand tracking is on in the headset's settings (under movement tracking), and try `hands=1`. Vision Pro: look at the globe or a button, then pinch with the hand in view of the headset |
+| The test hub lists hands, but "No trigger or pinch was received" | The pinch was not recognized | Hold the hand up in view, palm away from you, and touch thumb to index finger |
+| A pinch opens the headset's menu | Palm was toward your face | Turn the palm away |
+| A pinch presses the wrong button | Looking and pinching is less exact than a ray | Look at the middle of the button. Tell Claude which buttons: they can be made larger |
+| A pinch on a quake selects nothing | It landed more than about 1.5 degrees away, or the hand moved more than 2 cm | Zoom in, or hold the hand still while pinching |
+| The Earth spins when you meant to select | The hand moved more than 2 cm during the pinch | Pinch and let go without moving the hand |
+| Two pinches in the Simulator do nothing | It makes one pinch at a time | Use **+** and **−** on the panel |
 
 ## Zoom in VR: one control from the whole globe to street level
 
@@ -458,7 +565,8 @@ headset.
 | "VR did not start", followed by a reason | The headset or emulator refused the session, or could not show it | Reload and press Enter VR again. If it repeats, note the reason after the message |
 | On a dome page the keys do nothing | The page does not have the keyboard | Click once on the picture, then try again |
 | The dome fisheye looks squashed into the lower half | Nothing is wrong: the bottom of the circle is the front of the dome | Open the dome preview to see it as an audience would |
-| In the dome preview in VR, the thumbsticks do nothing | The emulator is in hand mode, or the headset is tracking hands | Switch the emulator to controllers; on a headset, pick the controllers up |
+| In the dome preview in VR, the thumbsticks do nothing | The emulator is in hand mode, or the headset is tracking hands | Switch the emulator to controllers or pick the controllers up; or use your hands (see "Bare hands") |
+| A pinch does nothing | See "When a pinch does nothing" under "Bare hands" | |
 
 ## For developers
 

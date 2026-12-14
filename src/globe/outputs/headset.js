@@ -29,7 +29,7 @@ import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 import { createMapScreen, SCREEN_MIN_ZOOM } from './mapScreen.js'
-import { inputKind, sessionFeatures, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
+import { inputKind, sessionFeatures, watchInputs, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
@@ -188,6 +188,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
   // ─── What the panels say (pushed by the page; redrawn only on change) ─────
   const meter = createMeter()
+  let inputWatch = null                              // what inputs this session has reported (xrInput.js)
   let shownZoom = 0, zoomAt = 0
   let state = { title: '', pointsOn: true, descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
@@ -267,7 +268,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       ctx.fillStyle = '#93c5fd'; ctx.font = `500 22px ${FONT}`
       ctx.fillText(globeScene.tiles.statusText.slice(0, 84), x, 968)
     } else ctx.fillText('Earth image: NASA Blue Marble', x, 972)
-    if (SHOW_FPS) { ctx.fillStyle = '#fbbf24'; ctx.font = `600 26px ${FONT}`; ctx.fillText(meter.text, x, 1008) }
+    if (SHOW_FPS) { ctx.fillStyle = '#fbbf24'; ctx.font = `600 26px ${FONT}`; ctx.fillText(inputWatch ? `${meter.text} · ${inputWatch.text}` : meter.text, x, 1008) }
     info.texture.needsUpdate = true
   }
 
@@ -880,6 +881,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     lastMs = 0
     meter.reset()
     preferSteadyRate(renderer.xr.getSession())
+    inputWatch = watchInputs(renderer.xr.getSession())
     saved.camPos.copy(camera.position); saved.camQuat.copy(camera.quaternion)
     saved.far = camera.far; camera.far = 2e6               // a zoomed-in inside globe reaches hundreds of kilometres away
     controls.enabled = false

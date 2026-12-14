@@ -36,3 +36,43 @@ export function sessionFeatures() {
 
 export const PINCH_ANGLE = 0.026        // radians, about 1.5 degrees: how far off a marker a pinch may land and still select it
 export const PINCH_DEAD = 0.02          // metres a pinching hand may wander and still count as a select; further, and it is a drag
+
+// ─── What the headset reports ───────────────────────────────────────────────
+// A headset has no console to look in, so each session notes the inputs it was given: the test hub (/quakes/lab)
+// shows them afterwards, and with `?fps=1` the headset panel shows them live. Written only when inputs change.
+const REPORT_KEY = 'ea.vr.inputs'
+const describe = (src) => ({
+  kind: inputKind(src), mode: src.targetRayMode, handedness: src.handedness, profiles: Array.from(src.profiles || []),
+  joints: !!src.hand, grip: !!src.gripSpace, buttons: src.gamepad ? src.gamepad.buttons.length : 0, sticks: src.gamepad ? src.gamepad.axes.length >= 4 : false,
+})
+export function watchInputs(session) {
+  const seen = new Map()
+  let features = null
+  try { features = session.enabledFeatures ? Array.from(session.enabledFeatures) : null } catch { /* not offered */ }
+  const watch = { text: 'no inputs yet', selects: 0 }
+  const save = () => {
+    const inputs = Array.from(seen.values())
+    watch.text = inputs.length ? `inputs: ${inputs.map((i) => `${i.kind} ${i.handedness}`).join(', ')}` : 'no inputs yet'
+    try { localStorage.setItem(REPORT_KEY, JSON.stringify({ at: Date.now(), page: window.location.pathname, features, inputs, selects: watch.selects })) } catch { /* private mode */ }
+  }
+  const note = (src) => {
+    const d = describe(src), key = `${d.kind}|${d.mode}|${d.handedness}|${d.profiles[0] || ''}`
+    if (seen.has(key)) return false
+    seen.set(key, d)
+    return true
+  }
+  session.addEventListener('inputsourceschange', (ev) => {
+    let changed = false
+    for (const src of ev.added) if (note(src)) changed = true
+    if (changed) save()
+  })
+  session.addEventListener('select', () => { watch.selects++; if (watch.selects === 1) save() })
+  session.addEventListener('end', save)
+  for (const src of session.inputSources) note(src)
+  save()
+  return watch
+}
+/** The last session's report, or null. */
+export function readInputReport() {
+  try { return JSON.parse(localStorage.getItem(REPORT_KEY) || 'null') } catch { return null }
+}

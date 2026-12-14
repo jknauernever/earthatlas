@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useUnlisted } from './useUnlisted.js'
+import { readInputReport } from './outputs/xrInput.js'
 import s from './Globe.module.css'
 
 /* global __EA_BUILD__ */
@@ -24,10 +25,25 @@ function useWebXR() {
   return state
 }
 
+/** What the last VR session on this browser was given to work with (outputs/xrInput.js keeps it). Re-read on return to the page. */
+function useInputReport() {
+  const [report, setReport] = useState(readInputReport)
+  useEffect(() => {
+    const read = () => setReport(readInputReport())
+    window.addEventListener('pageshow', read); window.addEventListener('focus', read); document.addEventListener('visibilitychange', read)
+    return () => { window.removeEventListener('pageshow', read); window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
+  }, [])
+  return report
+}
+const INPUT_NAMES = { controller: 'Controller', hand: 'Tracked hand', pinch: 'Pinch (transient pointer)' }
+const inputLine = (i) => `${INPUT_NAMES[i.kind] || i.kind}, ${i.handedness === 'none' ? 'no left or right reported' : i.handedness}`
+const inputDetail = (i) => `${i.mode}${i.sticks ? ', sticks' : ''}${i.buttons ? `, ${i.buttons} buttons` : ''}${i.joints ? ', finger joints' : ''}${i.grip ? '' : ', no grip position'}${i.profiles.length ? `: ${i.profiles.join(' ')}` : ''}`
+
 export default function LabPage({ layer }) {
   const d = layer.descriptor
   useUnlisted(`${d.title} VR and dome test hub | EarthAtlas`)
   const xr = useWebXR()
+  const inputs = useInputReport()
   const [fps, setFps] = useState(false)
   const withFps = (href) => (fps ? `${href}${href.includes('?') ? '&' : '?'}fps=1` : href)
   const base = `/${d.id}`
@@ -93,6 +109,16 @@ export default function LabPage({ layer }) {
               {xr === 'yes' && <span className={s.yes}>Yes. This browser can start a VR session.</span>}
               {xr === 'no' && <span className={s.no}>WebXR is here, but no VR headset or emulator is reported.</span>}
               {xr === 'none' && <span className={s.no}>No. This browser does not offer WebXR.</span>}
+            </dd>
+          </div>
+          <div>
+            <dt>Inputs in the last VR session</dt>
+            <dd>
+              {!inputs && 'None recorded yet. Enter VR from a link above, try the controllers or a pinch, leave VR and come back here.'}
+              {inputs && inputs.inputs.length === 0 && 'The headset reported no inputs. On Apple Vision Pro an input appears only while you pinch.'}
+              {inputs && inputs.inputs.map((i, n) => <div key={n}>{inputLine(i)} <code>{inputDetail(i)}</code></div>)}
+              {inputs && <div>{new Date(inputs.at).toLocaleString()} on <code>{inputs.page}</code>. {inputs.selects ? 'A trigger or pinch was received.' : 'No trigger or pinch was received.'}{' '}
+                {inputs.features ? `Hand tracking ${inputs.features.includes('hand-tracking') ? 'was' : 'was not'} granted.` : ''}</div>}
             </dd>
           </div>
           <div><dt>Secure address</dt><dd>{window.isSecureContext ? <span className={s.yes}>Yes</span> : <span className={s.no}>No. VR needs https or localhost.</span>}</dd></div>

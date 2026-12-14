@@ -45,7 +45,7 @@ import { timeLabel } from '../../components/timebar/timeLabel.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
-import { inputKind, sessionFeatures, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
+import { inputKind, sessionFeatures, watchInputs, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
 
 const RAD = Math.PI / 180
 const HOUR = 3.6e6
@@ -889,6 +889,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const onSessionStart = () => {
     const session = renderer.xr.getSession()
     preferSteadyRate(session); meter.reset(); hooks.onSession?.(true)
+    watchInputs(session)
     if (!vr) return
     vr.zoomHeld = 0; vr.zoomSrc = null; vr.dragging = false; vr.span = 0; vr.pins[0].src = vr.pins[1].src = null; vr.mark.visible = false
     pv.root.updateMatrixWorld(true)

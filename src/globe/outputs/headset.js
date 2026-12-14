@@ -29,6 +29,7 @@ import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 import { createMapScreen, SCREEN_MIN_ZOOM } from './mapScreen.js'
+import { inputKind, sessionFeatures, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
@@ -48,6 +49,8 @@ const TABLE_AT = 10.5                                 // zoom in past this map z
 const FADE_OUT = 0.15, FADE_IN = 0.25                 // seconds: the dip to dark when zoom carries you between outside and inside
 const STICK_RATE = 1.6                                // radians per second at full thumbstick
 const STICK_DEAD = 0.15
+const LOOSE_M = 0.02, LOOSE_PX = 36                  // a hand or a pinch may land this far off a panel, or off a button, and still press it
+const BUTTON_ZOOM = 0.6                               // a held Zoom button, as a share of a full push of the zoom stick
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 
 /** A flat panel whose face is a canvas. `draw(ctx, w, h)` paints it and may return clickable regions. */
@@ -127,9 +130,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   }
   placePanels(GLOBE_RADIUS)
 
-  // Controllers: a ray and a small pointer each. No controller models are fetched.
+  // Inputs: four slots, since a headset may report two tracked hands and two pinches at once. What sits in a slot
+  // (a controller, a bare hand, a pinch) is read from the input itself, never from the slot's number.
+  // A controller draws a ray and a small pointer; a tracked hand a faint ray; a pinch nothing. No models are fetched.
   const rayGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)])
-  const hands = [0, 1].map((i) => {
+  const hands = [0, 1, 2, 3].map((i) => {
     const space = renderer.xr.getController(i)
     const line = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }))
     line.scale.z = 2.5
@@ -137,13 +142,25 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     tip.rotation.x = -Math.PI / 2
     space.add(line, tip)
     rig.add(space)
-    const hand = { space, line, source: null, grabbing: false, byTrigger: false, tapAt: 0, tapFrom: new THREE.Vector3(), prev: new THREE.Vector3(), over: null, wasA: false,
-      origin: new THREE.Vector3(), dir: new THREE.Vector3() }
-    space.addEventListener('connected', (e) => { hand.source = e.data })
-    space.addEventListener('disconnected', () => { hand.source = null; hand.grabbing = false })
+    const hand = { space, line, source: null, kind: null, loose: false, grabbing: false, byTrigger: false, tapAt: 0, tapFrom: new THREE.Vector3(), prev: new THREE.Vector3(), over: null, wasA: false,
+      origin: new THREE.Vector3(), dir: new THREE.Vector3(),
+      pinning: false, holdId: null, pinFrom: new THREE.Vector3(), pinOrigin: new THREE.Vector3(), pinDir: new THREE.Vector3() }
+    space.addEventListener('connected', (e) => {
+      hand.source = e.data; hand.kind = inputKind(e.data); hand.loose = hand.kind !== 'controller'
+      line.visible = hand.kind !== 'pinch'; tip.visible = hand.kind === 'controller'
+      line.material.opacity = hand.kind === 'hand' ? 0.35 : 0.75
+    })
+    // a slot is reused by whatever arrives next, so nothing is carried over
+    space.addEventListener('disconnected', () => {
+      hand.source = null; hand.kind = null; hand.loose = false
+      hand.grabbing = false; hand.byTrigger = false; hand.wasA = false; hand.wasStick = false; hand.zoomHeld = false
+      hand.pinning = false; hand.holdId = null
+    })
     // The right trigger selects. The left trigger grabs the Earth to move it (as either grip does); a quick left
     // tap with no movement still selects, and on a panel it presses the button.
-    space.addEventListener('selectstart', () => {
+    // A bare hand or a pinch takes its own path (pinchStart, pinchEnd), which ends in the same press and pick.
+    space.addEventListener('selectstart', (e) => {
+      if (inputKind(e.data) !== 'controller') { pinchStart(hand); return }
       if (hand.source?.handedness !== 'left') { onTrigger(hand); return }
       aim(hand)
       if (hand.over) { onTrigger(hand); return }
@@ -151,6 +168,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       hand.tapAt = performance.now(); hand.tapFrom.copy(space.position)
     })
     space.addEventListener('selectend', () => {
+      if (hand.pinning || hand.holdId) { pinchEnd(hand); return }
       if (!hand.byTrigger) return
       hand.byTrigger = false; hand.grabbing = false; grabSpan = 0
       if (performance.now() - hand.tapAt < 350 && hand.tapFrom.distanceTo(space.position) < 0.015) onTrigger(hand)
@@ -230,6 +248,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     }
     button('north', 'North up', x + (clock ? 166 : 0), 760, 250, 96, false)
     button('exit', 'Leave VR', x + (clock ? 432 : 266), 760, 250, 96, false)
+    // zoom, for hands with no stick: hold a pinch on one to keep going, through the stages as the stick does
+    button('zoom:out', '−', x + 698, 760, 92, 96, false)
+    button('zoom:in', '+', x + 804, 760, 92, 96, false)
 
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
     if (points) ctx.fillText(`Source: ${d.credit.text}`, x, 930)
@@ -341,14 +362,23 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (k <= 0) return null
     _local.at(k, _p)
     const hw = panel.widthM / 2, hh = panel.heightM / 2
-    if (Math.abs(_p.x) > hw || Math.abs(_p.y) > hh) return null
+    const slack = hand.loose ? LOOSE_M : 0
+    if (Math.abs(_p.x) > hw + slack || Math.abs(_p.y) > hh + slack) return null
     hand.reach = k * hand.rayScale
     const px = ((_p.x + hw) / panel.widthM) * panel.canvas.width, py = ((hh - _p.y) / panel.heightM) * panel.canvas.height
     for (let i = 0; i < panel.buttons.length; i++) {
       const b = panel.buttons[i]
       if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return b.id
     }
-    return ''
+    if (!hand.loose) return ''
+    // a hand or a pinch is less exact than a controller's ray: the nearest button within a small margin counts
+    let best = '', bestD = LOOSE_PX * LOOSE_PX
+    for (let i = 0; i < panel.buttons.length; i++) {
+      const b = panel.buttons[i]
+      const dx = Math.max(b.x - px, 0, px - b.x - b.w), dy = Math.max(b.y - py, 0, py - b.y - b.h), d = dx * dx + dy * dy
+      if (d < bestD) { bestD = d; best = b.id }
+    }
+    return best
   }
   function aim(hand) {
     hand.space.getWorldPosition(hand.origin)
@@ -359,25 +389,66 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     hand.over = overPanel(hand, info) ?? overPanel(hand, layers) ?? overPanel(hand, card)
     hand.line.scale.z = hand.reach
   }
+  /** Press a panel button. Every input ends here: a controller's trigger and a pinch alike. */
+  function press(id) {
+    if (id === 'play') hooks.onTogglePlay?.()
+    else if (id === 'now') hooks.onLive?.()
+    else if (id === 'exit') renderer.xr.getSession()?.end()
+    else if (id === 'north') northUp()
+    else if (id === 'close') hooks.onSelect?.(null)
+    else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
+    else if (id === 'points') hooks.onTogglePoints?.()
+    else if (id.startsWith('layer:')) lay?.setLayer(id.slice(6), !lay.isOn(id.slice(6)))
+    else if (id.startsWith('zoom:')) { zoomPulse.dir = id === 'zoom:in' ? 1 : -1; zoomPulse.until = performance.now() + 350 }
+  }
+  /** Select the marker a ray points at. `loose` (a hand or a pinch) takes the nearest one within a small angle. */
+  function pickAlong(origin, dir, loose) {
+    if (tableOn()) return                                  // the globe is out of sight
+    let tolerance = PICK_TOLERANCE
+    if (loose && surfaceAlong(origin, dir, _hit)) tolerance = Math.max(tolerance, (PINCH_ANGLE * _hit.distanceTo(origin)) / Math.abs(globe.scale.y))
+    _ray.origin.copy(origin); _ray.direction.copy(dir)
+    const f = globeScene.pick(_ray, tolerance)
+    if (f) hooks.onSelect?.(f)
+  }
   function onTrigger(hand) {
     aim(hand)
     const id = hand.over
-    if (id) {
-      if (id === 'play') hooks.onTogglePlay?.()
-      else if (id === 'now') hooks.onLive?.()
-      else if (id === 'exit') renderer.xr.getSession()?.end()
-      else if (id === 'north') northUp()
-      else if (id === 'close') hooks.onSelect?.(null)
-      else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
-      else if (id === 'points') hooks.onTogglePoints?.()
-      else if (id.startsWith('layer:')) lay?.setLayer(id.slice(6), !lay.isOn(id.slice(6)))
-      return
-    }
+    if (id) { press(id); return }
     if (id === '') return                                  // bare panel: nothing behind it is selected
-    if (tableOn()) return                                  // the globe is out of sight
-    _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
-    const f = globeScene.pick(_ray, PICK_TOLERANCE)
-    if (f) hooks.onSelect?.(f)
+    pickAlong(hand.origin, hand.dir, false)
+  }
+  // A pinch, from a bare hand or a transient pointer. Where it points is read when it closes: on Apple Vision Pro
+  // that is the one moment the page learns where the wearer is looking. On a button it presses at once (a Zoom
+  // button for as long as it is held). Anywhere else it selects when it opens again, if the hand has stayed put.
+  const zoomPulse = { dir: 0, until: 0 }
+  function pinchStart(hand) {
+    hand.loose = true
+    aim(hand)
+    hand.pinOrigin.copy(hand.origin); hand.pinDir.copy(hand.dir); hand.pinFrom.copy(hand.space.position)
+    const id = hand.over
+    if (id === 'zoom:in' || id === 'zoom:out') { hand.holdId = id; return }
+    if (id) { press(id); return }
+    if (id === '') return
+    hand.pinning = true
+  }
+  function pinchEnd(hand) {
+    hand.holdId = null
+    if (!hand.pinning) return
+    hand.pinning = false
+    if (hand.pinFrom.distanceTo(hand.space.position) > PINCH_DEAD) return
+    pickAlong(hand.pinOrigin, hand.pinDir, true)
+  }
+  /** Which way a Zoom button is being held: 1 in, -1 out, 0 neither. Zoom is about the place you face. */
+  const headAim = { origin: new THREE.Vector3(), dir: new THREE.Vector3() }
+  function heldZoom(now) {
+    let dir = now < zoomPulse.until ? zoomPulse.dir : 0
+    for (const h of hands) {
+      if (!h.holdId) continue
+      if (change.on) h.holdId = null                       // after a change of stage, pinch again to go on
+      else dir = h.holdId === 'zoom:in' ? 1 : -1
+    }
+    if (change.on) { zoomPulse.until = 0; return 0 }
+    return dir
   }
 
   // ─── Moving the globe ─────────────────────────────────────────────────────
@@ -574,11 +645,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   function moveGlobe(dt) {
     const [a, b] = hands
     stepChange(dt)
+    const zoomHeld = heldZoom(performance.now())
     if (tableOn()) {
       globeScene.tiles?.hold(1000)                          // the globe is out of sight: fetch nothing for it
       for (const h of hands) {
         const pad = h.source?.gamepad
-        if (!pad) continue
+        if (!pad || h.kind !== 'controller') continue        // a hand's own buttons are system gestures, not A or X
         const sy = pad.axes[3] || 0
         if (change.on) h.zoomHeld = true
         else if (Math.abs(sy) <= STICK_DEAD) h.zoomHeld = false
@@ -586,8 +658,14 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         if (aDown && !h.wasA) hooks.onTogglePlay?.()
         h.wasA = aDown
       }
-      if (!change.on && table.frame(dt, performance.now(), hands) === 'leave') beginFromTable()
+      if (!change.on && table.frame(dt, performance.now(), hands, zoomHeld * BUTTON_ZOOM) === 'leave') beginFromTable()
       return
+    }
+    if (zoomHeld) {
+      const cam = renderer.xr.getCamera()
+      cam.getWorldPosition(headAim.origin); cam.getWorldDirection(headAim.dir)
+      righting.on = false
+      zoomStick(Math.exp(zoomHeld * BUTTON_ZOOM * ZOOM_RATE * dt), headAim)
     }
     if (righting.on) {
       if (a.grabbing || b.grabbing) righting.on = false
@@ -628,7 +706,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     }
     for (const h of hands) {
       const pad = h.source?.gamepad
-      if (!pad) continue
+      if (!pad || h.kind !== 'controller') continue
       const sx = pad.axes[2] || 0, sy = pad.axes[3] || 0
       // inside, the surface ahead of you is the far side: turn the other way, slower, and slower still when zoomed in
       const turn = (inside ? -0.6 / zoom : 1) * STICK_RATE * dt
@@ -709,7 +787,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     hideTable()
     scene.remove(rig)
     if (globeScene.inside !== pageInside) globeScene.setInside(pageInside); else globeScene.resetTransform()
-    for (const h of hands) { h.grabbing = false; h.wasA = false }
+    for (const h of hands) { h.grabbing = false; h.wasA = false; h.pinning = false; h.holdId = null }
     camera.position.copy(saved.camPos); camera.quaternion.copy(saved.camQuat)
     camera.far = saved.far; camera.updateProjectionMatrix()
     controls.enabled = true
@@ -730,7 +808,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       let session
       try {
         // 'layers' matters on a real headset: three.js draws through WebXR layers there, and the session must allow them.
-        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'layers'] })
+        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: sessionFeatures() })
       } catch (err) { err.step = 'request'; throw err }
       try {
         // Floor-level space where the headset has one; otherwise head-level, with the scene lowered to match.
@@ -786,7 +864,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     get zoom() { return zoom },
     get table() { return table },
     /** For checks from the console. */
-    get debug() { return { hands: hands.map((h) => ({ handed: h.source?.handedness, grabbing: h.grabbing, byTrigger: h.byTrigger, pos: h.space.position.toArray().map((v) => +v.toFixed(3)) })) } },
+    get debug() { return { hands: hands.map((h) => ({ handed: h.source?.handedness, kind: h.kind, grabbing: h.grabbing, byTrigger: h.byTrigger, pos: h.space.position.toArray().map((v) => +v.toFixed(3)) })) } },
     /** The map zoom level ahead of you, on the websites' scale. */
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */

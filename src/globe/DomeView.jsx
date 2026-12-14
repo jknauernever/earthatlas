@@ -158,7 +158,7 @@ export default function DomeView({ layer }) {
   return (
     <div className={s.dome} style={{ cursor: show || options.preview ? undefined : 'none' }}>
       <div ref={holder} className={s.stage} />
-      {inVR && <div className={s.inVR}>Showing in the headset. Squeeze both grips for a second to leave VR.</div>}
+      {inVR && <div className={s.inVR}>Showing in the headset. Squeeze both grips for a second to leave VR. With bare hands, pinch Leave VR on the panel to your left.</div>}
       {!inVR && (
         <div className={`${s.domeChrome} ${show ? '' : s.domeChromeOff}`}>
           <div className={s.domeBar}>

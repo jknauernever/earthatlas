@@ -17,7 +17,7 @@
  *
  *   const screen = createMapScreen({ rig, mapbox })
  *   await screen.open({ lon, lat, zoom }, yOffset)
- *   screen.frame(dt, ms, hands)       → 'leave' when zoomed out past the screen's range
+ *   screen.frame(dt, ms, hands, zoomHeld)   → 'leave' when zoomed out past the screen's range
  *   screen.close()
  *
  * Controls (the same hands as the globe): left stick forward and back zooms on the spot the left controller points
@@ -164,7 +164,7 @@ export function createMapScreen({ rig, mapbox }) {
     },
 
     /** One frame. Returns 'leave' when zoomed out past the screen's range. */
-    frame(dt, ms, hands) {
+    frame(dt, ms, hands, zoomHeld = 0) {
       if (!active) return null
       const span = spanOf(want.zoom)
       let leave = false
@@ -194,6 +194,12 @@ export function createMapScreen({ rig, mapbox }) {
           want.y += (Math.abs(sy) > DEAD ? sy : 0) * SLIDE_RATE * span * TALL * dt
           moved = true
         }
+      }
+      // a Zoom button held on the panel (hands have no stick): about the middle of the screen
+      if (zoomHeld) {
+        const next = Math.min(SCREEN_MAX_ZOOM, want.zoom + zoomHeld * ZOOM_RATE * dt)
+        if (next < SCREEN_MIN_ZOOM) leave = true
+        else if (next !== want.zoom) { want.zoom = next; moved = true }
       }
       want.x -= Math.floor(want.x)
       want.y = Math.max(0.03, Math.min(0.97, want.y))

@@ -45,6 +45,7 @@ import { timeLabel } from '../../components/timebar/timeLabel.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
+import { inputKind, sessionFeatures, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
 
 const RAD = Math.PI / 180
 const HOUR = 3.6e6
@@ -571,7 +572,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       let grips = 0, slot = 0
       for (const src of session.inputSources) {
         const pad = src.gamepad
-        if (!pad || slot > 1) continue
+        // only held controllers: a bare hand also reports buttons, but they are its pinch and the system's gestures
+        if (!pad || slot > 1 || inputKind(src) !== 'controller') continue
         const rightHand = src.handedness !== 'left'
         if (rightHand) { move.spin += stick(pad.axes[2] || 0); move.tilt -= stick(pad.axes[3] || 0) } else move.zoom -= stick(pad.axes[3] || 0)
         if (pressed(slot, pad, 0)) actions[rightHand ? 'next' : 'previous']()
@@ -581,6 +583,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
         if (pad.buttons[1]?.pressed) grips++
         slot++
       }
+      if (vr) { vr.mesh.visible = slot === 0; move.zoom += vr.zoomHeld }   // the hands' panel shows when no controller is held
       leaveHeld = grips >= 2 ? leaveHeld + dt : 0
       if (leaveHeld > 1) { leaveHeld = 0; session.end() }                    // both grips for a second leaves VR
       return
@@ -712,8 +715,116 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   el.addEventListener('contextmenu', onMenu)
   el.style.cursor = idleCursor
 
-  const onSessionStart = () => { preferSteadyRate(renderer.xr.getSession()); meter.reset(); hooks.onSession?.(true) }
-  const onSessionEnd = () => { meter.reset(); layout(); hooks.onSession?.(false) }
+  // ─── The preview in a headset, with bare hands ───────────────────────────
+  // A small panel beside you, shown when no controller is held: every control a controller's buttons give, as a
+  // button to pinch. A pinch on the dome itself selects the quake it lands on. Where a pinch points is read when
+  // it closes (on Apple Vision Pro that is where you are looking); see docs/briefs/vr-hand-input-build-brief.md.
+  let vr = null
+  if (pv) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1024; canvas.height = 560
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
+    mesh.position.set(-0.62, 1.15, -0.8); mesh.rotation.y = 0.6
+    mesh.visible = false
+    pv.root.add(mesh)
+    vr = { canvas, ctx: canvas.getContext('2d'), texture, mesh, widthM: 0.62, heightM: 0.34, buttons: [], inverse: new THREE.Matrix4(),
+      zoomHeld: 0, pinning: null, from: new THREE.Vector3(), origin: new THREE.Vector3(), dir: new THREE.Vector3(), playing: null, speed: 0 }
+  }
+  function drawVrPanel() {
+    const { ctx, canvas } = vr, W = canvas.width, H = canvas.height
+    vr.buttons = []; vr.playing = clock.playing; vr.speed = clock.speed
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.9)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center'
+    const button = (id, label, bx, by, bw, on) => {
+      ctx.fillStyle = on ? '#fbbf24' : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, 110, 22); ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, 110, 22); ctx.stroke()
+      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.font = `600 40px ${FONT}`; ctx.fillText(label, bx + bw / 2, by + 69)
+      vr.buttons.push({ id, x: bx, y: by, w: bw, h: 110 })
+    }
+    button('play', clock.playing ? 'Pause' : 'Play', 40, 40, 220, false)
+    button('speed:1', '1×', 284, 40, 130, clock.speed === 1); button('speed:2', '2×', 434, 40, 130, clock.speed === 2); button('speed:4', '4×', 584, 40, 130, clock.speed === 4)
+    button('now', 'Now', 738, 40, 246, false)
+    button('previous', 'Previous', 40, 174, 220, false); button('next', 'Next', 284, 174, 220, false)
+    button('north', 'North up', 528, 174, 220, false)
+    button('zoom:out', '−', 772, 174, 96, false); button('zoom:in', '+', 888, 174, 96, false)
+    button('auto', 'Auto-spin', 40, 308, 220, false); button('clear', 'Clear', 284, 308, 220, false)
+    button('exit', 'Leave VR', 738, 308, 246, false)
+    ctx.textAlign = 'left'
+    vr.texture.needsUpdate = true
+  }
+  const _vo = new THREE.Vector3(), _vd = new THREE.Vector3(), _vp = new THREE.Vector3(), _pickRay = new THREE.Ray()
+  /** The panel button a ray lands on or nearest to (a pinch is not exact), '' for bare panel, null for a miss. */
+  function vrButtonAt(origin, dir) {
+    _vo.copy(origin).applyMatrix4(vr.inverse); _vd.copy(dir).transformDirection(vr.inverse)
+    if (Math.abs(_vd.z) < 1e-6) return null
+    const k = -_vo.z / _vd.z
+    if (k <= 0) return null
+    _vp.copy(_vo).addScaledVector(_vd, k)
+    const hw = vr.widthM / 2, hh = vr.heightM / 2
+    if (Math.abs(_vp.x) > hw + 0.02 || Math.abs(_vp.y) > hh + 0.02) return null
+    const px = ((_vp.x + hw) / vr.widthM) * vr.canvas.width, py = ((hh - _vp.y) / vr.heightM) * vr.canvas.height
+    let best = '', bestD = 36 * 36
+    for (let i = 0; i < vr.buttons.length; i++) {
+      const b = vr.buttons[i]
+      const dx = Math.max(b.x - px, 0, px - b.x - b.w), dy = Math.max(b.y - py, 0, py - b.y - b.h), d = dx * dx + dy * dy
+      if (d < bestD) { bestD = d; best = b.id }
+    }
+    return best
+  }
+  /** Select the quake a ray from the hand lands on, where it meets the dome. */
+  function vrPick(origin, dir) {
+    _vo.copy(origin); _vo.y -= SPRING_HEIGHT + pv.root.position.y            // from the dome sphere's center
+    const bq = _vo.dot(dir), cq = _vo.lengthSq() - DOME_RADIUS * DOME_RADIUS, disc = bq * bq - cq
+    if (disc < 0) return
+    _vp.copy(_vo).addScaledVector(dir, -bq + Math.sqrt(disc)).normalize()   // the far crossing: you are inside it
+    if (_vp.y < -0.02) return
+    _pickRay.origin.set(0, 0, 0); _pickRay.direction.copy(_vp)
+    const r = Math.abs(globe.scale.y)
+    const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
+    if (f) select(f)
+  }
+  /** A select event's ray, in the session's space. False when the headset gives no pose for it. */
+  function vrRay(ev, origin, dir) {
+    const pose = ev.frame?.getPose(ev.inputSource.targetRaySpace, renderer.xr.getReferenceSpace())
+    if (!pose) return false
+    const m = pose.transform.matrix
+    origin.set(m[12], m[13], m[14]); dir.set(-m[8], -m[9], -m[10]).normalize()
+    return true
+  }
+  const onVrSelectStart = (ev) => {
+    if (inputKind(ev.inputSource) === 'controller' || !vrRay(ev, vr.origin, vr.dir)) return   // controllers keep their own buttons
+    const id = vr.mesh.visible ? vrButtonAt(vr.origin, vr.dir) : null
+    if (id === 'zoom:in' || id === 'zoom:out') { vr.zoomHeld = id === 'zoom:in' ? 1 : -1; vr.pinning = ev.inputSource; return }
+    if (id === 'exit') { renderer.xr.getSession()?.end(); return }
+    if (id && id.startsWith('speed:')) { actions.speed(Number(id.slice(6))); return }
+    if (id) { actions[id]?.(); return }
+    if (id === '') return
+    vr.pinning = ev.inputSource; vr.from.copy(vr.origin)
+  }
+  const onVrSelectEnd = (ev) => {
+    if (vr.pinning !== ev.inputSource) return
+    vr.pinning = null
+    if (vr.zoomHeld) { vr.zoomHeld = 0; return }
+    if (!vrRay(ev, _vo, _vd) || _vo.distanceTo(vr.from) > PINCH_DEAD) return        // the hand moved: not a select
+    vrPick(vr.origin, vr.dir)
+  }
+
+  const onSessionStart = () => {
+    const session = renderer.xr.getSession()
+    preferSteadyRate(session); meter.reset(); hooks.onSession?.(true)
+    if (!vr) return
+    vr.zoomHeld = 0; vr.pinning = null
+    pv.root.updateMatrixWorld(true)
+    vr.inverse.copy(vr.mesh.matrixWorld).invert()
+    drawVrPanel()
+    session.addEventListener('selectstart', onVrSelectStart)
+    session.addEventListener('selectend', onVrSelectEnd)
+  }
+  const onSessionEnd = () => { if (vr) { vr.mesh.visible = false; vr.zoomHeld = 0; vr.pinning = null } meter.reset(); layout(); hooks.onSession?.(false) }
   renderer.xr.addEventListener('sessionstart', onSessionStart)
   renderer.xr.addEventListener('sessionend', onSessionEnd)
 
@@ -793,6 +904,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     // In a headset the dome picture is redrawn on every other frame; your view of the dome is still drawn on all of them.
     if (dirty && !(renderer.xr.isPresenting && (frame & 1))) { drawDome(); dirty = false }
     if (!pv) return
+    if (renderer.xr.isPresenting && (clock.playing !== vr.playing || clock.speed !== vr.speed)) drawVrPanel()
     if (!renderer.xr.isPresenting) pv.camera.rotation.set(pv.look.pitch * RAD, pv.look.yaw * RAD, 0)   // the picture follows the drag
     renderer.render(pv.scene, pv.camera)
   })
@@ -823,7 +935,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     async enterVR() {
       let session
       try {
-        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'layers'] })
+        session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: sessionFeatures() })
       } catch (err) { err.step = 'request'; throw err }
       try {
         let space = 'local-floor'
@@ -861,6 +973,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       leader.geometry.dispose(); leader.material.dispose()
       cubeTarget.dispose()
       fishQuad.geometry.dispose(); fishQuad.material.dispose()
+      if (vr) vr.texture.dispose()
       if (pv) { pv.target.dispose(); pv.root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose() }) }
       renderer.dispose()
       el.remove()

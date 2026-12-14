@@ -68,7 +68,7 @@ export function createLayerPlayer({ earth, mapbox }) {
     ctx.globalAlpha = 1
     texture.needsUpdate = true
     earth.setOverlay(live.length ? texture : null)
-    mapbox.redrawWhole?.()                                 // the curved screen, when it has the map
+    mapbox.gridChanged()                                   // the curved screen, when it has the map
     // a paused clock never ticks again, so draw once more when the frames it needs arrive (as /inmotion does)
     if (missing && !waiting) { waiting = true; missing.tape.whenReady().then(() => { waiting = false; draw() }, () => { waiting = false }) }
   }

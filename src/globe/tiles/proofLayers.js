@@ -164,12 +164,28 @@ function mapboxPainter(styleId) {
    * can move without repainting a tile.
    */
   const gridOn = new Set()
-  const syncGrid = (id) => { if (map.getLayer(`ea-grid-${id}`)) map.setLayoutProperty(`ea-grid-${id}`, 'visibility', whole && gridOn.has(id) ? 'visible' : 'none') }
+  // The map re-reads a grid's picture only when told to (`animate: false` below). A canvas source left playing
+  // counts as a map that is never finished: no 'idle' ever comes, so every block of tiles waited out the full six
+  // seconds of `settled()` and close-in views stayed blurred (seen on a Quest, 14 Dec 2026).
+  const refreshGrid = (id) => {
+    const src = map.getSource(`ea-grid-${id}`)
+    if (!src?.play) return
+    src.play(); map.triggerRepaint()
+    map.once('render', () => { src.pause(); map.triggerRepaint() })             // pause() reads the picture once more
+  }
+  const syncGrid = (id) => {
+    if (!map.getLayer(`ea-grid-${id}`)) return
+    const show = whole && gridOn.has(id)
+    map.setLayoutProperty(`ea-grid-${id}`, 'visibility', show ? 'visible' : 'none')
+    if (show) refreshGrid(id)
+  }
+  /** A grid's picture changed (its clock moved): the map reads it again, and the curved screen redraws. */
+  paint.gridChanged = () => { if (map && whole && !gone) for (const id of gridOn) refreshGrid(id); paint.redrawWhole?.() }
   paint.addGrid = async (def, canvas) => {
     const id = `ea-grid-${def.id}`
     await ready
     if (gone || map.getSource(id)) return
-    map.addSource(id, { type: 'canvas', canvas, animate: true, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
+    map.addSource(id, { type: 'canvas', canvas, animate: false, coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] })
     const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     const under = map.getLayer('ea-tracks') ? 'ea-tracks' : firstSymbol          // ships stay on top of the wash
     map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' }, paint: { 'raster-opacity': def.scalar?.opacity ?? 0.6, 'raster-fade-duration': 0 } }, under)

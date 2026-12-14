@@ -47,7 +47,7 @@ function windowMap(css, win) {
 export function createFlowLayers({ earth }) {
   const entries = new Map()       // layer id → { def, layer, canvas, on }
   const win = { x: 0, y: 0, w: 1, lon: 0, lat: 0, seen: Math.PI }      // the picture's window, and the view it was made for
-  let lib = null, gone = false, last = 0, looked = 0, shown = false
+  let lib = null, gone = false, last = 0, looked = 0, shown = false, lastSeen = 0
   let screen = null, screenAt = 0            // the curved screen's view { x, y, span, tall } (mercator center and size), and when it last moved
   const out = document.createElement('canvas'); out.width = out.height = PX
   const ctx = out.getContext('2d')
@@ -85,7 +85,7 @@ export function createFlowLayers({ earth }) {
     }))
 
   /** Where the viewer is looking on the Earth, and how far round it they can see (radians), from the tiles' viewer. */
-  const _p = new THREE.Vector3()
+  const _p = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Vector3()
   function view() {
     const eye = earth.eye, r = eye.length()
     let seen = Math.PI
@@ -95,7 +95,26 @@ export function createFlowLayers({ earth }) {
       const half = Math.min(SEEN_MAX, earth.halfAngle)
       if (disc >= 0) {
         const t = r > 1 ? -b - Math.sqrt(disc) : -b + Math.sqrt(disc)      // the near side from outside, the far wall from inside
-        if (t > 0) { _p.copy(eye).addScaledVector(g, t); seen = Math.atan(t * Math.tan(half)) * (r > 1 ? 1 : 1 + (1 - t)) }
+        if (t > 0) {
+          _p.copy(eye).addScaledVector(g, t)
+          if (r > 1) seen = Math.atan(t * Math.tan(half))
+          else {
+            // Inside the Earth: follow the edges of the view out to the wall and measure how far round they land.
+            // (An estimate used here before came out up to twice too wide close to the wall, which spread the
+            // picture over twice the view and left the streaks blocky: Josh on a Quest, 14 Dec 2026.)
+            _a.set(0, 1, 0).cross(g)
+            if (_a.lengthSq() < 1e-6) _a.set(1, 0, 0).cross(g)
+            _a.normalize(); _b.copy(g).cross(_a)
+            const c = Math.cos(half), sn = Math.sin(half)
+            seen = 0
+            for (let k = 0; k < 4; k++) {
+              _u.copy(g).multiplyScalar(c).addScaledVector(k < 2 ? _a : _b, k % 2 ? -sn : sn)
+              const bu = eye.dot(_u), s = -bu + Math.sqrt(Math.max(0, bu * bu - (r * r - 1)))
+              _q.copy(eye).addScaledVector(_u, s).normalize()
+              seen = Math.max(seen, Math.acos(Math.max(-1, Math.min(1, _q.dot(_p) / Math.max(1e-6, _p.length())))))
+            }
+          }
+        }
       }
       if (r > 1) seen = Math.min(seen < Math.PI ? seen : Infinity, Math.acos(1 / r))      // never past the horizon
     } else if (r > 1) seen = Math.acos(1 / r)
@@ -179,7 +198,15 @@ export function createFlowLayers({ earth }) {
       if (!shown) return
       const now = performance.now()
       if (screen) { if (now - screenAt > SETTLE_MS && staleScreen(screen)) aimScreen(screen) }
-      else if (now - looked > LOOK_MS) { looked = now; const v = view(); if (stale(v)) aim(v) }
+      else if (now - looked > LOOK_MS) {
+        looked = now
+        const v = view()
+        // Once the view has stopped zooming, make the picture for exactly that view, so a settled view is as sharp
+        // as the picture allows. While it is still moving, only a big change remakes it (the streaks start afresh).
+        const still = lastSeen > 0 && Math.abs(v.seen - lastSeen) < lastSeen * 0.02
+        lastSeen = v.seen
+        if (stale(v) || (still && (v.seen < win.seen / 1.12 || v.seen > win.seen * 1.12))) aim(v)
+      }
       if (now - last < EVERY_MS) return
       last = now
       ctx.clearRect(0, 0, PX, PX)

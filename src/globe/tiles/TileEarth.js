@@ -61,6 +61,7 @@ const FRAG = /* glsl */ `
   uniform vec2 uGridSize;    // columns, rows
   uniform sampler2D uOver;   // a whole-world web-mercator picture laid over the tiles (a layer at one moment in time)
   uniform float uOverOn;
+  uniform float uOverStep;   // half a cell of that picture
   uniform sampler2D uFlow;   // the same kind of picture for moving streaks (wind, currents), on top of it
   uniform float uFlowOn;
   uniform vec3 uFlowRect;    // the part of the world that picture covers, in web-mercator units: left, top, width (it is square)
@@ -82,8 +83,16 @@ const FRAG = /* glsl */ `
     }
     if (uOverOn > 0.5 && abs(vLL.y) < 1.4844) {
       float my = 0.5 + log(tan(0.7853981634 + vLL.y * 0.5)) / 6.283185307;
-      vec4 over = texture2D(uOver, vec2(vLL.x / 6.283185307 + 0.5, my));
-      color = mix(color, over.rgb, over.a);
+      // Four readings half a cell apart, averaged: the picture is about a third of a degree to the cell, and a
+      // single reading shows its water-only edge as stair steps along every coast once you are close.
+      vec2 ouv = vec2(vLL.x / 6.283185307 + 0.5, my);
+      vec4 over = vec4(0.0);
+      for (int k = 0; k < 4; k++) {
+        vec4 o = texture2D(uOver, ouv + vec2(k < 2 ? -uOverStep : uOverStep, (k == 0 || k == 2) ? -uOverStep : uOverStep));
+        over += vec4(o.rgb * o.a, o.a);
+      }
+      over *= 0.25;
+      color = mix(color, over.rgb / max(over.a, 0.001), over.a);
     }
     if (uFlowOn > 0.5 && abs(vLL.y) < 1.4844) {
       float fx = fract(vLL.x / 6.283185307 + 0.5 - uFlowRect.x) / uFlowRect.z;
@@ -147,7 +156,7 @@ export class TileEarth {
     blank.needsUpdate = true
     this.blank = blank
     this.shared = {
-      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 }, uFlow: { value: blank }, uFlowOn: { value: 0 }, uFlowRect: { value: new THREE.Vector3(0, 0, 1) },
+      uRadius: { value: 1 }, uGrid: { value: blank }, uLut: { value: blank }, uWash: { value: 0 }, uOver: { value: blank }, uOverOn: { value: 0 }, uOverStep: { value: 0.5 / 1024 }, uFlow: { value: blank }, uFlowOn: { value: 0 }, uFlowRect: { value: new THREE.Vector3(0, 0, 1) },
       uGridGeo: { value: new THREE.Vector4(0, 1, 0, 1) }, uGridSize: { value: new THREE.Vector2(1, 1) },
     }
     this.tiles = new Map()
@@ -210,6 +219,7 @@ export class TileEarth {
   setOverlay(texture) {
     this.shared.uOver.value = texture || this.blank
     this.shared.uOverOn.value = texture ? 1 : 0
+    this.shared.uOverStep.value = 0.5 / (texture?.image?.width || 1024)
     this.onChange()
   }
 

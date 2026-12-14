@@ -51,6 +51,7 @@ const STICK_RATE = 1.6                                // radians per second at f
 const STICK_DEAD = 0.15
 const LOOSE_M = 0.02, LOOSE_PX = 36                  // a hand or a pinch may land this far off a panel, or off a button, and still press it
 const BUTTON_ZOOM = 0.6                               // a held Zoom button, as a share of a full push of the zoom stick
+let hinted = false                                    // the bare-hands hint has done its job on this page
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 
 /** A flat panel whose face is a canvas. `draw(ctx, w, h)` paints it and may return clickable regions. */
@@ -136,23 +137,27 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   const rayGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)])
   const hands = [0, 1, 2, 3].map((i) => {
     const space = renderer.xr.getController(i)
+    const grip = renderer.xr.getControllerGrip(i)          // where a pinch is held: a hand or pinch is dragged from here, not from its ray
+    rig.add(grip)
     const line = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }))
     line.scale.z = 2.5
     const tip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.05, 12), new THREE.MeshBasicMaterial({ color: 0xd1d5db }))
     tip.rotation.x = -Math.PI / 2
     space.add(line, tip)
     rig.add(space)
-    const hand = { space, line, source: null, kind: null, loose: false, grabbing: false, byTrigger: false, tapAt: 0, tapFrom: new THREE.Vector3(), prev: new THREE.Vector3(), over: null, wasA: false,
+    const hand = { space, grip, point: space.position, line, source: null, kind: null, loose: false, grabbing: false, byTrigger: false, tapAt: 0, tapFrom: new THREE.Vector3(), prev: new THREE.Vector3(), over: null, wasA: false,
       origin: new THREE.Vector3(), dir: new THREE.Vector3(),
       pinning: false, holdId: null, pinFrom: new THREE.Vector3(), pinOrigin: new THREE.Vector3(), pinDir: new THREE.Vector3() }
     space.addEventListener('connected', (e) => {
       hand.source = e.data; hand.kind = inputKind(e.data); hand.loose = hand.kind !== 'controller'
       line.visible = hand.kind !== 'pinch'; tip.visible = hand.kind === 'controller'
       line.material.opacity = hand.kind === 'hand' ? 0.35 : 0.75
+      if (hand.kind === 'controller') endHint()
     })
     // a slot is reused by whatever arrives next, so nothing is carried over
     space.addEventListener('disconnected', () => {
-      hand.source = null; hand.kind = null; hand.loose = false
+      hand.source = null; hand.kind = null; hand.loose = false; hand.point = space.position
+      if (hand.grabbing) grabSpan = 0
       hand.grabbing = false; hand.byTrigger = false; hand.wasA = false; hand.wasStick = false; hand.zoomHeld = false
       hand.pinning = false; hand.holdId = null
     })
@@ -178,6 +183,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     return hand
   })
   let grabSpan = 0                                  // distance between two gripping hands when the pinch began
+  let lastSpan = 0, edge = 1                        // two pinches: the distance a frame ago, and how far past a zoom limit they have pulled
   let grabRadius = GLOBE_RADIUS
 
   // ─── What the panels say (pushed by the page; redrawn only on change) ─────
@@ -408,7 +414,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (loose && surfaceAlong(origin, dir, _hit)) tolerance = Math.max(tolerance, (PINCH_ANGLE * _hit.distanceTo(origin)) / Math.abs(globe.scale.y))
     _ray.origin.copy(origin); _ray.direction.copy(dir)
     const f = globeScene.pick(_ray, tolerance)
-    if (f) hooks.onSelect?.(f)
+    if (f) { hooks.onSelect?.(f); if (loose) gestured() }
   }
   function onTrigger(hand) {
     aim(hand)
@@ -424,10 +430,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   function pinchStart(hand) {
     hand.loose = true
     aim(hand)
-    hand.pinOrigin.copy(hand.origin); hand.pinDir.copy(hand.dir); hand.pinFrom.copy(hand.space.position)
+    hand.point = hand.grip.visible ? hand.grip.position : hand.space.position
+    hand.pinOrigin.copy(hand.origin); hand.pinDir.copy(hand.dir); hand.pinFrom.copy(hand.point)
     const id = hand.over
-    if (id === 'zoom:in' || id === 'zoom:out') { hand.holdId = id; return }
-    if (id) { press(id); return }
+    showMark(hand)
+    if (id === 'zoom:in' || id === 'zoom:out') { hand.holdId = id; gestured(); return }
+    if (id) { press(id); gestured(); return }
     if (id === '') return
     hand.pinning = true
   }
@@ -435,8 +443,99 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     hand.holdId = null
     if (!hand.pinning) return
     hand.pinning = false
-    if (hand.pinFrom.distanceTo(hand.space.position) > PINCH_DEAD) return
+    if (hand.grabbing) { hand.grabbing = false; grabSpan = 0; return }     // it was a drag
     pickAlong(hand.pinOrigin, hand.pinDir, true)
+  }
+  /** A held pinch becomes a drag once the hand has moved a little; until then it is still a select. */
+  function startDrags() {
+    let go = false
+    for (const h of hands) {
+      if (h.pinning && !h.grabbing) { if (h.point.distanceTo(h.pinFrom) > PINCH_DEAD) go = true }
+      else if (h.pinning) go = true                        // one pinch is already dragging: a second joins at once
+    }
+    if (!go) return
+    let started = false
+    for (const h of hands) {
+      if (!h.pinning) continue
+      if (h.grabbing) h.pinFrom.copy(h.point)              // already dragging: two-hand zoom measures from where it is now
+      else { h.grabbing = true; h.prev.copy(h.point); started = true }
+    }
+    if (started) { grabSpan = 0; gestured() }
+  }
+  /** The distance between two pinches when they began (the small move that made them a drag is not lost). */
+  function spanAtStart(a, b, span) {
+    const d = a.pinFrom.distanceTo(b.pinFrom)
+    return d > 0.01 ? d : span
+  }
+  function dropGrabs() {
+    for (const h of hands) { h.grabbing = false; h.pinning = false; h.byTrigger = false }
+    grabSpan = 0
+  }
+  function aimHead() {
+    const cam = renderer.xr.getCamera()
+    cam.getWorldPosition(headAim.origin); cam.getWorldDirection(headAim.dir)
+  }
+
+  // ─── The pinch mark and the bare-hands hint ──────────────────────────────
+  // A pinch draws no ray on Apple Vision Pro, so a small ring shows where each one landed and fades.
+  const markGeometry = new THREE.RingGeometry(0.6, 1, 32)
+  const marks = [0, 1].map(() => {
+    const m = new THREE.Mesh(markGeometry, new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0, depthTest: false, depthWrite: false }))
+    m.renderOrder = 20; m.visible = false
+    rig.add(m)
+    return m
+  })
+  let nextMark = 0
+  function showMark(hand) {
+    let reach = 2.5
+    if (hand.over !== null) reach = hand.reach
+    else if (!tableOn() && surfaceAlong(hand.origin, hand.dir, _hit)) reach = _hit.distanceTo(hand.origin)
+    const m = marks[nextMark]; nextMark = 1 - nextMark
+    m.position.copy(hand.origin).addScaledVector(hand.dir, reach * 0.995)
+    m.scale.setScalar(reach * 0.011)                       // about the same size to the eye at any distance
+    m.material.opacity = 1; m.visible = true
+  }
+  // Shown a moment after a session starts with no controller in hand, until the first pinch that does something.
+  const hint = makePanel(0.7, 0.16, 1024, 234)
+  hint.mesh.rotation.x = -0.45
+  hint.mesh.visible = false
+  rig.add(hint.mesh)
+  let hintWait = -1, hintFading = false
+  function drawHint() {
+    const { ctx, canvas } = hint, W = canvas.width, H = canvas.height
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.88)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
+    ctx.fillStyle = '#fff'; ctx.font = `600 44px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'
+    ctx.fillText('Pinch to select  ·  Pinch and drag to spin', W / 2, 96)
+    ctx.fillText('Both hands to resize', W / 2, 172)
+    ctx.textAlign = 'left'
+    hint.texture.needsUpdate = true
+  }
+  function gestured() { hinted = true; hintWait = -1; if (hint.mesh.visible) hintFading = true }
+  function endHint() { hintWait = -1; if (hint.mesh.visible) hintFading = true }
+  function stepMarksAndHint(dt) {
+    for (const m of marks) {
+      if (!m.visible) continue
+      m.material.opacity -= dt * 1.6
+      if (m.material.opacity <= 0) m.visible = false
+      else m.lookAt(_head)
+    }
+    if (hintWait > 0) {
+      hintWait -= dt
+      if (hintWait <= 0) {
+        let held = false
+        for (const h of hands) if (h.kind === 'controller') held = true
+        if (!held) {
+          drawHint()
+          hint.mesh.position.set(0, 0.8 + yOffset, -0.85)
+          hint.mesh.material.opacity = 1; hint.mesh.visible = true; hintFading = false
+        }
+      }
+    }
+    if (hintFading) {
+      hint.mesh.material.opacity -= dt * 2
+      if (hint.mesh.material.opacity <= 0) { hint.mesh.visible = false; hintFading = false }
+    }
   }
   /** Which way a Zoom button is being held: 1 in, -1 out, 0 neither. Zoom is about the place you face. */
   const headAim = { origin: new THREE.Vector3(), dir: new THREE.Vector3() }
@@ -643,8 +742,11 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   /** Turn the Earth about its own center. */
   function turnAbout(axis, angle) { globe.quaternion.premultiply(_q.setFromAxisAngle(axis, angle)) }
   function moveGlobe(dt) {
-    const [a, b] = hands
     stepChange(dt)
+    startDrags()
+    // the hands now dragging (up to two): controllers' grips and triggers, and held pinches
+    let a = null, b = null
+    for (const h of hands) if (h.grabbing) { if (!a) a = h; else if (!b) b = h }
     const zoomHeld = heldZoom(performance.now())
     if (tableOn()) {
       globeScene.tiles?.hold(1000)                          // the globe is out of sight: fetch nothing for it
@@ -658,17 +760,24 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         if (aDown && !h.wasA) hooks.onTogglePlay?.()
         h.wasA = aDown
       }
-      if (!change.on && table.frame(dt, performance.now(), hands, zoomHeld * BUTTON_ZOOM) === 'leave') beginFromTable()
+      // two pinches: the map zooms by the change in the distance between them
+      let pair = null
+      if (a && b && a.loose && b.loose) {
+        const span = a.point.distanceTo(b.point)
+        if (!grabSpan) { grabSpan = span; lastSpan = spanAtStart(a, b, span) }
+        pair = span > 1e-4 && lastSpan > 1e-4 ? Math.log2(span / lastSpan) : 0
+        lastSpan = span
+      }
+      if (!change.on && table.frame(dt, performance.now(), hands, zoomHeld * BUTTON_ZOOM, pair) === 'leave') { beginFromTable(); dropGrabs() }
       return
     }
     if (zoomHeld) {
-      const cam = renderer.xr.getCamera()
-      cam.getWorldPosition(headAim.origin); cam.getWorldDirection(headAim.dir)
+      aimHead()
       righting.on = false
       zoomStick(Math.exp(zoomHeld * BUTTON_ZOOM * ZOOM_RATE * dt), headAim)
     }
     if (righting.on) {
-      if (a.grabbing || b.grabbing) righting.on = false
+      if (a) righting.on = false
       else {
         righting.t = Math.min(1, righting.t + dt / 0.7)
         const e = righting.t * righting.t * (3 - 2 * righting.t)
@@ -681,19 +790,44 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       }
     }
     const inside = globeScene.inside
-    if (a.grabbing && b.grabbing && !inside) {
+    const pinches = !!a && !!b && a.loose && b.loose       // two bare-hand pinches: these also zoom inside, and carry on through the stages
+    if (a && b && change.on) {
+      a.prev.copy(a.point); b.prev.copy(b.point)
+    } else if (a && b && !inside) {
       // both hands: resize by how far apart they are, compared with when the second one closed
-      const span = a.space.position.distanceTo(b.space.position)
-      if (!grabSpan) { grabSpan = span; grabRadius = globe.scale.x }
-      const r = Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, (grabRadius * span) / grabSpan))
+      const span = a.point.distanceTo(b.point)
+      if (!grabSpan) { grabSpan = pinches ? spanAtStart(a, b, span) : span; grabRadius = globe.scale.x }
+      const want = (grabRadius * span) / grabSpan
+      const r = Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, want))
       if (r !== globe.scale.x) { globe.scale.setScalar(r); placePanels(r) }
-      a.prev.copy(a.space.position); b.prev.copy(b.space.position)
+      a.prev.copy(a.point); b.prev.copy(b.point)
+      // pulled well past full size: go inside, as the zoom stick does
+      if (pinches && want > RADIUS_MAX * 1.25) { aimHead(); beginChange(true, headAim); dropGrabs() }
+    } else if (pinches) {
+      // inside: zoom on the place you face, by the change in the distance between the hands
+      const span = a.point.distanceTo(b.point)
+      if (!grabSpan) { grabSpan = span; lastSpan = spanAtStart(a, b, span); edge = 1 }
+      if (span > 1e-4 && lastSpan > 1e-4) {
+        const f = span / lastSpan
+        aimHead()
+        globeScene.tiles?.hold()
+        if (f < 1 && zoom <= 1) {
+          edge *= f                                          // pushed together well past the widest view: back outside
+          if (edge < 0.8) { beginChange(false, headAim); dropGrabs() }
+        } else {
+          edge = 1
+          zoomBy(f, headAim)
+          if (f > 1 && tableFor() && globeScene.zoomLevel(headAim.origin, headAim.dir, HEADSET_PX_PER_RAD) >= TABLE_AT) { beginTable(headAim); dropGrabs() }
+        }
+      }
+      lastSpan = span
+      a.prev.copy(a.point); b.prev.copy(b.point)
     } else {
       for (const h of hands) {
         if (!h.grabbing) continue
         // one hand: the globe turns as if the hand were rolling its surface
-        _n.copy(h.space.position).sub(globe.position).normalize()
-        _d.copy(h.space.position).sub(h.prev)
+        _n.copy(h.point).sub(globe.position).normalize()
+        _d.copy(h.point).sub(h.prev)
         _d.addScaledVector(_n, -_d.dot(_n))
         const len = _d.length()
         if (len > 1e-5) {
@@ -701,7 +835,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
           _axis.crossVectors(_n, _d).normalize()
           globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, (inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x) * DRAG_GAIN))
         }
-        h.prev.copy(h.space.position)
+        h.prev.copy(h.point)
       }
     }
     for (const h of hands) {
@@ -754,6 +888,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const dir = _n.copy(camera.position).normalize()
     pageInside = globeScene.inside
     change.on = false; fade.visible = false
+    hint.mesh.visible = false; hintFading = false; hintWait = hinted ? -1 : 1.5
+    for (const m of marks) m.visible = false
     if (hooks.vrInside !== false && !globeScene.inside) {
       // From the outside globe on the screen to the inside one: the part that faced you is straight ahead. Seen from
       // inside the map is mirrored left to right, so that part now lies at (-x, y, z); `dir` points away from it.
@@ -844,6 +980,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       }
       for (const h of hands) aim(h)
       moveGlobe(dt)
+      renderer.xr.getCamera().getWorldPosition(_head)
+      stepMarksAndHint(dt)
       hooks.tick?.(dt * 1000)
       if (globeScene.tiles) {
         const cam = renderer.xr.getCamera()
@@ -869,11 +1007,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
     zoomBy(factor, hand = 0) { zoomStick(factor, hands[hand]) },
-    debug: { rig, info, card, hands, layersPanel: layers },
+    debug: { rig, info, card, hands, layersPanel: layers, hint, marks },
     dispose() {
       renderer.xr.getSession()?.end()
       for (const p of [info, card, layers]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
       floor.geometry.dispose(); floor.material.dispose(); rayGeometry.dispose()
+      hint.mesh.geometry.dispose(); hint.mesh.material.dispose(); hint.texture.dispose()
+      markGeometry.dispose(); for (const m of marks) m.material.dispose()
     },
   }
 }

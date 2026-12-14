@@ -17,7 +17,7 @@
  *
  *   const screen = createMapScreen({ rig, mapbox })
  *   await screen.open({ lon, lat, zoom }, yOffset)
- *   screen.frame(dt, ms, hands, zoomHeld)   → 'leave' when zoomed out past the screen's range
+ *   screen.frame(dt, ms, hands, zoomHeld, pair)   → 'leave' when zoomed out past the screen's range
  *   screen.close()
  *
  * Controls (the same hands as the globe): left stick forward and back zooms on the spot the left controller points
@@ -93,6 +93,7 @@ export function createMapScreen({ rig, mapbox }) {
   const pictured = { x: 0.5, y: 0.5, zoom: 10 }      // the view the screen's picture shows
   let moved = true, askedAt = 0, drawing = false, lastRender = 0, fresh = false, uploadedAt = 0
   const stats = { redraws: 0, byHand: 0 }
+  let under = 0                                      // how far two pinches have pushed past the widest view
   const onRender = () => { lastRender = performance.now(); fresh = true; stats.redraws++ }
   const onIdle = () => { drawing = false }
 
@@ -164,16 +165,19 @@ export function createMapScreen({ rig, mapbox }) {
     },
 
     /** One frame. Returns 'leave' when zoomed out past the screen's range. */
-    frame(dt, ms, hands, zoomHeld = 0) {
+    frame(dt, ms, hands, zoomHeld = 0, pair = null) {
       if (!active) return null
       const span = spanOf(want.zoom)
       let leave = false
       for (const h of hands) {
         // a held grip or left trigger: the map follows the hand
         if (h.grabbing) {
-          _p.copy(h.space.position).sub(h.prev).applyQuaternion(_q.copy(mesh.quaternion).invert())
-          if (_p.lengthSq() > 1e-10) { want.x -= (_p.x / GRAB) * span; want.y += (_p.y / GRAB) * span; moved = true }
-          h.prev.copy(h.space.position)
+          const at = h.point || h.space.position           // a pinch is followed where it is held, not along its ray
+          if (pair === null) {
+            _p.copy(at).sub(h.prev).applyQuaternion(_q.copy(mesh.quaternion).invert())
+            if (_p.lengthSq() > 1e-10) { want.x -= (_p.x / GRAB) * span; want.y += (_p.y / GRAB) * span; moved = true }
+          }
+          h.prev.copy(at)
         }
         const pad = h.source?.gamepad
         if (!pad) continue
@@ -201,6 +205,12 @@ export function createMapScreen({ rig, mapbox }) {
         if (next < SCREEN_MIN_ZOOM) leave = true
         else if (next !== want.zoom) { want.zoom = next; moved = true }
       }
+      // two pinches (`pair`, in zoom levels this frame): zoom about the middle; pushed well past the widest view, leave
+      if (pair) {
+        const next = Math.min(SCREEN_MAX_ZOOM, want.zoom + pair)
+        if (next >= SCREEN_MIN_ZOOM) { under = 0; if (next !== want.zoom) { want.zoom = next; moved = true } }
+        else { under += SCREEN_MIN_ZOOM - next; if (want.zoom !== SCREEN_MIN_ZOOM) { want.zoom = SCREEN_MIN_ZOOM; moved = true } if (under > 0.35) { under = 0; leave = true } }
+      } else if (pair === null) under = 0
       want.x -= Math.floor(want.x)
       want.y = Math.max(0.03, Math.min(0.97, want.y))
 

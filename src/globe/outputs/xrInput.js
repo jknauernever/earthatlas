@@ -35,4 +35,4 @@ export function sessionFeatures() {
 }
 
 export const PINCH_ANGLE = 0.026        // radians, about 1.5 degrees: how far off a marker a pinch may land and still select it
-export const PINCH_DEAD = 0.03          // metres a pinching hand may wander and still count as a select, not a drag
+export const PINCH_DEAD = 0.02          // metres a pinching hand may wander and still count as a select; further, and it is a drag

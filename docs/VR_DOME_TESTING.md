@@ -535,8 +535,10 @@ All five are switches on the page's left panel and the VR Layers panel (now thre
   and speeds, painting a picture of the whole world that is laid over the tiles (`tiles/flowLayers.js`). Shows on the
   globe, inside the Earth and on the dome. As on /inmotion, the picture is made for the view in front of you and
   rebuilt (streaks start afresh) when you look or zoom somewhere new. The streaks are stepped at a fixed pace and
-  the faint residue of a faded trail is cut, so no gray marks are left behind. The curved screen does not show
-  them yet.
+  the faint residue of a faded trail is cut, so no gray marks are left behind. On the big curved screen the same
+  picture is laid over the map (`outputs/mapScreen.js`): it slides and scales with the map while you move, and is
+  remade for the new view about a quarter second after you stop. Try
+  `/inmotion/vr?layers=wind,currents&at=-123.2,48.3,9.6`.
 - **Active fires, Storms.** One mesh of points each on the globe (`tiles/pointLayers.js`), from /inmotion's loaders,
   colors and sizes (fires keep its rule that a glow may not outgrow its cluster's footprint). On the curved screen
   they are circles on the borrowed map. No pulse, no selection, no storm wind fields or forecast cones yet.

@@ -9,7 +9,8 @@
  * on the globe, inside the Earth and on the dome. As on /inmotion, when you look or zoom somewhere new the
  * picture is rebuilt for that view and the streaks start afresh.
  *
- * Not yet: the curved screen (the close-in stage) does not show them.
+ * The big curved screen (outputs/mapScreen.js) shows the same picture over its map. While it is up it names the
+ * part of the world it shows (setWindow) and the picture is made for that, once the map has stopped moving.
  */
 import * as THREE from 'three'
 
@@ -19,6 +20,8 @@ const COUNT = HEADSET ? 2600 : 4200         // particles in the picture (/inmoti
 const EVERY_MS = HEADSET ? 33 : 16          // step the streaks and copy the picture to the graphics card this often, no faster
 const LOOK_MS = 400                         // how often to check whether the view has moved on
 const MARGIN = 1.25                         // the picture reaches this much past what is in view
+const SCREEN_MARGIN = 1.2                   // on the curved screen, the picture is this much wider than the screen's view
+const SETTLE_MS = 260                       // and is remade this long after the map stops moving
 const SEEN_MAX = 0.95                       // radians either side of the gaze counted as "in view" (a headset reports far more)
 
 const mercX = (lon) => (lon + 180) / 360
@@ -45,6 +48,7 @@ export function createFlowLayers({ earth }) {
   const entries = new Map()       // layer id → { def, layer, canvas, on }
   const win = { x: 0, y: 0, w: 1, lon: 0, lat: 0, seen: Math.PI }      // the picture's window, and the view it was made for
   let lib = null, gone = false, last = 0, looked = 0, shown = false
+  let screen = null, screenAt = 0            // the curved screen's view { x, y, span, tall } (mercator center and size), and when it last moved
   const out = document.createElement('canvas'); out.width = out.height = PX
   const ctx = out.getContext('2d')
   const texture = new THREE.CanvasTexture(out)
@@ -112,6 +116,24 @@ export function createFlowLayers({ earth }) {
     ctx.clearRect(0, 0, PX, PX)
     earth.shared.uFlowRect.value.set(win.x, win.y, win.w)
   }
+  /** The same, for the curved screen's view. Its screen is wide and short, so more particles keep the part in view as busy. */
+  function aimScreen(v) {
+    const w = Math.min(1, v.span * SCREEN_MARGIN)
+    win.w = w
+    win.x = w >= 1 ? 0 : (((v.x - w / 2) % 1) + 1) % 1
+    win.y = w >= 1 ? 0 : Math.max(0, Math.min(1 - w, v.y - w / 2))
+    win.forSpan = v.span
+    const count = Math.round(COUNT * Math.min(HEADSET ? 2.5 : 4, (w * w) / Math.max(1e-12, Math.min(w, v.span) * Math.min(w, v.span * v.tall))))
+    for (const e of entries.values()) { e.layer.setCount(count); e.layer._rebuild(); e.layer._clear() }
+    ctx.clearRect(0, 0, PX, PX)
+  }
+  function staleScreen(v) {
+    if (!win.forSpan || v.span > win.forSpan * 1.12 || v.span < win.forSpan / 1.6) return true
+    let dx = v.x - (win.x + win.w / 2); dx -= Math.round(dx)
+    if (win.w < 1 && Math.abs(dx) > (win.w - v.span) / 2) return true
+    const top = v.y - (v.span * v.tall) / 2, bottom = v.y + (v.span * v.tall) / 2
+    return (top < win.y - 1e-9 && win.y > 0) || (bottom > win.y + win.w + 1e-9 && win.y + win.w < 1)
+  }
   /** True when the view has moved far enough from the one the picture was made for. */
   function stale(v) {
     if (v.seen > win.seen * 1.5 || v.seen < win.seen / 1.7) return true
@@ -136,7 +158,7 @@ export function createFlowLayers({ earth }) {
         const { WindowParticles, loadGridField } = await load()
         const field = await loadGridField(def.dataset, def.expectKind)
         if (gone) return
-        if (!shown) aim(view())
+        if (!shown) { if (screen) aimScreen(screen); else aim(view()) }
         const canvas = document.createElement('canvas')
         Object.defineProperty(canvas, 'clientWidth', { value: css })      // never in the page, so it has no layout size
         Object.defineProperty(canvas, 'clientHeight', { value: css })
@@ -156,7 +178,8 @@ export function createFlowLayers({ earth }) {
     pump() {
       if (!shown) return
       const now = performance.now()
-      if (now - looked > LOOK_MS) { looked = now; const v = view(); if (stale(v)) aim(v) }
+      if (screen) { if (now - screenAt > SETTLE_MS && staleScreen(screen)) aimScreen(screen) }
+      else if (now - looked > LOOK_MS) { looked = now; const v = view(); if (stale(v)) aim(v) }
       if (now - last < EVERY_MS) return
       last = now
       ctx.clearRect(0, 0, PX, PX)
@@ -169,6 +192,25 @@ export function createFlowLayers({ earth }) {
       earth.onChange()
     },
 
+    /**
+     * The curved screen's view while it is up: mercator center (x, y), width `span` and height as a share of it
+     * (`tall`); null when it closes, and the picture goes back to the globe's view.
+     */
+    setWindow(v) {
+      if (!v) {
+        if (!screen) return
+        screen = null; win.forSpan = 0
+        for (const e of entries.values()) e.layer.setCount(COUNT)
+        if (shown) aim(view())
+        return
+      }
+      const first = !screen
+      if (first || v.x !== screen.x || v.y !== screen.y || v.span !== screen.span) screenAt = performance.now()
+      screen = { x: v.x, y: v.y, span: v.span, tall: v.tall }
+      if (first && shown) aimScreen(screen)
+    },
+    get on() { return shown },
+    get texture() { return texture },
     get window() { return { ...win } },
     dispose() {
       gone = true

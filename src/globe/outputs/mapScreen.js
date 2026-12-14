@@ -9,7 +9,8 @@
  *
  * What is on the screen is the websites' own map: a hidden Mapbox map (lent by the tile painter in
  * tiles/proofLayers.js) draws the whole view, and its picture is the screen's texture. Every layer that map has
- * comes along, with nothing re-created here.
+ * comes along, with nothing re-created here. Wind and ocean currents are the one thing that map does not draw:
+ * their moving streaks (tiles/flowLayers.js, /inmotion's own particle drawer) are laid over its picture here.
  *
  * Drawing a Mapbox map is too slow to do every frame in a headset. So the screen moves at once, by sliding and
  * scaling the picture it already has, and the map redraws a few times a second and when you stop. In a headset the
@@ -59,11 +60,24 @@ const FRAG = /* glsl */ `
   uniform float uScale;      // the wanted view's width over the pictured view's
   uniform vec2 uOffset;      // the wanted view's center, measured from the pictured one, in pictured widths
   uniform float uHas;
+  uniform sampler2D uFlow;   // wind and current streaks: a square picture of part of the world
+  uniform float uFlowOn;
+  uniform vec4 uFlowMap;     // screen position → place in that picture: scale (xy), offset (zw)
   varying vec2 vUv;
   void main() {
     vec2 uv = (vUv - 0.5) * uScale + 0.5 + uOffset;
     vec3 color = vec3(0.035, 0.05, 0.08);
     if (uHas > 0.5 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) color = texture2D(uMap, uv).rgb;
+    if (uFlowOn > 0.5) {
+      vec2 f = vUv * uFlowMap.xy + uFlowMap.zw;             // x across the picture, y down it
+      if (f.x >= 0.0 && f.x <= 1.0 && f.y >= 0.0 && f.y <= 1.0) {
+        // premultiplied sRGB values; the faint residue a fading trail never quite loses is cut (as on the globe)
+        vec4 flow = texture2D(uFlow, vec2(f.x, 1.0 - f.y));
+        float a = max(0.0, flow.a - 0.07) / 0.93;
+        vec2 fe = min(f, 1.0 - f);
+        color = mix(color, pow(flow.rgb / max(flow.a, 0.004), vec3(2.2)), a * smoothstep(0.0, 0.04, min(fe.x, fe.y)));
+      }
+    }
     // a soft rim, so the screen has an edge
     vec2 e = min(vUv, 1.0 - vUv);
     color *= smoothstep(0.0, 0.004, min(e.x, e.y * 2.5)) * 0.75 + 0.25;
@@ -73,7 +87,8 @@ const FRAG = /* glsl */ `
 `
 
 export function createMapScreen({ rig, mapbox }) {
-  const uniforms = { uMap: { value: null }, uScale: { value: 1 }, uOffset: { value: new THREE.Vector2() }, uHas: { value: 0 } }
+  const uniforms = { uMap: { value: null }, uScale: { value: 1 }, uOffset: { value: new THREE.Vector2() }, uHas: { value: 0 },
+    uFlow: { value: null }, uFlowOn: { value: 0 }, uFlowMap: { value: new THREE.Vector4(1, 1, 0, 0) } }
   // a strip bent round the viewer: u runs along the curve, left to right as seen from the middle
   const geometry = new THREE.PlaneGeometry(1, 1, 96, 1)
   const pos = geometry.attributes.position
@@ -157,6 +172,8 @@ export function createMapScreen({ rig, mapbox }) {
       active = false
       map.off('render', onRender); map.off('idle', onIdle)
       mapbox.redrawWhole = null
+      mapbox.flow?.setWindow(null)
+      uniforms.uFlow.value = null; uniforms.uFlowOn.value = 0
       mapbox.takeBack()
       map = null
       uniforms.uMap.value = null; uniforms.uHas.value = 0
@@ -213,6 +230,21 @@ export function createMapScreen({ rig, mapbox }) {
       dx -= Math.round(dx)
       uniforms.uScale.value = s1 / s0
       uniforms.uOffset.value.set(dx / s0, -(want.y - pictured.y) / (s0 * TALL))
+      // wind and currents: tell their drawer what the screen shows, and place its picture over the map
+      const flow = mapbox.flow
+      if (flow) {
+        flow.setWindow({ x: want.x, y: want.y, span, tall: TALL })
+        flow.pump()
+        const fw = flow.window
+        if (flow.on && fw.w > 0) {
+          const now = spanOf(want.zoom)
+          let left = want.x - now / 2 - fw.x
+          if (fw.w < 1) { left -= fw.w / 2; left -= Math.round(left); left += fw.w / 2 } else left -= Math.floor(left)
+          // down the picture: the screen's top edge is v = 1
+          uniforms.uFlowMap.value.set(now / fw.w, -(now * TALL) / fw.w, left / fw.w, (want.y + (now * TALL) / 2 - fw.y) / fw.w)
+          uniforms.uFlow.value = flow.texture; uniforms.uFlowOn.value = 1
+        } else uniforms.uFlowOn.value = 0
+      }
       return leave ? 'leave' : null
     },
 

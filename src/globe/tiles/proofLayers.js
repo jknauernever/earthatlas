@@ -498,7 +498,7 @@ export function tilesFromUrl(scene, site = null) {
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
   const points = mapbox ? createPointLayers({ scene, mapbox }) : null     // fires and storms: one mesh each on the globe
-  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox }
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 

@@ -153,7 +153,9 @@ export default function DomeView({ layer }) {
     }
   }
 
-  const show = chrome || help
+  // In a browser that can start VR the bar stays: a headset has no mouse to wake it, so a pinch on a faded
+  // Enter VR would only wake the bar. The projector's fisheye image still clears itself.
+  const show = chrome || help || (options.preview && canVR)
   const fov = outputRef.current?.fov
   return (
     <div className={s.dome} style={{ cursor: show || options.preview ? undefined : 'none' }}>

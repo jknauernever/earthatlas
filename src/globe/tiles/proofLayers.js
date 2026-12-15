@@ -409,6 +409,8 @@ function mapboxPainter(styleId) {
   }
   /** Where and from which zoom a picture layer draws (the US radar: its box, coverage map and first zoom). */
   paint.pictureTiers = (id) => pictures.get(id)?.tiers || []
+  /** /inmotion's fungi tile overlay, once Underground fungi is on (the living threads read its density). */
+  paint.fungi = () => pictures.get('fungi')?.fungi || null
   /** The map's zoom while it is lent out to draw one whole view (the curved screen), else null. */
   paint.wholeZoom = () => (whole && map ? map.getZoom() : null)
   paint.setLayer = async (layer, on) => {
@@ -723,6 +725,24 @@ export function tilesFromUrl(scene, site = null) {
         await mapbox.setLayer(layer, want)
         if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it
         if (layer.def?.raster?.followsTime) { if (want) timed.set(layer.id, null); else timed.delete(layer.id) }
+        // Underground fungi, networks map: /inmotion's living threads (fungiThreads.js, an illustration seeded by
+        // the measured density), drawn by its own class on the picture the wind streaks use.
+        if (layer.id === 'fungi' && layer.def.measure === 'hyphae') {
+          try {
+            if (!want) await flow.setLayer({ id: 'fungi:threads' }, false)
+            else {
+              const [{ FungiThreadsLayer }, { loadFungiField }] = await Promise.all([import('../../systems/fungiThreads.js'), import('../../systems/fungiData.js')])
+              const field = await loadFungiField('hyphae')
+              await flow.setLayer({ id: 'fungi:threads' }, true, { field, make: (fmap, canvas) => {
+                const t = new FungiThreadsLayer(fmap, canvas, field, () => mapbox.fungi()?.sampler('hyphae'))
+                t._stop?.()                                             // stepped with the streaks, not by its own loop
+                t._rebuild = () => { t.threads = []; t.sampler?.prepare(fmap) }      // the view moved: regrow for it
+                t.setCount = () => {}; t._stopLoop = () => {}
+                return t
+              } })
+            }
+          } catch (e) { console.warn('[globe] fungi threads failed:', e) }
+        }
       }
       if (want) shown.add(id); else shown.delete(id)
       // the basemap dims under a color wash (not under rain, which /inmotion leaves bright: `noDimmer`)

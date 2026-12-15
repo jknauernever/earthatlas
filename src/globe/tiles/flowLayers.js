@@ -41,6 +41,8 @@ function windowMap(css, win) {
       return { x: (dx / win.w) * css, y: ((mercY(lat(ll)) - win.y) / win.w) * css }
     },
     unproject: ([x, y]) => ({ lng: ((win.x + (x / css) * win.w) % 1) * 360 - 180, lat: latOf(win.y + (y / css) * win.w) }),
+    // the picture's edges, for a drawer that asks which data tiles cover the view (the fungi threads' density)
+    getBounds: () => ({ getWest: () => win.x * 360 - 180, getEast: () => (win.x + Math.min(1, win.w)) * 360 - 180, getNorth: () => latOf(win.y), getSouth: () => latOf(win.y + Math.min(1, win.w)) }),
   }
 }
 
@@ -177,13 +179,13 @@ export function createFlowLayers({ earth }) {
         const { WindowParticles, loadGridField } = await load()
         // `custom`: a field that is not a file of its own (bird flight rides in the migration layer's history
         // frames) with the drawing options /inmotion gives it: { field, opts, follow(layer) → stop }.
-        const field = custom ? custom.field : await loadGridField(def.dataset, def.expectKind)
+        const field = custom ? custom.field : await loadGridField(def.dataset, def.expectKind)        // custom.make(map, canvas): a drawer of another kind (the fungi threads)
         if (gone) return
         if (!shown) { if (screen) aimScreen(screen); else aim(view()) }
         const canvas = document.createElement('canvas')
         Object.defineProperty(canvas, 'clientWidth', { value: css })      // never in the page, so it has no layout size
         Object.defineProperty(canvas, 'clientHeight', { value: css })
-        const layer = new WindowParticles(map, canvas, field, { count: COUNT, colorStops: def.stops, ...def.vector, ...(custom?.opts || {}) })
+        const layer = custom?.make ? custom.make(map, canvas) : new WindowParticles(map, canvas, field, { count: COUNT, colorStops: def.stops, ...def.vector, ...(custom?.opts || {}) })
         // Stepped from pump() below, never faster than EVERY_MS. On a fast display the drawer's own loop fades
         // the trails in steps too small for an 8-bit picture, and they stop fading: a gray mark is left behind.
         layer._stopLoop?.()

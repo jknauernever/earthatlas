@@ -103,6 +103,12 @@
 .cardBig { font-size: 15px; font-weight: 600; color: #fff; }
 .cardBig span { font-weight: 400; color: rgba(255, 255, 255, 0.7); }
 .cardMeta { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: rgba(255, 255, 255, 0.62); }
+/* a website's own popup card: its own light sheet, at its own width */
+.cardSite, .cardSiteWide { background: #fff; color: #1f2937; padding: 0 0 8px; width: 360px; }
+.cardSiteWide { width: 600px; }
+.cardSite .cardTitle, .cardSiteWide .cardTitle { display: none; }
+.cardSite .cardWhere, .cardSiteWide .cardWhere { color: #6b7280; padding: 0 14px; }
+.cardSite .cardClose, .cardSiteWide .cardClose { color: #374151; z-index: 3; }
 .cardWhere { margin-top: 10px; font-size: 11.5px; color: rgba(255, 255, 255, 0.45); }
 
 /* ─── Enter VR: shown only when the browser reports a headset or an emulator ─ */

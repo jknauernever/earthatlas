@@ -358,7 +358,9 @@ export class GlobeScene {
     this.globe.updateWorldMatrix(true, false)
     this._ray.copy(ray).applyMatrix4(this._inv.copy(this.globe.matrixWorld).invert())
     this._ray.direction.normalize()
-    const hit = this._ray.intersectSphere(this._sphere, this._v)
+    // the ground itself, not the markers' height above it: zoomed right in, the eye sits at that height, and every
+    // ray would meet it where the eye is
+    const hit = this._ray.intersectSphere((this._ground ||= new THREE.Sphere(new THREE.Vector3(), 1)).set(this._ground.center, this.surfaceRadius || 1), this._v)
     if (!hit) return null
     hit.normalize()
     return { lon: (Math.atan2(-hit.z, hit.x) * 180) / Math.PI, lat: (Math.asin(Math.max(-1, Math.min(1, hit.y))) * 180) / Math.PI }

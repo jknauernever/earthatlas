@@ -57,6 +57,13 @@ const AT = (() => {
 })()
 const INSIDE = VIEW === 'inside'
 
+/** A website's own popup card, shown as that website draws it (its own HTML and styles; `mount` wires its tabs). */
+function SiteCard({ html, mount }) {
+  const el = useRef(null)
+  useEffect(() => { const off = mount?.(el.current); return () => { if (typeof off === 'function') off() } }, [html, mount])
+  return <div ref={el} className="ea-site-card" dangerouslySetInnerHTML={{ __html: html }} />
+}
+
 export default function ScreenView({ layer, site = null }) {
   const d = layer.descriptor
   const title = site ? site.title : d.title          // a layers-first subsite (layers/index.js GLOBE_SITES) has its own name
@@ -347,7 +354,7 @@ export default function ScreenView({ layer, site = null }) {
       </MapSheet>
 
       {selected && (
-        <aside className={s.card} aria-label="Selected item">
+        <aside className={`${s.card} ${selected.sections?.some((x) => x.html) ? (selected.sections.some((x) => x.wide) ? s.cardSiteWide : s.cardSite) : ''}`} aria-label="Selected item">
           <button type="button" className={s.cardClose} onClick={() => setSelected(null)} aria-label="Close">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
@@ -358,14 +365,14 @@ export default function ScreenView({ layer, site = null }) {
           {selected.reading ? (
             // each layer's own popup facts, each with its own source, as on /inmotion
             <>
-              {selected.sections.map((x, n) => (
+              {selected.sections.map((x, n) => (x.html ? <SiteCard key={selected.id + n} html={x.html} mount={x.mount} /> : (
                 <div key={n} className={s.cardSection}>
                   {n > 0 && <div className={s.cardHead}>{x.head}</div>}
                   <div className={s.cardBig}>{x.big}{x.alt ? <span> · {x.alt}</span> : null}</div>
                   {x.meta && <p className={s.cardMeta}>{x.meta}</p>}
                   {x.links.map((l) => <a key={l.href + l.label} className={s.cardLink} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
                 </div>
-              ))}
+              )))}
               <div className={s.cardWhere}>{selected.properties.details[selected.properties.details.length - 1].value}</div>
             </>
           ) : (

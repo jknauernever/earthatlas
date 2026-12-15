@@ -101,8 +101,18 @@ function mapboxPainter(styleId) {
     return el
   })()
   ready.catch((e) => { stats.stage = 'failed'; stats.error = String(e?.message || e).slice(0, 40) })
-  const settled = () => new Promise((res) => { const t = setTimeout(() => { stats.timeouts++; res() }, 6000); map.once('idle', () => { clearTimeout(t); res() }) })
+  // Drawn and at rest: the map's own 'idle', or, for a map that never rests (a website's animated layers keep it
+  // repainting), everything loaded on two looks in a row.
+  const settled = () => new Promise((res) => {
+    let done = false, calm = 0
+    const end = (late) => { if (done) return; done = true; clearTimeout(t); clearInterval(look); if (late) stats.timeouts++; res() }
+    const t = setTimeout(() => end(true), 6000)
+    const look = setInterval(() => { calm = packs.size && map.loaded() && map.areTilesLoaded() ? calm + 1 : 0; if (calm >= 2) end(false) }, 120)
+    map.once('idle', () => end(false))
+  })
   const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
+  const asks = []                   // readings asked for by a click, each a promise; tile drawing waits for them
+  let active = Promise.resolve()    // the block being drawn now
   const blocks = new Map()          // "z/bx/by" → Promise<ImageBitmap | null>, most recently used last
   let chain = Promise.resolve()
   function block(z, bx, by) {
@@ -112,7 +122,10 @@ function mapboxPainter(styleId) {
     if (p) { blocks.delete(key); blocks.set(key, p); return p }
     p = (chain = chain.then(async () => {
       await ready
+      while (asks.length) await asks[0]                                 // a click's reading goes ahead of the tiles still waiting
       if (whole) { blocks.delete(key); return null }
+      let done; active = new Promise((r) => { done = r })
+      try {
       const t0 = performance.now(), n = 2 ** z / ACROSS                 // blocks across the world at this level
       const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (by + 0.5)) / n))) * 180) / Math.PI
       busy = true; stats.stage = 'drawing'
@@ -125,6 +138,7 @@ function mapboxPainter(styleId) {
       const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
       stats.blocks++; stats.ms += performance.now() - t0; stats.stage = 'ready'
       return image
+      } finally { done() }
     }).catch((e) => { busy = false; stats.error = String(e?.message || e).slice(0, 40); return null }))
     blocks.set(key, p)
     if (blocks.size > (HEADSET ? 6 : 14)) { const [old, gone] = blocks.entries().next().value; blocks.delete(old); gone.then((img) => img?.close()) }
@@ -478,7 +492,7 @@ function mapboxPainter(styleId) {
     const pack = layer.pack
     let p = packs.get(pack.key)
     if (!p) {
-      p = { ctl: null, off: new Set(pack.ids) }
+      p = { ctl: null, pack, off: new Set(pack.ids) }
       packs.set(pack.key, p)
       p.adding = (async () => { const data = await pack.load(); await ready; if (!gone) p.ctl = pack.add(map, data) })()
     }
@@ -487,6 +501,32 @@ function mapboxPainter(styleId) {
     if (gone || !p.ctl) return
     p.ctl.setVisible(p.off)
     blocks.clear()
+  }
+  /** A click on a website's own layers: the map looks at the place, and the pack reads what its popup would open. */
+  paint.readStyle = (lon, lat, zoom) => {
+    // the layers a click can hit are loaded when their own sources are; the base photos need not be
+    const sourcesIn = () => new Promise((res) => {
+      const t0 = performance.now()
+      const look = setInterval(() => {
+        const ids = Object.keys(map.getStyle()?.sources || {}).filter((id) => /^(sl-|fhab)/.test(id))
+        if (ids.every((id) => map.isSourceLoaded(id)) || performance.now() - t0 > 3000) { clearInterval(look); res() }
+      }, 80)
+    })
+    const q = (async () => {
+      await ready
+      await active
+      for (const p of packs.values()) {
+        const pack = p.pack
+        if (!p.ctl || !pack?.read) continue
+        if (!whole) { busy = true; map.jumpTo({ center: [lon, lat], zoom, bearing: 0, pitch: 0 }); p.ctl.thin?.(); await sourcesIn(); busy = false }
+        const hit = await pack.read(map, map.project([lon, lat]), { lon, lat }, p.off)
+        if (hit) return hit
+      }
+      return null
+    })().catch((e) => { busy = false; console.warn('[globe] no reading from the site layers:', e); return null })
+    asks.push(q)
+    q.then(() => { asks.splice(asks.indexOf(q), 1) })
+    return q
   }
   /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
   paint.addTracks = async () => {
@@ -842,7 +882,25 @@ export function tilesFromUrl(scene, site = null) {
     points,
     riders,
     /** What the layers that are on show at a place, as a card item (tiles/readout.js); null when nothing does. */
-    readAt: async (lon, lat, reachDeg) => { if (!catalog || !mapbox) return null; readout ||= createReadout({ catalog, isOn: (id) => shown.has(id), player, flow, points, riders, ground, mapbox, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }); return readout.cardAt(lon, lat, reachDeg) },
+    readAt: async (lon, lat, reachDeg) => {
+      if (!catalog || !mapbox) return null
+      if (catalog.some((l) => l.kind === 'style' && shown.has(l.id))) {
+        // a website's own layers answer first, with its own popup
+        const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (earth.stats?.deepest ?? 12) - 1)))
+        const hit = await mapbox.readStyle(lon, lat, z)
+        if (hit) return {
+          id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}`, reading: true,
+          sections: [{ layer: hit.layer, head: hit.label, big: hit.layer, alt: '', meta: '', html: hit.html, mount: hit.mount, wide: !!hit.wide,
+            links: hit.sourceUrl ? [{ href: hit.sourceUrl, label: `Source: ${hit.sourceText} ↗` }] : [] }],
+          geometry: { type: 'Point', coordinates: [lon, lat] },
+          properties: { label: hit.label, value: null, color: hit.color,
+            details: [{ name: 'Layer', value: hit.layer }, ...hit.details, { name: 'Where', value: `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}` }],
+            source_text: hit.sourceText, source_url: hit.sourceUrl },
+        }
+      }
+      readout ||= createReadout({ catalog, isOn: (id) => shown.has(id), player, flow, points, riders, ground, mapbox, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 })
+      return readout.cardAt(lon, lat, reachDeg)
+    },
     ready,
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),

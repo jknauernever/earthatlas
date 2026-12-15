@@ -85,6 +85,14 @@ const FISHEYE_VERT = /* glsl */ `
 // Radius in the circle (0..1) → angle from the zenith, for each lens mapping.
 const FISHEYE_FRAG = /* glsl */ `
   uniform samplerCube uCube;
+  uniform samplerCube uLabels;
+  uniform sampler2D uTele;
+  uniform int uMode;        // 0: the cube as it is. 1: the cube, zoomed about the focus. 2: the telephoto picture, zoomed.
+  uniform vec3 uFocus;
+  uniform vec3 uTeleR;
+  uniform vec3 uTeleU;
+  uniform float uZoom;
+  uniform float uTanA;
   uniform vec2 uCenter;
   uniform float uRadius;
   uniform float uHalfFov;
@@ -101,7 +109,22 @@ const FISHEYE_FRAG = /* glsl */ `
     float phi = atan(p.y, p.x);
     vec3 dir = vec3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
     float edge = 1.0 - smoothstep(1.0 - 1.5 / uRadius, 1.0, r);
-    gl_FragColor = vec4(textureCube(uCube, dir).rgb * edge, 1.0);
+    // Zoom: every direction on the dome looks at the Earth uZoom times nearer the place in focus, along the same
+    // bearing. The whole dome is one evenly magnified region; nothing is stretched more in one part than another.
+    vec3 rgb;
+    if (uMode == 0) rgb = textureCube(uCube, dir).rgb;
+    else {
+      float ca = clamp(dot(dir, uFocus), -1.0, 1.0);
+      vec3 t = dir - uFocus * ca;
+      float tl = length(t);
+      float a = acos(ca) / uZoom;
+      vec3 w = uFocus * cos(a) + (tl > 1e-6 ? t / tl : vec3(0.0)) * sin(a);
+      if (uMode == 1) rgb = textureCube(uCube, w).rgb;
+      else rgb = texture2D(uTele, vec2(dot(w, uTeleR), dot(w, uTeleU)) / (dot(w, uFocus) * uTanA) * 0.5 + 0.5).rgb;
+    }
+    vec4 label = textureCube(uLabels, dir);                // drawn where they are on the dome, never zoomed
+    rgb = rgb * (1.0 - label.a) + label.rgb;
+    gl_FragColor = vec4(rgb * edge, 1.0);
     #include <colorspace_fragment>
   }
 `
@@ -239,7 +262,23 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   cubeCamera.updateMatrixWorld(true)
   const cubeFaces = cubeCamera.children                // six cameras, in the cube texture's face order
   const faceDrawn = [false, false, false, false, false, false]
-  const fishUniforms = { uCube: { value: cubeTarget.texture }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 1 }, uHalfFov: { value: (fov / 2) * RAD }, uLens: { value: lens } }
+  // The words on the dome (title, date, legend, the info tag) are drawn apart from the Earth, so a zoom of the
+  // Earth leaves them where they are.
+  const labelTarget = new THREE.WebGLCubeRenderTarget(cubeSize, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
+  const labelCamera = new THREE.CubeCamera(0.05, 60, labelTarget)
+  labelCamera.coordinateSystem = renderer.coordinateSystem
+  labelCamera.updateCoordinateSystem()
+  labelCamera.updateMatrixWorld(true)
+  const labelFaces = labelCamera.children
+  const labelDrawn = [false, false, false, false, false, false]
+  const labelScene = new THREE.Scene()
+  // Zoomed in past TELE_AT the Earth is drawn by one camera at its center that looks at the place in focus through
+  // a narrow lens: only the region the dome shows, at the dome's own sharpness. Below that the cube is enough.
+  const teleTarget = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
+  const teleCamera = new THREE.PerspectiveCamera(60, 1, 1, 60)
+  const fishUniforms = { uLabels: { value: labelTarget.texture }, uTele: { value: teleTarget.texture }, uMode: { value: 0 }, uFocus: { value: new THREE.Vector3(0, 1, 0) },
+    uTeleR: { value: new THREE.Vector3(1, 0, 0) }, uTeleU: { value: new THREE.Vector3(0, 1, 0) }, uZoom: { value: 1 }, uTanA: { value: 1 },
+    uCube: { value: cubeTarget.texture }, uCenter: { value: new THREE.Vector2() }, uRadius: { value: 1 }, uHalfFov: { value: (fov / 2) * RAD }, uLens: { value: lens } }
   const fishQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ vertexShader: FISHEYE_VERT, fragmentShader: FISHEYE_FRAG, uniforms: fishUniforms, depthTest: false, depthWrite: false }))
   fishQuad.frustumCulled = false
   const fishScene = new THREE.Scene()
@@ -329,7 +368,34 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   /** Turn the Earth back to north-up, keeping the place in focus where it is. */
   function northUp() { const [lon, lat] = focus(); flyTo(turnFor(lon, lat, _qt)) }
 
-  let cubeNear = 0.05
+  // ─── The even zoom of the inside view ─────────────────────────────────────
+  const TELE_AT = 2.5
+  /** The widest angle from the place in focus to anywhere on the dome. */
+  const reachMax = () => Math.min(Math.PI, (90 - view.el) * RAD + (fov / 2) * RAD)
+  /** Half the angle of the Earth the dome shows, about the place in focus. */
+  const reachNow = () => reachMax() / view.zoom
+  const _wt = new THREE.Vector3()
+  /** A direction on the dome → the direction from the Earth's center it shows (inside view). */
+  function toEarth(dir, out) {
+    if (!inside || view.zoom === 1) return out.copy(dir)
+    const ca = clamp(dir.dot(_g), -1, 1), a = Math.acos(ca) / view.zoom
+    _wt.copy(dir).addScaledVector(_g, -ca)
+    const tl = _wt.length()
+    out.copy(_g).multiplyScalar(Math.cos(a))
+    return tl > 1e-9 ? out.addScaledVector(_wt, Math.sin(a) / tl) : out
+  }
+  /** The other way: where on the dome a direction from the Earth's center shows, or null when it is out of the picture. */
+  function toDome(dir, out) {
+    if (!inside || view.zoom === 1) return out.copy(dir)
+    const ca = clamp(dir.dot(_g), -1, 1), a = Math.acos(ca) * view.zoom
+    if (a > Math.PI - 0.02) return null
+    _wt.copy(dir).addScaledVector(_g, -ca)
+    const tl = _wt.length()
+    out.copy(_g).multiplyScalar(Math.cos(a))
+    return tl > 1e-9 ? out.addScaledVector(_wt, Math.sin(a) / tl) : out
+  }
+  /** Dome pixels per radian of the Earth: the fisheye's own sharpness, times the zoom. */
+  const earthPxPerRad = () => ((pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD)) * (inside ? view.zoom : 1)
   function placeGlobe() {
     _gPrev.copy(_g)
     dirOf(view.az, view.el, _g)
@@ -338,13 +404,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (inside) {
       // The Earth is all around, mirrored so the map reads the right way round from inside.
       globe.scale.set(-INSIDE_RADIUS, INSIDE_RADIUS, INSIDE_RADIUS)
-      // Zoom: the Earth's center slides back, away from the place in focus, which brings that part of the surface nearer.
-      globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * globeScene.surfaceRadius * (1 - 1 / view.zoom))   // the picture's surface, not the nominal radius
-      globeScene.setMarkerScale(clamp(Math.pow(view.zoom, -0.6), 0.4, 1))
-      // Zoomed far in, the surface in focus is nearer than the cameras' usual nearest distance, and a strip of it
-      // was cut out of the picture. The six cube cameras draw from a third of the way to it.
-      const near = Math.min(0.05, (INSIDE_RADIUS / view.zoom) * 0.3)
-      if (near !== cubeNear) { cubeNear = near; for (const c of cubeCamera.children) { c.near = near; c.updateProjectionMatrix() } }
+      // The Earth stays centered on the audience. The zoom is made in the dome picture itself (the fisheye pass):
+      // sliding the Earth toward the focus magnified that one place and left the rest of the dome wide and smeared.
+      globe.position.set(0, 0, 0)
+      globeScene.setMarkerScale(Math.pow(view.zoom, -0.6))      // the picture magnifies them: they grow a little as you close in, not in step
       return
     }
     globe.position.copy(_g).multiplyScalar(GLOBE_DISTANCE)
@@ -369,7 +432,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false }))
   leader.renderOrder = 9; leader.frustumCulled = false; leader.visible = false
   rig.add(left.mesh, middle.mesh, right.mesh, tag.mesh, leader)
-  scene.add(rig)
+  labelScene.add(rig)
 
   /** On the inside view the words sit on the map, so each block gets a dark backing to stay readable over snow and desert. */
   const backing = (ctx, canvas) => {
@@ -545,7 +608,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function zoomLevel() {
     focusDir(_f)
     if (!inside) _f.negate()                            // toward the globe, from the middle of the dome
-    return globeScene.zoomLevel(ORIGIN, _f, (pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD))
+    return globeScene.zoomLevel(ORIGIN, _f, earthPxPerRad())
   }
   const texted = { z: NaN, t: NaN, n: -1, playing: false, speed: 0, status: '', fps: '' }
   function refreshText(ms) {
@@ -617,6 +680,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   const _m = new THREE.Vector3(), _n = new THREE.Vector3(), _c = new THREE.Vector3()
   /** Keep the selection's label beside its marker as the globe turns; hide it when the marker goes around the back. */
+  let tagOn = false
   function placeTag() {
     if (!selected) return
     const local = globeScene.directionOf(selected.id, _m)
@@ -624,14 +688,18 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     globe.updateMatrixWorld()
     globe.localToWorld(_m.copy(local).multiplyScalar(1.004))                  // where the marker is
     _c.copy(_m).normalize()                                                   // the direction to it from the dome's center
-    // outside: on the near side of the globe. inside: above the dome's edge.
-    const facing = inside ? _c.y - 0.04 : -_n.copy(_m).sub(globe.position).normalize().dot(_c) - 0.12
+    // outside: on the near side of the globe. inside: where the zoomed picture puts it, above the dome's edge.
+    const shown = inside ? toDome(_c, _c) : _c
+    const facing = !shown ? -1 : inside ? _c.y - 0.04 : -_n.copy(_m).sub(globe.position).normalize().dot(_c) - 0.12
     const on = facing > 0 && (globeScene.ring.visible || !!selected.reading)   // a reading has no marker to ring
     tag.mesh.visible = on; leader.visible = on
+    if (on !== tagOn) { tagOn = on; dirty = true }
     if (!on) return
-    _m.normalize()
+    if (inside) _m.copy(_c); else _m.normalize()
     const el = Math.asin(clamp(_m.y, -1, 1)) / RAD, az = Math.atan2(_m.x, -_m.z) / RAD
-    const tagEl = clamp(el + 9, BAND.el + BAND.height + TAG.height / 2, 78)
+    // beside the marker and level with it, low enough on the dome to read upright; a short tag sits a little above
+    const lowest = BAND.el + BAND.height + TAG.height / 2, highest = Math.max(lowest, 72 - TAG.height / 2)
+    const tagEl = clamp(TAG.height > 20 ? el : el + 9, lowest, highest)
     const tagAz = az + (TAG.width / 2 + 5) / Math.max(0.35, Math.cos(tagEl * RAD))
     dirOf(tagAz, tagEl, _c)
     uprightAt(_c, tag.mesh.quaternion)
@@ -778,7 +846,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const el = renderer.domElement
   let drag = null, grab = null
   const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _ball2 = new THREE.Sphere(new THREE.Vector3(0, SPRING_HEIGHT, 0), DOME_RADIUS)
-  const _hit = new THREE.Vector3(), _d1 = new THREE.Vector3(), _ax = new THREE.Vector3()
+  const _hit = new THREE.Vector3(), _d1 = new THREE.Vector3(), _ax = new THREE.Vector3(), _e0 = new THREE.Vector3(), _e1 = new THREE.Vector3()
   /** The dome direction under the pointer, or null when the pointer is off the dome. */
   function domeDirAt(ev, out) {
     const box = el.getBoundingClientRect()
@@ -821,8 +889,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       _ax.crossVectors(grab.dir, d1).normalize()
       // Inside, the map is on the dome and follows the pointer one for one (less when zoomed in). Outside, the near
       // side of a small globe is under the pointer: it turns the other way round its center, and further.
-      const turn = inside ? angle / view.zoom : -angle / Math.max(0.15, Math.sin((view.size / 2) * RAD))
-      earth.premultiply(_qt.setFromAxisAngle(_ax, turn)).normalize()
+      if (inside) earth.premultiply(_qt.setFromUnitVectors(toEarth(grab.dir, _e0), toEarth(d1, _e1))).normalize()   // the place under the pointer stays under it
+      else earth.premultiply(_qt.setFromAxisAngle(_ax, -angle / Math.max(0.15, Math.sin((view.size / 2) * RAD)))).normalize()
       grab.dir.copy(d1)
       return
     }
@@ -956,7 +1024,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   /** Select what lies along a direction from the dome's center: a marker, else a reading of the layers at that place. */
   function pickDome(dir) {
-    _pickRay.origin.set(0, 0, 0); _pickRay.direction.copy(dir)
+    _pickRay.origin.set(0, 0, 0); toEarth(dir, _pickRay.direction)
     const r = Math.abs(globe.scale.y)
     const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
     if (f) { select(f); return true }
@@ -1050,7 +1118,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     } else if (angle > 1e-5) {
       _ax.crossVectors(pin.dome, _dome1).normalize()
       // as the mouse drag does: inside the map follows the hand; outside the near side of the globe is under it
-      earth.premultiply(_qt.setFromAxisAngle(_ax, inside ? angle / view.zoom : -angle / Math.max(0.15, Math.sin((view.size / 2) * RAD)))).normalize()
+      earth.premultiply(_qt.setFromAxisAngle(_ax, inside ? angle / view.zoom : -angle / Math.max(0.15, Math.sin((view.size / 2) * RAD)))).normalize()   // near enough for a hand
     }
     pin.dome.copy(_dome1)
   }
@@ -1084,7 +1152,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (inside) return !(looksDown[i] && fov <= 180)
     frustum.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     _ball.center.copy(globe.position); _ball.radius = Math.abs(globe.scale.y) * 1.07      // the globe and its glow
-    if (frustum.intersectsSphere(_ball)) return true
+    return frustum.intersectsSphere(_ball)
+  }
+  function labelNeeded(cam) {
+    frustum.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
     for (let i = 0; i < labels.length; i++) {
       const mesh = labels[i].mesh
       if (!mesh.visible) continue
@@ -1093,12 +1164,39 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     }
     return false
   }
+  const _clear = new THREE.Color()
+  /** The Earth: into the cube, or zoomed in past TELE_AT into the telephoto picture. Then the words into their own cube. */
   function drawCube() {
     scene.updateMatrixWorld()
-    for (let i = 0; i < 6; i++) {
-      if (faceNeeded(cubeFaces[i], i)) { renderer.setRenderTarget(cubeTarget, i); renderer.render(scene, cubeFaces[i]); faceDrawn[i] = true }
-      else if (faceDrawn[i]) { renderer.setRenderTarget(cubeTarget, i); renderer.clear(); faceDrawn[i] = false }   // it had something last time
+    const tele = inside && view.zoom >= TELE_AT
+    fishUniforms.uMode.value = !inside || view.zoom === 1 ? 0 : tele ? 2 : 1
+    fishUniforms.uFocus.value.copy(_g); fishUniforms.uZoom.value = view.zoom
+    if (tele) {
+      const A = reachNow() * 1.02, tanA = Math.tan(A)
+      // as sharp at its middle as the dome is there, and no larger than the card allows
+      const want = Math.min(4096, renderer.capabilities.maxTextureSize, Math.max(512, Math.ceil((2 * earthPxPerRad() * tanA) / 256) * 256))
+      if (teleTarget.width !== want) teleTarget.setSize(want, want)
+      uprightAt(_g, teleCamera.quaternion)
+      teleCamera.fov = (2 * A) / RAD; teleCamera.updateProjectionMatrix(); teleCamera.updateMatrixWorld(true)
+      fishUniforms.uTanA.value = tanA
+      fishUniforms.uTeleR.value.set(1, 0, 0).applyQuaternion(teleCamera.quaternion)
+      fishUniforms.uTeleU.value.set(0, 1, 0).applyQuaternion(teleCamera.quaternion)
+      renderer.setRenderTarget(teleTarget); renderer.render(scene, teleCamera)
+    } else {
+      for (let i = 0; i < 6; i++) {
+        if (faceNeeded(cubeFaces[i], i)) { renderer.setRenderTarget(cubeTarget, i); renderer.render(scene, cubeFaces[i]); faceDrawn[i] = true }
+        else if (faceDrawn[i]) { renderer.setRenderTarget(cubeTarget, i); renderer.clear(); faceDrawn[i] = false }   // it had something last time
+      }
     }
+    labelScene.updateMatrixWorld()
+    renderer.getClearColor(_clear)
+    const alpha = renderer.getClearAlpha()
+    renderer.setClearColor(0x000000, 0)                  // clear behind the words: the Earth shows through
+    for (let i = 0; i < 6; i++) {
+      if (labelNeeded(labelFaces[i])) { renderer.setRenderTarget(labelTarget, i); renderer.render(labelScene, labelFaces[i]); labelDrawn[i] = true }
+      else if (labelDrawn[i]) { renderer.setRenderTarget(labelTarget, i); renderer.clear(); labelDrawn[i] = false }
+    }
+    renderer.setClearColor(_clear, alpha)
   }
   /** The scene into the cube, then the cube into the fisheye (to the screen, or to the preview's texture). */
   function drawDome() {
@@ -1140,7 +1238,11 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     }
     if (globeScene.version !== sceneVersion) { sceneVersion = globeScene.version; dirty = true }
     if (globeScene.animating) dirty = true
-    if (globeScene.tiles) globeScene.setViewer(ORIGIN, Y, (fov / 2) * RAD + 0.12, (pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD))
+    // the tiles to load: inside, the region about the focus that the zoomed dome shows, at the dome's sharpness there
+    if (globeScene.tiles) {
+      if (inside) globeScene.setViewer(ORIGIN, _g, Math.min(Math.PI, reachNow() * 1.1), earthPxPerRad())
+      else globeScene.setViewer(ORIGIN, Y, (fov / 2) * RAD + 0.12, earthPxPerRad())
+    }
     globeScene.update(ms / 1000)
     placeTag()
     refreshText(ms)
@@ -1202,6 +1304,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     dispose() {
       disposed = true
       unhear?.()
+      labelTarget.dispose(); teleTarget.dispose()
       renderer.setAnimationLoop(null)
       try { renderer.xr.getSession()?.end() } catch { /* not in a session */ }
       renderer.xr.removeEventListener('sessionstart', onSessionStart)
@@ -1216,7 +1319,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       el.removeEventListener('pointercancel', onUp)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('contextmenu', onMenu)
-      scene.remove(rig)
+      labelScene.remove(rig)
       scene.background = backgroundBefore
       globeScene.setInside(false)
       for (const l of [left, middle, right, tag]) { l.mesh.geometry.dispose(); l.mesh.material.dispose(); l.texture.dispose() }

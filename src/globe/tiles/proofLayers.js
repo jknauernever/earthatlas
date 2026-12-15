@@ -302,8 +302,12 @@ function mapboxPainter(styleId) {
       map.addLayer({ id, type: 'raster', source: id, ...(t?.minzoom != null ? { minzoom: t.minzoom } : {}), paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, labels())
       ids.push(id)
     }
-    pictures.set(def.id, { ids })
+    pictures.set(def.id, { ids, tiers: payload.tiers || [] })
   }
+  /** Where and from which zoom a picture layer draws (the US radar: its box, coverage map and first zoom). */
+  paint.pictureTiers = (id) => pictures.get(id)?.tiers || []
+  /** The map's zoom while it is lent out to draw one whole view (the curved screen), else null. */
+  paint.wholeZoom = () => (whole && map ? map.getZoom() : null)
   paint.setLayer = async (layer, on) => {
     await ready
     if (gone) return
@@ -546,7 +550,17 @@ export function tilesFromUrl(scene, site = null) {
     if (!mapbox || !layer || loading.has(id) || shown.has(id) === want) return
     loading.add(id); tell()
     try {
-      if (layer.kind === 'grid') await player.setLayer(layer.def, want)
+      if (layer.kind === 'grid') {
+        await player.setLayer(layer.def, want)
+        // its companion (the US rain radar) rides along, and the grid steps aside where the companion draws
+        if (layer.companion) {
+          try {
+            await mapbox.setLayer(layer.companion, want)
+            if (alive) earth.setPainters(earth.painters)
+            player.setYield(layer.id, want ? mapbox.pictureTiers(layer.companion.id)[0] || null : null)
+          } catch (e) { console.warn(`[globe] layer ${layer.companion.id} failed:`, e) }
+        }
+      }
       else if (layer.kind === 'flow') await flow.setLayer(layer.def, want)
       else if (layer.kind === 'points') await points.setLayer(layer, want)
       else {
@@ -585,7 +599,7 @@ export function tilesFromUrl(scene, site = null) {
     get layers() { return mapbox ? [...shown] : on },
     get credits() {
       const layers = mapbox
-        ? (catalog || []).filter((l) => shown.has(l.id)).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
+        ? (catalog || []).filter((l) => shown.has(l.id)).flatMap((l) => [l, ...(l.companion ? [l.companion] : [])]).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
       return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers]
     },

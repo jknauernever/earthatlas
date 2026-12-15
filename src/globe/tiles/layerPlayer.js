@@ -32,8 +32,24 @@ export function createLayerPlayer({ earth, mapbox }) {
 
   const tell = () => { for (const fn of heard) fn() }
   const load = () => (mods ||= Promise.all([import('../../systems/tape.js'), import('../../systems/replay.js'), import('../../systems/tapeWarpGL.js'),
-    import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js'), import('../../systems/windField.js')])
-    .then(([tape, replay, warp, overlay, land, wind]) => ({ ...tape, ...replay, ...warp, buildLut: overlay.buildLut, ...land, loadGridField: wind.loadGridField })))
+    import('../../systems/scalarOverlay.js'), import('../../systems/landMask.js'), import('../../systems/windField.js'), import('../../systems/layerDefs.js')])
+    .then(([tape, replay, warp, overlay, land, wind, defs]) => ({ ...tape, ...replay, ...warp, buildLut: overlay.buildLut, ...land, loadGridField: wind.loadGridField, tierSees: defs.tierSees })))
+
+  // A layer steps aside where its companion draws (Precipitation under the US rain radar, as on /inmotion): the
+  // companion's coverage becomes the drawer's mask, in the land mask's own format (0.1 degree, one bit a cell).
+  function coverBits(tier) {
+    const COLS = 3600, ROWS = 1800, bits = new Uint8Array((COLS * ROWS) / 8)
+    const r0 = Math.max(0, Math.floor((90 - tier.north) * 10)), r1 = Math.min(ROWS - 1, Math.ceil((90 - tier.south) * 10))
+    const c0 = Math.max(0, Math.floor((tier.west + 180) * 10)), c1 = Math.min(COLS - 1, Math.ceil((tier.east + 180) * 10))
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      if (!lib.tierSees(tier, 90 - (r + 0.5) / 10, (c + 0.5) / 10 - 180)) continue
+      const i = r * COLS + c
+      bits[i >> 3] |= 0x80 >> (i & 7)
+    }
+    return bits
+  }
+  /** Is the companion on screen? On the curved screen by the map's zoom; on the globe by the finest tiles shown. */
+  const companionShowing = (tier) => (mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0) >= (tier.minzoom ?? 0)
 
   /** One layer at its tape's current time, the way ScalarOverlayLayer._drawTapeFrame does. False = frames not in yet. */
   function drawOne(e) {
@@ -43,7 +59,7 @@ export function createLayerPlayer({ earth, mapbox }) {
     if (!a) return false
     const b = j !== i && mix > 0 ? tape._bytes.get(j) : null
     gl.setLut(e.lut, e.lutKey)
-    gl.setMask(e.bits)
+    gl.setMask(e.yielding ? (e.cover ||= coverBits(e.yieldTier)) : e.bits)
     const m = tape.meta
     const texA = gl.frameTexture(i, a, m.nLon, m.nLat)
     const texB = b ? gl.frameTexture(j, b, m.nLon, m.nLat) : null
@@ -123,7 +139,23 @@ export function createLayerPlayer({ earth, mapbox }) {
     get lead() { return lead?.def || null },
     subscribe(fn) { heard.add(fn); return () => heard.delete(fn) },
     /** Step the clock from a frame loop that is not the page's own (a headset stops the page's while in VR). */
-    pump() { if (controller?.playing) controller._loop(performance.now()) },
+    pump() {
+      if (controller?.playing) controller._loop(performance.now())
+      let changed = false
+      for (const e of entries.values()) {
+        if (!e.yieldTier) continue
+        const now = e.on && companionShowing(e.yieldTier)
+        if (now !== !!e.yielding) { e.yielding = now; changed = true }
+      }
+      if (changed) draw()
+    },
+    /** Have a layer step aside wherever `tier` (its companion's coverage) is on screen. Null: never. */
+    setYield(id, tier) {
+      const e = entries.get(id)
+      if (!e || e.yieldTier === tier) return
+      e.yieldTier = tier; e.cover = null; e.yielding = false
+      draw()
+    },
     dispose() {
       gone = true; unsub?.(); controller?.destroy(); heard.clear()
       for (const e of entries.values()) e.gl.destroy()

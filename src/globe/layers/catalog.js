@@ -41,7 +41,7 @@ export function loadCatalog() {
     // loss (picture tiles), underground fungi (SPUN's tiles, colored by the map). Drawn by the same map here.
     // The rest of /inmotion: wind and currents (its particle drawer, tiles/flowLayers.js), active fires and
     // storms (a mesh of points each, tiles/pointLayers.js), emission sources (the map draws Climate TRACE's tiles).
-    const KINDS = { clouds: 'picture', rainRadar: 'picture', veg: 'picture', fungi: 'picture', emissions: 'picture', wind: 'flow', currents: 'flow', hotspots: 'points', storms: 'points' }
+    const KINDS = { clouds: 'picture', veg: 'picture', fungi: 'picture', emissions: 'picture', wind: 'flow', currents: 'flow', hotspots: 'points', storms: 'points' }
     const SUBS = { emissions: 'facilities, sized by yearly total · Climate TRACE' }
     for (const l of LAYERS.filter((d) => KINDS[d.id])) {
       const lg = l.stops && l.legend && l.legend.max > l.legend.min ? l.legend : null
@@ -52,6 +52,12 @@ export function loadCatalog() {
         legend: lg ? { min: lg.min, max: lg.max, ticks: lg.ticks || [], stops: l.stops, gradient: rampGradient(l.stops, lg.min, lg.max) } : null,
         def: l,
       })
+    }
+    // A companion has no button of its own on /inmotion: it is on exactly when its parent is (the US rain radar,
+    // which takes the map from Precipitation once zoomed in over the US). The same here: it rides on its parent.
+    for (const l of LAYERS.filter((d) => d.companionOf && d.kind === 'raster')) {
+      const parent = grids.find((g) => g.id === l.companionOf)
+      if (parent) parent.companion = { id: l.id, kind: 'picture', name: l.name, source: { name: l.sourceName, url: l.sourceUrl }, def: l }
     }
     const order = GROUPS.map((g) => g.id)
     grids.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))

@@ -42,7 +42,7 @@ export function loadCatalog() {
     // The rest of /inmotion: wind and currents (its particle drawer, tiles/flowLayers.js), active fires and
     // storms (a mesh of points each, tiles/pointLayers.js), emission sources (the map draws Climate TRACE's tiles).
     const KINDS = { clouds: 'picture', veg: 'picture', fungi: 'picture', emissions: 'picture', wind: 'flow', currents: 'flow', hotspots: 'points', storms: 'points' }
-    const SUBS = { emissions: 'facilities, sized by yearly total · Climate TRACE' }
+    const SUBS = { emissions: 'facilities, sized by one month · Climate TRACE' }
     for (const l of LAYERS.filter((d) => KINDS[d.id])) {
       const lg = l.stops && l.legend && l.legend.max > l.legend.min ? l.legend : null
       grids.push({

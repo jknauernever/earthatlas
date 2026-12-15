@@ -255,9 +255,10 @@ function mapboxPainter(styleId) {
     if (def.id === 'emissions') {
       // Climate TRACE's facilities exist only as map tiles (/inmotion reads them off its map to paint its canvas),
       // so the map draws them here: /inmotion's sector colors and its area-shows-emissions disc size, from each
-      // facility's yearly total in the tile (one twelfth of it, where /inmotion shows the month on its time bar).
+      // facility's estimate for one month, read out of the monthly series every facility carries in the tile
+      // (the newest published month at rest, the time bar's month while it is in the past: setTraceMonth below).
       const { loadTraceIndex, traceTileUrl, SECTOR_STYLE } = await import('../../systems/traceData.js')
-      await loadTraceIndex()
+      let index = await loadTraceIndex()
       // A dev machine can hold an old local index whose tiles are gone. Check one tile; if it is missing, use the
       // release the live site points at (the same pointer file /inmotion reads in production).
       let tiles = traceTileUrl()
@@ -267,12 +268,42 @@ function mapboxPainter(styleId) {
         const pointer = await fetch(`${cfg.blobBase.replace(/\/+$/, '')}/${cfg.pointer}`, { cache: 'no-cache' }).then((r) => r.json())
         tiles = `${window.location.origin}/api/trace-tiles?v=${encodeURIComponent(pointer.build)}${pointer.measures ? '&g=co2e_100yr' : ''}&z={z}&x={x}&y={y}`
         if (!(await probe(tiles))) throw new Error('Climate TRACE tiles are not reachable')
+        index = await fetch(pointer.index).then((r) => r.json()).catch(() => index)      // the months those tiles hold
       }
       await ready
       if (gone) return
       map.addSource('ea-trace', { type: 'vector', tiles: [tiles], minzoom: 0, maxzoom: 8 })
       const yearly = ['max', ['to-number', ['get', 'y'], 0], 0]
-      const radius = (zs) => ['min', ['case', ['to-boolean', ['get', 'b']], 95, 60], ['*', zs, ['+', 0.9, ['*', 0.0115, ['sqrt', ['/', yearly, 12]]]]]]
+      // One month of a facility's series, as a map expression: decodeMonth (traceData.js) is three base-36 digits,
+      // 0 = none, else (c % 900 + 100) x 10^(floor(c / 900) - 3) with c = code - 1. Months before the series
+      // starts or after it ends, and '---' (not reported), come out as 0 and are not drawn, as on /inmotion.
+      const ALPHA = '0123456789abcdefghijklmnopqrstuvwxyz'
+      const monthValue = (mi) => {
+        const at = ['*', 3, ['-', mi, ['to-number', ['get', 'm0'], 0]]]
+        const digit = (k) => ['index-of', ['downcase', ['slice', ['var', 's'], k, k + 1]], ALPHA]
+        return ['let', 's', ['case', ['<', at, 0], '', ['slice', ['to-string', ['get', 'm']], at, ['+', at, 3]]],
+          ['case', ['any', ['<', ['length', ['var', 's']], 3], ['<', digit(0), 0], ['<', digit(1), 0], ['<', digit(2), 0]], 0,
+            ['let', 'c', ['-', ['+', ['*', 1296, digit(0)], ['*', 36, digit(1)], digit(2)], 1],
+              ['case', ['<', ['var', 'c'], 0], 0, ['*', ['+', ['%', ['var', 'c'], 900], 100], ['^', 10, ['-', ['floor', ['/', ['var', 'c'], 900]], 3]]]]]]]
+      }
+      const months = index?.months || []
+      const radiusOf = (v) => (zs) => ['min', ['case', ['to-boolean', ['get', 'b']], 95, 60], ['*', zs, ['+', 0.9, ['*', 0.0115, ['sqrt', v]]]]]
+      let radius = radiusOf(['/', yearly, 12]), shownMonth = -1
+      paint.traceMonths = months
+      /** Show one month (an index into the release's months). Returns whether it changed. */
+      paint.setTraceMonth = (mi) => {
+        if (gone || !months.length || !map.getLayer('ea-trace')) return false
+        mi = Math.max(0, Math.min(months.length - 1, mi))
+        if (mi === shownMonth) return false
+        shownMonth = mi
+        const v = monthValue(mi), r = radiusOf(v)
+        map.setFilter('ea-trace', ['>', v, 0])
+        map.setPaintProperty('ea-trace', 'circle-radius', ['interpolate', ['exponential', 1.3], ['zoom'], 1.38, r(0.85), 7.28, r(4)])
+        map.setLayoutProperty('ea-trace', 'circle-sort-key', ['-', 0, v])
+        blocks.clear()
+        return true
+      }
+      paint.traceMonth = () => (shownMonth >= 0 ? months[shownMonth] : null)
       const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
       map.addLayer({ id: 'ea-trace', type: 'circle', source: 'ea-trace', 'source-layer': 'facilities', filter: ['>', yearly, 0],
         layout: { 'circle-sort-key': ['-', 0, yearly] },
@@ -282,6 +313,7 @@ function mapboxPainter(styleId) {
           'circle-opacity': 0.5, 'circle-blur': 0.35,
         } }, firstSymbol)
       pictures.set(def.id, { ids: ['ea-trace'] })
+      if (months.length) paint.setTraceMonth(months.length - 1)
       return
     }
     const payload = await def.load()
@@ -617,10 +649,17 @@ export function tilesFromUrl(scene, site = null) {
   let timedAt = 0
   const pumpTimed = () => {
     const now = performance.now()
-    if (!timed.size || now - timedAt < 250) return
+    if ((!timed.size && !shown.has('emissions')) || now - timedAt < 250) return
     const c = player.controller, live = !c || c.atLive, playing = !!c?.playing
     if (playing && now - timedAt < 1500) return
     timedAt = now
+    if (shown.has('emissions') && mapbox.traceMonths?.length) {
+      // /inmotion: the newest published month at rest; the time bar's month while another layer's clock is in the past
+      const ms = mapbox.traceMonths
+      let mi = ms.length - 1
+      if (!live) { const d = new Date(c.t); mi = (d.getUTCFullYear() - Number(ms[0].slice(0, 4))) * 12 + d.getUTCMonth() - (Number(ms[0].slice(5, 7)) - 1) }
+      if (mapbox.setTraceMonth(mi)) { earth.setPainters(earth.painters); tell() }
+    }
     for (const [id, parent] of timed) {
       const r = mapbox.pictureTime(id, c?.t ?? Date.now(), live, playing)
       if (!r) continue

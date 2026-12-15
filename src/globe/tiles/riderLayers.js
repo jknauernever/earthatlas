@@ -5,6 +5,7 @@
  *                    densities, shown only at the newest data and not over the ground-level view.
  *   Methane          Carbon Mapper observed sources and UNEP MARS detected sources (methanePlumesOverlay.js).
  *   Carbon dioxide   Carbon Mapper observed sources.
+ *   Storms           each storm's cone, tracks, watches and wind field (stormsOverlay.js).
  *
  * /inmotion paints these on flat canvases over its map. Here the websites' map draws them itself (shapes and
  * circles from the same data, in the same colors), so they are part of every tile it paints for the globe, the
@@ -24,7 +25,7 @@ const GAS = [   // /inmotion's GAS_SOURCE_DEFS (SystemsApp.jsx)
   { id: 'methane', key: 'methanemars', dataset: 'mars-sources', expectKind: 'mars-sources', color: '34,211,238', text: 'UNEP MARS', url: 'https://methanedata.unep.org/' },
   { id: 'co2', key: 'co2plumes', dataset: 'co2-plumes', expectKind: 'co2-sources', color: '163,230,53', text: 'Carbon Mapper', url: 'https://carbonmapper.org/' },
 ]
-export const RIDER_PARENTS = new Set(['smoke', ...GAS.map((g) => g.id)])
+export const RIDER_PARENTS = new Set(['smoke', 'storms', ...GAS.map((g) => g.id)])
 
 async function smokePlumes(layer) {
   const fc = await fetch('/api/hms-smoke').then((r) => { if (!r.ok) throw new Error(`hms ${r.status}`); return r.json() })
@@ -63,6 +64,39 @@ async function gasSources(layer) {
   return out
 }
 
+/**
+ * A storm's shapes, as /inmotion's StormsOverlay draws them under the storm's disc: the forecast cone (soft fill,
+ * dashed edge), coastal watches and warnings, the past track colored by the stage it was in, the dashed forecast
+ * track, and the measured wind-field shells. They are today's advisory, so they show at the newest data only.
+ */
+async function stormShapes(layer) {
+  const [{ events }, so] = await Promise.all([layer.def.load(), import('../../systems/stormsOverlay.js')])
+  const feats = []
+  const line = (coords, props) => { if (coords?.length > 1) feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: props }) }
+  for (const s of events) {
+    const color = so.stageColor(s.type, s.cat ?? 0)
+    for (const ring of s.cone || []) if (ring?.length > 2) feats.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { part: 'cone', c: color } })
+    for (const w of s.watches || []) for (const l of w.lines || []) line(l, { part: 'watch', c: w.code === 'TWR' || w.code === 'HWR' ? 'rgb(255,70,70)' : 'rgb(255,170,40)' })
+    for (const seg of s.past_track || []) for (const l of seg.lines || []) line(l, { part: 'past', c: so.stageColor(seg.type, seg.cat || 0), w: 1.4 + (seg.cat || 0) * 0.55 })
+    for (const l of s.forecast_track || []) line(l, { part: 'ahead', c: color })
+    for (const sh of s.wind_field || []) for (const ring of sh.rings || []) if (ring?.length > 2) feats.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { part: 'shell', c: so.windColor(sh.kt) } })
+  }
+  const is = (part) => ['==', ['get', 'part'], part]
+  return [{
+    key: 'stormshapes', liveOnly: true, count: feats.length, name: null,
+    data: { type: 'FeatureCollection', features: feats },
+    layers: [
+      { type: 'fill', filter: is('cone'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.12 } },
+      { type: 'line', filter: is('cone'), paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.45, 'line-width': 1, 'line-dasharray': [4, 4] } },
+      { type: 'fill', filter: is('shell'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.14 } },
+      { type: 'line', filter: is('shell'), paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.7, 'line-width': 1.2 } },
+      { type: 'line', filter: is('watch'), layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.95, 'line-width': 3 } },
+      { type: 'line', filter: is('past'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.9, 'line-width': ['get', 'w'] } },
+      { type: 'line', filter: is('ahead'), paint: { 'line-color': ['get', 'c'], 'line-opacity': 0.7, 'line-width': 1.8, 'line-dasharray': [3.9, 3.3] } },
+    ],
+  }]
+}
+
 export function createRiderLayers({ earth, mapbox, player }) {
   const entries = new Map()       // parent layer id → { riders, on }
   let gone = false
@@ -82,7 +116,7 @@ export function createRiderLayers({ earth, mapbox, player }) {
       if (!RIDER_PARENTS.has(layer.id)) return
       let e = entries.get(layer.id)
       if (!e && on) {
-        const riders = await (layer.id === 'smoke' ? smokePlumes(layer) : gasSources(layer))
+        const riders = await (layer.id === 'smoke' ? smokePlumes(layer) : layer.id === 'storms' ? stormShapes(layer) : gasSources(layer))
         if (gone) return
         for (const r of riders) await mapbox.addGeo(r.key, r.data, r.layers)
         if (gone) return
@@ -93,7 +127,7 @@ export function createRiderLayers({ earth, mapbox, player }) {
       sync(e)
     },
     count: (key) => { for (const e of entries.values()) for (const r of e.riders) if (r.key === key) return r.shown ? r.count : 0; return 0 },
-    credits: () => [...entries.values()].flatMap((e) => e.riders.filter((r) => r.shown && r.count).map((r) => ({ name: r.name, text: r.text, url: r.url }))),
+    credits: () => [...entries.values()].flatMap((e) => e.riders.filter((r) => r.shown && r.count && r.name).map((r) => ({ name: r.name, text: r.text, url: r.url }))),
     pump() { for (const e of entries.values()) sync(e) },
     dispose() { gone = true; entries.clear() },
   }

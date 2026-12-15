@@ -660,7 +660,10 @@ export function tilesFromUrl(scene, site = null) {
         }
       }
       else if (layer.kind === 'flow') await flow.setLayer(layer.def, want)
-      else if (layer.kind === 'points') await points.setLayer(layer, want)
+      else if (layer.kind === 'points') {
+        await points.setLayer(layer, want)
+        try { await riders.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: shapes failed:`, e) }
+      }
       else {
         await mapbox.setLayer(layer, want)
         if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it

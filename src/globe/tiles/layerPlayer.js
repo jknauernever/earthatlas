@@ -143,6 +143,8 @@ export function createLayerPlayer({ earth, mapbox }) {
       draw()
     },
     get controller() { return controller },
+    /** A layer's history tape, once it has been switched on (bird flight reads its direction bands). */
+    tapeOf: (id) => entries.get(id)?.tape || null,
     /** The layer whose history sets the clock's range, for the time bar's source line. */
     get lead() { return lead?.def || null },
     subscribe(fn) { heard.add(fn); return () => heard.delete(fn) },

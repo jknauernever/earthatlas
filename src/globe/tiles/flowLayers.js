@@ -171,21 +171,24 @@ export function createFlowLayers({ earth }) {
 
   return {
     /** Switch a /inmotion vector layer (wind, currents) on or off. Resolves when its field is loaded and moving. */
-    async setLayer(def, on) {
+    async setLayer(def, on, custom = null) {
       let e = entries.get(def.id)
       if (!e && on) {
         const { WindowParticles, loadGridField } = await load()
-        const field = await loadGridField(def.dataset, def.expectKind)
+        // `custom`: a field that is not a file of its own (bird flight rides in the migration layer's history
+        // frames) with the drawing options /inmotion gives it: { field, opts, follow(layer) → stop }.
+        const field = custom ? custom.field : await loadGridField(def.dataset, def.expectKind)
         if (gone) return
         if (!shown) { if (screen) aimScreen(screen); else aim(view()) }
         const canvas = document.createElement('canvas')
         Object.defineProperty(canvas, 'clientWidth', { value: css })      // never in the page, so it has no layout size
         Object.defineProperty(canvas, 'clientHeight', { value: css })
-        const layer = new WindowParticles(map, canvas, field, { count: COUNT, colorStops: def.stops, ...def.vector })
+        const layer = new WindowParticles(map, canvas, field, { count: COUNT, colorStops: def.stops, ...def.vector, ...(custom?.opts || {}) })
         // Stepped from pump() below, never faster than EVERY_MS. On a fast display the drawer's own loop fades
         // the trails in steps too small for an 8-bit picture, and they stop fading: a gray mark is left behind.
         layer._stopLoop?.()
         entries.set(def.id, e = { def, layer, canvas, on: false })
+        custom?.follow?.(layer)
       }
       if (!e) return
       e.on = on

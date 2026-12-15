@@ -629,6 +629,26 @@ export function tilesFromUrl(scene, site = null) {
         await player.setLayer(layer.def, want)
         // its companion (the US rain radar) rides along, and the grid steps aside where the companion draws
         if (layer.def.ground) { try { await ground.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: zoomed-in detail failed:`, e) } }
+        // Bird migration: flying-bird sprites follow the radar-measured direction in the same history frames
+        // (/inmotion's `flight`), drawn by its own particle drawer and kept in step with the time bar.
+        if (layer.def.flight) {
+          try {
+            const fid = `${layer.id}:flight`
+            if (!want) await flow.setLayer({ id: fid }, false)
+            else {
+              const tape = player.tapeOf(layer.id)
+              if (tape?.extraBands) {
+                const { TapeVectorField } = await import('../../systems/flightField.js')
+                const f = layer.def.flight, field = new TapeVectorField({ tape, toValue: layer.def.toValue, minValue: f.minMtr })
+                let last = 0
+                await flow.setLayer({ id: fid, stops: f.stops, vector: f.vector }, true, {
+                  field, opts: { countByCoverage: true, coverageBoost: f.coverageBoost, glyph: f.glyph },
+                  follow: (pl) => player.subscribe(() => { const now = performance.now(); if (now - last > 250 && field.ready()) { last = now; pl.resample() } }),
+                })
+              }
+            }
+          } catch (e) { console.warn(`[globe] ${layer.id}: flight failed:`, e) }
+        }
         try { await riders.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: observed overlay failed:`, e) }
         if (layer.companion) {
           try {
@@ -655,6 +675,17 @@ export function tilesFromUrl(scene, site = null) {
     window.history.replaceState(window.history.state, '', url)
     tell()
   }
+  // A switch the viewer presses. /inmotion's rule on a turn-on (SystemsApp.jsx, toggleLayer): a wind-carried layer
+  // (smoke, dust, PM2.5, carbon monoxide) also lights Wind, whose streaks show what is carrying it; fires and
+  // wildfire smoke bring each other, and Wind. Each then switches off on its own. A layer named in the address
+  // comes on alone, as there.
+  const userSet = async (id, want) => {
+    await setLayer(id, want)
+    if (!want || !shown.has(id)) return
+    const def = catalog?.find((l) => l.id === id)?.def
+    const also = [...(def?.flow ? ['wind'] : []), ...(id === 'hotspots' ? ['smoke', 'wind'] : []), ...(id === 'smoke' ? ['hotspots'] : [])]
+    for (const other of also) if (!shown.has(other)) await setLayer(other, true)
+  }
   const ready = mapbox
     ? import('../layers/catalog.js').then(({ loadCatalog }) => loadCatalog()).then(async (list) => {
         catalog = list; tell()
@@ -674,7 +705,7 @@ export function tilesFromUrl(scene, site = null) {
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),
     isLoading: (id) => loading.has(id),
-    setLayer,
+    setLayer: userSet,
     subscribe(fn) { heard.add(fn); return () => heard.delete(fn) },
     get layers() { return mapbox ? [...shown] : on },
     get credits() {

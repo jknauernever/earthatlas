@@ -373,7 +373,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
    * the words along the front of the dome: grown where it stood, it ran down over the title, date and legend.
    */
   const LABELS_TOP = 3.5 + 11 + 2
-  const elNow = () => (inside ? view.el : Math.min(88, Math.max(view.el, LABELS_TOP + view.size / 2)))
+  let tagLift = 0             // degrees the outside globe rises to leave room for the info tag beneath it
+  const elNow = () => (inside ? view.el : Math.min(88, Math.max(view.el, LABELS_TOP + tagLift + view.size / 2)))
   // ─── The even zoom of the inside view ─────────────────────────────────────
   const TELE_AT = 2.5
   /** The widest angle from the place in focus to anywhere on the dome. */
@@ -688,6 +689,9 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   /** Keep the selection's label beside its marker as the globe turns; hide it when the marker goes around the back. */
   let tagOn = false
   function placeTag() {
+    // outside, the tag sits upright at the front, under the globe, and the globe rises to make room for it
+    const lift = selected && !inside ? TAG.height + 2 : 0
+    if (lift !== tagLift) { tagLift = lift; placeGlobe(); dirty = true }
     if (!selected) return
     const local = globeScene.directionOf(selected.id, _m)
     if (!local) { tag.mesh.visible = false; leader.visible = false; return }
@@ -707,16 +711,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     const lowest = BAND.el + BAND.height + TAG.height / 2, highest = Math.max(lowest, 72 - TAG.height / 2)
     let tagEl = clamp(TAG.height > 20 ? el : el + 9, lowest, highest)
     let tagAz = az + (TAG.width / 2 + 5) / Math.max(0.35, Math.cos(tagEl * RAD))
-    if (!inside) {
-      // beside the globe, not over it: low on the dome where words read upright, and just far enough to the
-      // right that the tag clears the globe's edge
-      const need = Math.cos(Math.min(Math.PI, (view.size / 2 + TAG.width / 2 + 3) * RAD))
-      tagEl = lowest + 5                                   // clear of the legend below it
-      for (let off = 0; off <= 170; off += 2) {
-        tagAz = view.az + off
-        if (dirOf(tagAz, tagEl, _c).dot(_g) <= need) break
-      }
-    }
+    if (!inside) { tagAz = view.az; tagEl = LABELS_TOP + TAG.height / 2 }   // at the front, between the words and the globe
     dirOf(tagAz, tagEl, _c)
     uprightAt(_c, tag.mesh.quaternion)
     // the leader runs from the marker to the label's near bottom corner

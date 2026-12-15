@@ -23,8 +23,8 @@ import { usePlayback } from '../components/timebar/usePlayback.js'
 import { timeLabel } from '../components/timebar/timeLabel.js'
 import MapSheet from '../components/MapSheet.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
-import { DatasetRow, PanelGroup, SourcesFooter } from '../components/panel/index.js'
-import { byGroup } from './layers/catalog.js'
+import { DatasetRow, SourcesFooter } from '../components/panel/index.js'
+import CatalogRows from './CatalogRows.jsx'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { GlobeScene } from './scene/GlobeScene.js'
 import { createScreenOutput } from './outputs/screen.js'
@@ -335,23 +335,7 @@ export default function ScreenView({ layer, site = null }) {
                 circle for its details and a link to the original record.
               </>
             )} />
-          {proof?.catalog && byGroup(proof.catalog).map((g) => (
-            <PanelGroup key={g.id} title={g.label}>
-              {g.layers.map((l) => (
-                <DatasetRow key={l.id} storageKey={`globe.layer.${l.id}`} name={l.name} sub={l.sub} hue={l.hue}
-                  icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: l.iconSvg }} />}
-                  on={proof.isOn(l.id)} disabled={proof.isLoading(l.id)} onToggle={() => proof.setLayer(l.id, !proof.isOn(l.id))}
-                  status={proof.isLoading(l.id) ? <div className={s.status}>Loading…</div> : null}
-                  legend={(
-                    <div className={s.legend}>
-                      {l.legend && <><div className={s.legendBar} style={{ background: l.legend.gradient }} />
-                        <div className={s.legendScale}>{l.legend.ticks.map((t) => <span key={t}>{t}</span>)}</div></>}
-                      <div className={s.legendNote}>Source: <a href={l.source.url} target="_blank" rel="noopener noreferrer">{l.source.name}</a></div>
-                    </div>
-                  )} />
-              ))}
-            </PanelGroup>
-          ))}
+          <CatalogRows proof={proof} styles={s} />
           <SourcesFooter basemap={false}
             sections={[
               { heading: d.title, sources: [{ name: d.credit.text, href: d.credit.url,

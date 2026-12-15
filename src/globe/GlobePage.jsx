@@ -43,14 +43,6 @@ export default function GlobePage({ output }) {
     )
   }
   if (output === 'lab') return <LabPage layer={layer} />
-  if (output === 'dome' && site) {
-    return (
-      <Plain title="Not built yet">
-        <p>The dome view for <code>/{subsite}</code> is not built yet.</p>
-        <p><a href={`/${subsite}/vr`}>Open /{subsite}/vr</a></p>
-      </Plain>
-    )
-  }
-  if (output === 'dome') return <DomeView layer={layer} />
+  if (output === 'dome') return <DomeView layer={layer} site={site} />
   return <ScreenView layer={layer} site={site} />
 }

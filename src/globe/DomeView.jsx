@@ -23,6 +23,10 @@ import { createDomeOutput, DEFAULTS, LENSES, PRESETS } from './outputs/dome.js'
 import { capFeatures } from './contract/features.js'
 import { useUnlisted } from './useUnlisted.js'
 import s from './Globe.module.css'
+import MapSheet from '../components/MapSheet.jsx'
+import { DatasetRow } from '../components/panel/index.js'
+import CatalogRows from './CatalogRows.jsx'
+import { rampColor } from './contract/features.js'
 import { tilesFromUrl } from './tiles/proofLayers.js'
 
 const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
@@ -37,6 +41,8 @@ export const KEYS = [
   ['+  −', 'Zoom in or out'],
   ['Page Up / Page Down', 'Raise or lower the place in focus on the dome'],
   ['N  P', 'Next or previous significant item'],
+  ['Click', 'Select an item, or read the layers at that place'],
+  ['L', 'Show or hide the layer list'],
   ['Esc', 'Clear the selection'],
   ['R', 'Slow rotation on or off'],
   ['Space', 'Play or pause'],
@@ -67,10 +73,10 @@ function readOptions() {
     play: on('play'), loop: on('loop'), rotate: on('rotate') }
 }
 
-export default function DomeView({ layer }) {
+export default function DomeView({ layer, site = null }) {
   const d = layer.descriptor
   const [options] = useState(readOptions)
-  useUnlisted(`${d.title} on the dome${options.preview ? ' (preview)' : ''} | EarthAtlas`)
+  useUnlisted(`${site ? site.title : d.title} on the dome${options.preview ? ' (preview)' : ''} | EarthAtlas`)
   const holder = useRef(null)
   const sceneRef = useRef(null)
   const outputRef = useRef(null)
@@ -80,25 +86,37 @@ export default function DomeView({ layer }) {
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
   const [proof, setProof] = useState(null)
+  const [, setLayerTick] = useState(0)
+  const [pointsOn, setPointsOn] = useState(site ? site.pointsOn : true)
+  const [layersOpen, setLayersOpen] = useState(!!site)
 
   useEffect(() => {
     const scene = new GlobeScene()
     scene.setLayer(d)
-    const proof = tilesFromUrl(scene)                 // ?earth=tiles: the tiled-Earth proof
+    const proof = tilesFromUrl(scene, site)                 // ?earth=tiles: the tiled-Earth proof
     setProof(proof)
+    proof?.subscribe(() => setLayerTick((n) => n + 1))
+    // the layers keep the dome's time: its clock plays and scrubs them, as the time bar does on the web
+    const follow = setInterval(() => {
+      const rc = proof?.player?.controller, clock = outputRef.current?.clock
+      if (!rc || !clock) return
+      if (clock.live) { if (!rc.atLive) rc.toLive() } else rc.seek(clock.t)
+    }, 200)
     sceneRef.current = scene
     const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
       hooks: { onSession: (on) => setInVR(on),
         // a pinch or trigger off any marker: what the layers that are on show there, as the tag
         onPlace: (lon, lat, reach) => proof?.readAt?.(lon, lat, reach).then((card) => outputRef.current?.select(card, false)) } })
     outputRef.current = output
+    if (import.meta.env.DEV) window.__eaGlobe = { scene, output, proof }   // for checks from the console
     let alive = true
     const check = () => output.supported().then((ok) => { if (alive) setCanVR(ok) })
     check()
     navigator.xr?.addEventListener?.('devicechange', check)
     if (import.meta.env.DEV) window.__eaDome = { scene, output }   // for checks from the console
-    return () => { alive = false; proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
-  }, [d, options])
+    return () => { alive = false; clearInterval(follow); proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
+  }, [d, options, site])
+  useEffect(() => { sceneRef.current?.setLayerVisible(pointsOn) }, [pointsOn, proof])
 
   // Load, then reload on the layer's interval while the dome is showing now.
   const load = useCallback(async (announce, signal) => {
@@ -142,6 +160,7 @@ export default function DomeView({ layer }) {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return
       if (ev.key === '?' || ev.key === 'h' || ev.key === 'H') setHelp((v) => !v)
       else if (ev.key === 'f' || ev.key === 'F') fullScreen()
+      else if (ev.key === 'l' || ev.key === 'L') { setLayersOpen((v) => !v); setChrome(true) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -163,11 +182,23 @@ export default function DomeView({ layer }) {
     <div className={s.dome} style={{ cursor: show || options.preview ? undefined : 'none' }}>
       <div ref={holder} className={s.stage} />
       {inVR && <div className={s.inVR}>Showing in the headset. Squeeze both grips for a second to leave VR. With bare hands, pinch Leave VR on the panel to your left.</div>}
+      {!inVR && show && layersOpen && proof?.catalog && (
+        // the presenter's layer list: the same rows as the web page, there with the rest of the furniture
+        <MapSheet title={site ? site.title : d.title} className={s.panel} desktopCollapsible={false} summary="Layers on the dome">
+          <div className={s.panelBody}>
+            <DatasetRow storageKey={`globe.dome.${d.id}`} name={d.title} sub="Circles on the globe" hue={rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2)}
+              icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>}
+              on={pointsOn} onToggle={() => setPointsOn((v) => !v)} />
+            <CatalogRows proof={proof} styles={s} />
+          </div>
+        </MapSheet>
+      )}
       {!inVR && (
         <div className={`${s.domeChrome} ${show ? '' : s.domeChromeOff}`}>
           <div className={s.domeBar}>
             <a href={`/${d.id}/lab`}>Test hub</a>
             <button type="button" onClick={() => setHelp((v) => !v)}>{help ? 'Hide keys' : 'Keys'}</button>
+            {proof?.catalog && <button type="button" onClick={() => setLayersOpen((v) => !v)}>{layersOpen ? 'Hide layers' : 'Layers'}</button>}
             <button type="button" onClick={() => outputRef.current?.actions.north()}>North up</button>
             <button type="button" onClick={fullScreen}>Full screen</button>
             {options.preview && canVR && <button type="button" className={s.domeVR} onClick={enterVR}>Enter VR</button>}

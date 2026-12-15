@@ -508,7 +508,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     _c.copy(_m).normalize()                                                   // the direction to it from the dome's center
     // outside: on the near side of the globe. inside: above the dome's edge.
     const facing = inside ? _c.y - 0.04 : -_n.copy(_m).sub(globe.position).normalize().dot(_c) - 0.12
-    const on = facing > 0 && globeScene.ring.visible
+    const on = facing > 0 && (globeScene.ring.visible || !!selected.reading)   // a reading has no marker to ring
     tag.mesh.visible = on; leader.visible = on
     if (!on) return
     _m.normalize()
@@ -675,7 +675,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const onDown = (ev) => {
     if (renderer.xr.isPresenting) return
     const d0 = ev.shiftKey || ev.button === 2 ? null : domeDirAt(ev, _d1)
-    if (d0) grab = { dir: d0.clone() }
+    if (d0) grab = { dir: d0.clone(), x: ev.clientX, y: ev.clientY, at: performance.now() }
     else if (pv) drag = { x: ev.clientX, y: ev.clientY }
     else return
     el.setPointerCapture?.(ev.pointerId); el.style.cursor = 'grabbing'
@@ -700,7 +700,14 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     drag.x = ev.clientX; drag.y = ev.clientY
   }
   const idleCursor = pv ? 'grab' : ''                  // the projector page keeps its hidden pointer
-  const onUp = () => { drag = null; grab = null; el.style.cursor = idleCursor }
+  const onUp = (ev) => {
+    // a click that did not drag: the marker there, or what the layers show at that place
+    if (grab && ev && Math.hypot(ev.clientX - grab.x, ev.clientY - grab.y) <= 6 && performance.now() - grab.at < 600) {
+      const dir = domeDirAt(ev, _d1)
+      if (dir) pickDome(dir)
+    }
+    drag = null; grab = null; el.style.cursor = idleCursor
+  }
   const onWheel = (ev) => {
     ev.preventDefault()
     if (pv && ev.shiftKey) { pv.camera.fov = clamp(pv.camera.fov + (ev.deltaY || ev.deltaX) * 0.05, 35, 110); pv.camera.updateProjectionMatrix(); return }
@@ -796,15 +803,20 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     out.copy(_vo).addScaledVector(dir, -bq + Math.sqrt(disc)).normalize()   // the far crossing: you are inside it
     return out.y < -0.02 ? null : out
   }
+  /** Select what lies along a direction from the dome's center: a marker, else a reading of the layers at that place. */
+  function pickDome(dir) {
+    _pickRay.origin.set(0, 0, 0); _pickRay.direction.copy(dir)
+    const r = Math.abs(globe.scale.y)
+    const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
+    if (f) { select(f); return true }
+    const place = hooks.onPlace && globeScene.placeAt(_pickRay)
+    if (place) hooks.onPlace(place.lon, place.lat, inside ? Math.max(0.15, 0.6 / view.zoom) : 0.6)
+    return !!place
+  }
   /** Select the quake a ray from the hand lands on, where it meets the dome. */
   function vrPick(origin, dir) {
     if (!vrDomeDir(origin, dir, _vp)) return
-    _pickRay.origin.set(0, 0, 0); _pickRay.direction.copy(_vp)
-    const r = Math.abs(globe.scale.y)
-    const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
-    if (f) { select(f); vrGestured(); return }
-    const place = hooks.onPlace && globeScene.placeAt(_pickRay)   // not a marker: a reading of the layers at that place
-    if (place) { hooks.onPlace(place.lon, place.lat, 0.6); vrGestured() }
+    if (pickDome(_vp)) vrGestured()
   }
   function vrGestured() { if (vr.hint) { vr.hint = false; drawVrPanel() } }
   function vrMark(point) {

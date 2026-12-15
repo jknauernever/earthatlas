@@ -40,6 +40,7 @@ const INSIDE_RADIUS = 3                               // metres: the inside view
 const INSIDE_HEIGHT = 1.4
 const HEADSET_PX_PER_RAD = 1150                       // about 20 pixels a degree: what a Quest-class display shows
 const INSIDE_DRAG = 1.6                               // radians the world turns per metre a gripping hand moves
+const CLOSE_DRAG = 0.75                              // inside, a drag slows by zoom to this power: under 1, so a sweep moves more of the view the closer you are (Josh, 15 Dec 2026)
 const DRAG_GAIN = 3                                   // a held grip or trigger moves the Earth this many times the hand's own travel (Josh, 10 Dec 2026: much faster)
 const EYE_HEIGHT = 1.5                               // used only when the headset offers no floor-level space
 const PICK_TOLERANCE = 0.035                          // globe radii: about a centimetre at the default size
@@ -838,7 +839,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
         if (len > 1e-5) {
           if (len > 0.002) globeScene.tiles?.hold()
           _axis.crossVectors(_n, _d).normalize()
-          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, (inside ? (len * INSIDE_DRAG) / zoom : len / globe.scale.x) * DRAG_GAIN))
+          globe.quaternion.premultiply(_q.setFromAxisAngle(_axis, (inside ? (len * INSIDE_DRAG) / Math.pow(Math.max(1, zoom), CLOSE_DRAG) : len / globe.scale.x) * DRAG_GAIN))
         }
         h.prev.copy(h.point)
       }

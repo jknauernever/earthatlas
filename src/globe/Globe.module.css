@@ -68,6 +68,7 @@
 .legendSizes i { display: inline-block; border-radius: 50%; border: 2px solid; flex: none; }
 .legendSizes span { margin-left: 4px; }
 .legendNote { font-size: 11.5px; color: rgba(255, 255, 255, 0.6); margin-top: 6px; }
+.legendNote a { color: rgba(255, 255, 255, 0.85); }
 
 /* ─── Selected item ──────────────────────────────────────────────────────── */
 .card {

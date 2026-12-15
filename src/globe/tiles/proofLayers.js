@@ -98,6 +98,7 @@ function mapboxPainter(styleId) {
     map.on('webglcontextlost', () => { stats.error = 'graphics context lost' })
     stats.stage = 'loading style'
     await new Promise((res) => map.once('load', res))
+    baseSources = Object.keys(map.getStyle()?.sources || {})
     stats.stage = 'ready'
     return el
   })()
@@ -124,15 +125,20 @@ function mapboxPainter(styleId) {
     const t0 = performance.now()
     const look = setInterval(() => {
       if (!packs.size) return
+      if (lastRender <= t0) { calm = 0; return }             // not drawn at this place yet: nothing on the canvas is this block
       calm = map.loaded() && map.areTilesLoaded() ? calm + 1 : 0
-      // everything in, or nothing has arrived or been asked for in a second (a source with no tile here never reports loaded)
-      if (calm >= 2 || (performance.now() - Math.max(t0, lastData) > 1000)) end(false)
+      // everything in; or the map's own photos and labels are in and nothing has arrived or been asked for in a
+      // second (a website's source with no tile here never reports loaded)
+      const quiet = performance.now() - Math.max(t0, lastData, lastRenderAsk) > 1000 && baseSources.every((id) => map.isSourceLoaded(id))
+      if (calm >= 2 || quiet) end(false)
     }, 120)
     map.once('idle', () => end(false))
   })
   const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
   const asks = []                   // readings asked for by a click, each a promise; tile drawing waits for them
   let active = Promise.resolve()    // the block being drawn now
+  let baseSources = []              // the base map's own sources (its photos and labels)
+  let lastRenderAsk = 0
   let lastData = 0                  // when the map last asked for or received data
   let cutNow = null                 // ends the wait of the block being drawn, for a reading
   const late = new Map()            // block key → times it was copied before everything had loaded (a website's slow photo tiles)
@@ -536,7 +542,8 @@ function mapboxPainter(styleId) {
       const look = setInterval(() => {
         const ids = Object.keys(map.getStyle()?.sources || {}).filter((id) => /^(sl-|fhab)/.test(id))
         const now = performance.now()
-        if (ids.every((id) => map.isSourceLoaded(id)) || (now - t0 > 250 && now - lastData > 450) || now - t0 > 3000) { clearInterval(look); res() }
+        const drawn = lastRender > t0                      // the map has drawn at the clicked place
+        if ((drawn && (ids.every((id) => map.isSourceLoaded(id)) || (now - t0 > 250 && now - lastData > 450))) || now - t0 > 3000) { clearInterval(look); res() }
       }, 80)
     })
     const q = (async () => {

@@ -49,7 +49,7 @@ async function gasSources(layer) {
     const now = Date.now()
     const rows = [...(j.sources || [])].sort((a, b) => (a[4] || 0) - (b[4] || 0))        // newest last, so it draws on top
     out.push({
-      key: g.key, liveOnly: false, count: rows.length, name: layer.id === 'co2' ? 'Observed CO₂ sources' : 'Observed methane sources', text: g.text, url: g.url,
+      key: g.key, liveOnly: false, count: rows.length, name: layer.id === 'co2' ? 'Observed CO₂ sources' : g.key === 'methanemars' ? 'Detected methane sources' : 'Observed methane sources', text: g.text, url: g.url,
       data: { type: 'FeatureCollection', features: rows.filter((r) => Number.isFinite(r[0]) && Number.isFinite(r[1])).map((r) => {
         const age = now - (r[4] || 0)
         return { type: 'Feature', geometry: { type: 'Point', coordinates: [r[1], r[0]] },

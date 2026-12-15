@@ -227,6 +227,7 @@ function mapboxPainter(styleId) {
       paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'c'], 'circle-opacity': ['get', 'a'], 'circle-blur': glow ? 0.85 : 0.1,
         'circle-stroke-width': glow ? 0 : 1.5, 'circle-stroke-color': '#ffffff', 'circle-stroke-opacity': glow ? 0 : 0.7 } }, firstSymbol)
   }
+  paint.setPoints = (layerId, geojson) => { if (!gone) map?.getSource(`ea-pts-${layerId}`)?.setData(geojson) }
   paint.showPoints = (id, on) => { if (on) pointsOn.add(id); else pointsOn.delete(id); if (!gone) ready.then(() => { if (!gone) syncPoints(id) }) }
   paint.redrawWhole = null                                                       // set by the curved screen while it has the map
   /**
@@ -550,7 +551,7 @@ export function tilesFromUrl(scene, site = null) {
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
-  const points = mapbox ? createPointLayers({ scene, mapbox }) : null     // fires and storms: one mesh each on the globe
+  const points = mapbox ? createPointLayers({ scene, mapbox, earth, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null     // fires and storms: one mesh each on the globe
   const ground = mapbox ? createGroundLayers({ earth, mapbox, player }) : null   // the finer regional grid some layers switch to zoomed in
   if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
   let alive = true

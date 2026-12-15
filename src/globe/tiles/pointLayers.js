@@ -77,9 +77,9 @@ function build(items, glow) {
 const rgb = (css) => css.replace(/rgba\(([^,]+),([^,]+),([^,]+),[^)]+\)/, 'rgb($1,$2,$3)')   // a color without its alpha
 
 /** Active fires: /inmotion's clusters, strongest first, sized and lit by radiative power as its `ping` style says. */
-async function fires(def) {
-  const { events } = await def.load()
-  const p = def.ping, cap = HEADSET ? 2200 : p.maxRender
+async function fires(def, given = null, maxRender = null) {
+  const events = given || (await def.load()).events
+  const p = def.ping, cap = HEADSET ? 2200 : (maxRender ?? p.maxRender)
   return {
     glow: true,
     items: [...events].sort((a, b) => (b.frps || b.frp || 0) - (a.frps || a.frp || 0)).slice(0, cap).map((e) => {
@@ -108,9 +108,66 @@ async function storms(def) {
 const BUILDERS = { hotspots: fires, storms }
 export const POINT_LAYER_IDS = Object.keys(BUILDERS)
 
-export function createPointLayers({ scene, mapbox }) {
+export function createPointLayers({ scene, mapbox, earth = null, zoomNow = () => 0 }) {
   const entries = new Map()       // layer id → { mesh, uSize, on }
   let gone = false
+
+  // ─── Finer data as you zoom in (/inmotion's `variants`: fires go from 0.5 degree clusters to 0.25 past zoom
+  // 4.5 and about 5 km past 6.5, so a fire resolves into its shape). /inmotion draws the strongest in view;
+  // on a globe that is the strongest around the place you are looking at, rebuilt as the view moves on.
+  const NEAR = [Math.PI, 0.45, 0.2]                       // how far round from the gaze point each step reaches (radians)
+  const _eye = new THREE.Vector3(), _at = new THREE.Vector3(), _v = new THREE.Vector3()
+  function gazePoint(out) {
+    if (!earth?.eye) return false
+    _eye.copy(earth.eye)
+    const r = _eye.length()
+    if (!earth.hasGaze) { if (r <= 1) return false; out.copy(_eye).normalize(); return true }
+    const g = earth.gaze, b = _eye.dot(g), disc = b * b - (r * r - 1)
+    if (disc < 0) return false
+    const t = r > 1 ? -b - Math.sqrt(disc) : -b + Math.sqrt(disc)
+    if (!(t > 0)) return false
+    out.copy(_eye).addScaledVector(g, t).normalize()
+    return true
+  }
+  const pointsJson = (made) => ({
+    type: 'FeatureCollection',
+    features: made.items.map((it) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon, it.lat] }, properties: { r: it.px, c: it.color, a: it.alpha } })),
+  })
+  async function useVariant(e, idx) {
+    const v = e.def.variants[idx], reach = NEAR[Math.min(idx, NEAR.length - 1)]
+    let events = e.loaded.get(idx)
+    const here = idx > 0 && gazePoint(_at)
+    if (here) {
+      const cos = Math.cos(reach)
+      events = events.filter((ev) => lonLatToVec3(ev.lng, ev.lat, _v).dot(_at) >= cos)
+    }
+    const made = await fires(e.def, events, v.maxRender)
+    if (gone) return
+    const next = build(made.items, made.glow)
+    next.mesh.visible = e.on
+    scene.globe.remove(e.mesh); e.mesh.geometry.dispose(); e.mesh.material.dispose()
+    e.mesh = next.mesh; e.uSize = next.uSize; e.count = made.items.length
+    scene.globe.add(e.mesh)
+    e.active = idx; e.builtAt = here ? _at.clone() : null; e.reach = reach
+    mapbox?.setPoints?.(e.id, pointsJson(made))
+    scene.version++
+  }
+  function stepVariants(e) {
+    if (!e.def?.variants || !e.on || e.busy) return
+    const zoom = zoomNow(), vs = e.def.variants
+    let want = 0
+    for (let i = 0; i < vs.length; i++) if (zoom >= vs[i].minZoom) want = i
+    if (want > 0 && !e.loaded.has(want) && !e.loading.has(want)) {
+      e.loading.add(want)
+      e.def.loadVariant(vs[want].dataset).then((p) => { e.loaded.set(want, p.events) }).catch(() => { /* stay on a coarser step */ })
+    }
+    let use = 0
+    for (let i = want; i >= 0; i--) if (e.loaded.has(i)) { use = i; break }
+    const moved = use > 0 && e.active === use && e.builtAt && gazePoint(_at) && _at.angleTo(e.builtAt) > e.reach / 3
+    if (use === e.active && !moved) return
+    e.busy = true
+    useVariant(e, use).catch(() => {}).then(() => { e.busy = false })
+  }
   return {
     /** Switch a point layer on or off. Resolves when its data is on the globe. */
     async setLayer(layer, on) {
@@ -118,15 +175,13 @@ export function createPointLayers({ scene, mapbox }) {
       if (!e && on) {
         const made = await BUILDERS[layer.id](layer.def)
         if (gone) return
-        e = { ...build(made.items, made.glow), on: false, count: made.items.length }
+        e = { ...build(made.items, made.glow), on: false, count: made.items.length, id: layer.id, def: layer.def, active: 0, loaded: new Map(), loading: new Set(), busy: false }
+        if (layer.def.variants) e.loaded.set(0, (await layer.def.load()).events)
         e.mesh.visible = false
         scene.globe.add(e.mesh)
         entries.set(layer.id, e)
         // the same points for whole views of the map (the curved screen), in /inmotion's pixel sizes
-        await mapbox?.addPoints?.(layer.id, {
-          type: 'FeatureCollection',
-          features: made.items.map((it) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [it.lon, it.lat] }, properties: { r: it.px, c: it.color, a: it.alpha } })),
-        }, made.glow)
+        await mapbox?.addPoints?.(layer.id, pointsJson(made), made.glow)
       }
       if (!e) return
       e.on = on
@@ -136,7 +191,7 @@ export function createPointLayers({ scene, mapbox }) {
     },
     count: (id) => entries.get(id)?.count ?? 0,
     /** Once a frame: the points keep the earthquake markers' size as the view zooms. */
-    pump() { const k = scene.uSize?.value ?? 1; for (const e of entries.values()) e.uSize.value = k },
+    pump() { const k = scene.uSize?.value ?? 1; for (const e of entries.values()) { e.uSize.value = k; stepVariants(e) } },
     dispose() {
       gone = true
       for (const e of entries.values()) { scene.globe.remove(e.mesh); e.mesh.geometry.dispose(); e.mesh.material.dispose() }

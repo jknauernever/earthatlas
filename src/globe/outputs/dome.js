@@ -417,7 +417,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     ctx.fillStyle = 'rgba(8, 11, 18, 0.84)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
     const x = 44, w = W - 88
-    ctx.fillStyle = rampColor(d.color_ramp, f.properties.value)
+    ctx.fillStyle = f.reading ? f.properties.color : rampColor(d.color_ramp, f.properties.value)
     ctx.beginPath(); ctx.arc(x + 24, 78, 24, 0, Math.PI * 2); ctx.fill()
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke()
     ctx.fillStyle = '#fff'; ctx.font = `700 62px ${FONT}`
@@ -428,7 +428,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       ctx.fillStyle = '#fff'; fitText(ctx, row.value, x + 190, y, w - 190, 44); ctx.font = `400 44px ${FONT}`
       y += 56
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.7)'; fitText(ctx, `Source: ${d.credit.text}`, x, H - 34, w, 36)
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; fitText(ctx, `Source: ${f.properties.source_text || d.credit.text}`, x, H - 34, w, 36)
     tag.texture.needsUpdate = true; dirty = true
   }
 
@@ -470,6 +470,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function select(f, face = true) {
     selected = f || null
     globeScene.select(selected?.id ?? null)
+    if (selected?.reading) { const [lon, lat] = selected.geometry.coordinates; globeScene.place = { id: selected.id, lon, lat } }
     tag.mesh.visible = false; leader.visible = false
     dirty = true
     if (selected) {
@@ -801,7 +802,9 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     _pickRay.origin.set(0, 0, 0); _pickRay.direction.copy(_vp)
     const r = Math.abs(globe.scale.y)
     const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
-    if (f) { select(f); vrGestured() }
+    if (f) { select(f); vrGestured(); return }
+    const place = hooks.onPlace && globeScene.placeAt(_pickRay)   // not a marker: a reading of the layers at that place
+    if (place) { hooks.onPlace(place.lon, place.lat, 0.6); vrGestured() }
   }
   function vrGestured() { if (vr.hint) { vr.hint = false; drawVrPanel() } }
   function vrMark(point) {

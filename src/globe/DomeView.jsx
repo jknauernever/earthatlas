@@ -88,7 +88,9 @@ export default function DomeView({ layer }) {
     setProof(proof)
     sceneRef.current = scene
     const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
-      hooks: { onSession: (on) => setInVR(on) } })
+      hooks: { onSession: (on) => setInVR(on),
+        // a pinch or trigger off any marker: what the layers that are on show there, as the tag
+        onPlace: (lon, lat, reach) => proof?.readAt?.(lon, lat, reach).then((card) => outputRef.current?.select(card, false)) } })
     outputRef.current = output
     let alive = true
     const check = () => output.supported().then((ok) => { if (alive) setCanVR(ok) })

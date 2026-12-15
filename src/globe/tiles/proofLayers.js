@@ -19,6 +19,7 @@ import * as THREE from 'three'
 import { createLayerPlayer } from './layerPlayer.js'
 import { createGroundLayers } from './groundLayers.js'
 import { createRiderLayers } from './riderLayers.js'
+import { createReadout } from './readout.js'
 import { createFlowLayers } from './flowLayers.js'
 import { createPointLayers } from './pointLayers.js'
 import { TileEarth } from './TileEarth.js'
@@ -257,7 +258,7 @@ function mapboxPainter(styleId) {
       // so the map draws them here: /inmotion's sector colors and its area-shows-emissions disc size, from each
       // facility's estimate for one month, read out of the monthly series every facility carries in the tile
       // (the newest published month at rest, the time bar's month while it is in the past: setTraceMonth below).
-      const { loadTraceIndex, traceTileUrl, SECTOR_STYLE } = await import('../../systems/traceData.js')
+      const { loadTraceIndex, traceTileUrl, SECTOR_STYLE, decodeMonth } = await import('../../systems/traceData.js')
       let index = await loadTraceIndex()
       // A dev machine can hold an old local index whose tiles are gone. Check one tile; if it is missing, use the
       // release the live site points at (the same pointer file /inmotion reads in production).
@@ -304,6 +305,21 @@ function mapboxPainter(styleId) {
         return true
       }
       paint.traceMonth = () => (shownMonth >= 0 ? months[shownMonth] : null)
+      /** The facility nearest a point among those the map holds, with its estimate for the month shown. */
+      paint.traceNear = (lon, lat, reachDeg) => {
+        if (gone || shownMonth < 0 || !map.getLayer('ea-trace') || map.getLayoutProperty('ea-trace', 'visibility') === 'none') return null
+        const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180))
+        let best = null, bestD = reachDeg
+        for (const f of map.querySourceFeatures('ea-trace', { sourceLayer: 'facilities' })) {
+          const [x, y] = f.geometry.coordinates, d = Math.hypot((((x - lon + 540) % 360) - 180) * cos, y - lat)
+          if (d > bestD) continue
+          const q = f.properties, at = 3 * (shownMonth - (q.m0 || 0)), code = at >= 0 ? String(q.m || '').slice(at, at + 3) : ''
+          const value = code.length === 3 ? decodeMonth(code) : NaN
+          if (!(value > 0)) continue
+          bestD = d; best = { name: q.n, sec: q.sec, sub: q.sub, value, month: months[shownMonth] }
+        }
+        return best
+      }
       const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
       map.addLayer({ id: 'ea-trace', type: 'circle', source: 'ea-trace', 'source-layer': 'facilities', filter: ['>', yearly, 0],
         layout: { 'circle-sort-key': ['-', 0, yearly] },
@@ -386,13 +402,34 @@ function mapboxPainter(styleId) {
     if (gone || geos.has(key)) return
     const src = `ea-geo-${key}`, labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
     map.addSource(src, { type: 'geojson', data })
-    const ids = layers.map((l, i) => { const id = `${src}-${i}`; map.addLayer({ id, source: src, ...l, layout: { ...(l.layout || {}), visibility: 'none' } }, labels); return id })
+    const font = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol' && l.layout?.['text-font'])?.layout['text-font']     // names use the map's own lettering
+    const ids = layers.map((l, i) => {
+      const id = `${src}-${i}`, text = l.type === 'symbol'
+      map.addLayer({ id, source: src, ...l, layout: { ...(text && font ? { 'text-font': font } : {}), ...(l.layout || {}), visibility: 'none' } }, text ? undefined : labels)
+      return id
+    })
     geos.set(key, ids)
   }
   paint.showGeo = (key, on) => {
     if (gone) return
     for (const id of geos.get(key) || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
     blocks.clear()
+  }
+  /** The shape of a companion overlay under a point (a smoke plume), as its properties, or null. */
+  paint.geoAt = (key, lon, lat) => {
+    if (gone || !geos.has(key)) return null
+    const inRing = (ring) => { let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside } return inside }
+    const data = map.getSource(`ea-geo-${key}`)?._data
+    for (const f of data?.features || []) {
+      const polys = f.geometry?.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiPolygon' ? f.geometry.coordinates : []
+      if (polys.some((p) => p[0] && inRing(p[0]))) return f.properties
+    }
+    return null
+  }
+  /** What a time-following picture is showing now: [{ key, url, maxzoom }] (url null while that piece is hidden). */
+  paint.pictureNow = (id) => {
+    const pic = pictures.get(id)
+    return (pic?.payload?.sources || []).map((e) => { const k = pic.timeKey[e.key]; return { key: e.key, maxzoom: e.maxzoom, url: !pic.on || k === 'none' ? null : (k && k !== 'live' ? k : e.tiles) } })
   }
   /** A picture pinned to a box on the map (a regional grid, already colored), drawn from `minzoom` up, under the labels. */
   paint.addImage = async (id, canvas, coordinates, { minzoom = 0, opacity = 0.8 } = {}) => {
@@ -643,7 +680,7 @@ export function tilesFromUrl(scene, site = null) {
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
   const points = mapbox ? createPointLayers({ scene, mapbox, earth, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null     // fires and storms: one mesh each on the globe
-  const ground = mapbox ? createGroundLayers({ earth, mapbox, player }) : null   // the finer regional grid some layers switch to zoomed in
+  const ground = mapbox ? createGroundLayers({ earth, mapbox, player, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null   // the finer regional grid some layers switch to zoomed in
   const riders = mapbox ? createRiderLayers({ earth, mapbox, player }) : null     // observed overlays that ride with smoke, methane and CO2
   // Pictures that follow the time bar (the US radar with Precipitation, the clouds). Checked a few times a second;
   // a change repaints the tiles, so while playing it moves at most every 1.5 s.
@@ -675,6 +712,7 @@ export function tilesFromUrl(scene, site = null) {
 
   // The catalog's layers, drawn by the map itself.
   const shown = new Set(), loading = new Set(), heard = new Set()
+  let readout = null
   let catalog = null
   const tell = () => { for (const fn of heard) fn() }
   const setLayer = async (id, want) => {
@@ -782,6 +820,8 @@ export function tilesFromUrl(scene, site = null) {
     flow,
     points,
     riders,
+    /** What the layers that are on show at a place, as a card item (tiles/readout.js); null when nothing does. */
+    readAt: async (lon, lat, reachDeg) => { if (!catalog || !mapbox) return null; readout ||= createReadout({ catalog, isOn: (id) => shown.has(id), player, flow, points, riders, ground, mapbox, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }); return readout.cardAt(lon, lat, reachDeg) },
     ready,
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),

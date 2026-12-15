@@ -92,7 +92,11 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), held = performance.now() - down.at
     down = null
     if (moved > 6 || held > 600) return
-    onSelect?.(globeScene.pick(rayAt(ev), tolerance(ev.pointerType === 'touch' ? 20 : 9)))
+    const ray = rayAt(ev), reach = tolerance(ev.pointerType === 'touch' ? 20 : 9)
+    const f = globeScene.pick(ray, reach), place = f ? null : globeScene.placeAt(ray)
+    // not a marker: what the layers that are on show at that place (the page answers with a card, or clears it)
+    if (place && headsetHooks.onPlace) headsetHooks.onPlace(place.lon, place.lat, (reach * 180) / Math.PI)
+    else onSelect?.(f)
   }
   let lastHover = 0
   const onMove = (ev) => {

@@ -297,12 +297,14 @@ export class GlobeScene {
   /** Ring a marker by feature id (null clears). */
   select(id) {
     this.selectedIndex = id == null ? -1 : this.features.findIndex((f) => f.id === id)
+    if (id == null || this.selectedIndex >= 0) this.place = null
     this._dirty = true
     this.version++
   }
 
   /** Where a feature sits on the unit globe, in the globe's own space. */
   directionOf(id, out = new THREE.Vector3()) {
+    if (this.place?.id === id) return lonLatToVec3(this.place.lon, this.place.lat, out)   // a reading at a place, not a marker
     const i = this.features.findIndex((f) => f.id === id)
     return i < 0 ? null : out.set(this.dirs[i * 3], this.dirs[i * 3 + 1], this.dirs[i * 3 + 2])
   }
@@ -351,6 +353,17 @@ export class GlobeScene {
    * The feature a world-space ray points at, or null. `tolerance` is the smallest hit radius to allow, in globe
    * radii (an output passes a few pixels' or a controller's worth), so small markers stay easy to hit.
    */
+  /** Where on the Earth a world-space ray lands: { lon, lat } in degrees, or null when it misses. */
+  placeAt(ray) {
+    this.globe.updateWorldMatrix(true, false)
+    this._ray.copy(ray).applyMatrix4(this._inv.copy(this.globe.matrixWorld).invert())
+    this._ray.direction.normalize()
+    const hit = this._ray.intersectSphere(this._sphere, this._v)
+    if (!hit) return null
+    hit.normalize()
+    return { lon: (Math.atan2(-hit.z, hit.x) * 180) / Math.PI, lat: (Math.asin(Math.max(-1, Math.min(1, hit.y))) * 180) / Math.PI }
+  }
+
   pick(ray, tolerance = 0) {
     if (!this.markers || !this.count) return null
     this.globe.updateWorldMatrix(true, false)

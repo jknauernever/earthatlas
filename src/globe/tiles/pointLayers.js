@@ -191,6 +191,8 @@ export function createPointLayers({ scene, mapbox, earth = null, zoomNow = () =>
     },
     count: (id) => entries.get(id)?.count ?? 0,
     /** Once a frame: the points keep the earthquake markers' size as the view zooms. */
+    /** The clusters now drawn for a layer with finer steps (fires), for a reading at a point. */
+    eventsOf: (id) => { const e = entries.get(id); return e?.loaded?.get(e.active) || null },
     pump() { const k = scene.uSize?.value ?? 1; for (const e of entries.values()) { e.uSize.value = k; stepVariants(e) } },
     dispose() {
       gone = true

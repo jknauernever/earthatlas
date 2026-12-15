@@ -39,7 +39,7 @@ function bake(field, lut, min, max) {
   return { canvas, west, east, south, north, coordinates: [[west, north], [east, north], [east, south], [west, south]] }
 }
 
-export function createGroundLayers({ earth, mapbox, player }) {
+export function createGroundLayers({ earth, mapbox, player, zoomNow = () => 0 }) {
   const entries = new Map()       // layer id → { id, g, baked, spec, on, shown }
   let gone = false
   const imageId = (id) => `ground-${id}`
@@ -67,11 +67,18 @@ export function createGroundLayers({ earth, mapbox, player }) {
         const spec = { minzoom: g.minZoom ?? 5, west: baked.west, east: baked.east, south: baked.south, north: baked.north, sees: (lat, lng) => !!field.sampleScalar(lng, lat) }
         await mapbox.addImage(imageId(layer.id), baked.canvas, baked.coordinates, { minzoom: spec.minzoom, opacity: g.scalar?.opacity ?? layer.def.scalar?.opacity ?? 0.8 })
         if (gone) return
-        entries.set(layer.id, e = { id: layer.id, g, baked, spec, on: false, shown: false })
+        entries.set(layer.id, e = { id: layer.id, g, baked, spec, field, on: false, shown: false })
       }
       if (!e) return
       e.on = on
       sync(e)
+    },
+    /** The regional grid's value at a point, where it is what is drawn there: { sample, meta } or null. */
+    sample(id, lon, lat) {
+      const e = entries.get(id)
+      if (!e?.shown || zoomNow() < e.spec.minzoom) return null
+      const sample = e.field.sampleScalar(lon, lat)
+      return sample ? { sample, meta: e.field.meta } : null
     },
     /** What is on, for the credits: [{ name, text, url }]. */
     credits: () => [...entries.values()].filter((e) => e.shown).map((e) => ({ name: e.g.name, text: e.g.sourceName, url: e.g.sourceUrl })),

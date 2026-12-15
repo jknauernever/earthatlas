@@ -334,13 +334,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const f = state.selected, d = state.descriptor
     card.mesh.visible = !!f
     card.buttons = []
-    if (!f || !d) return
+    if (!f || (!d && !f.reading)) return
     const { ctx, canvas } = card, W = canvas.width, H = canvas.height
     ctx.clearRect(0, 0, W, H)
     ctx.fillStyle = 'rgba(10, 14, 23, 0.92)'; roundRect(ctx, 0, 0, W, H, 44); ctx.fill()
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 42); ctx.stroke()
     const x = 64, w = W - 128
-    ctx.fillStyle = rampColor(d.color_ramp, f.properties.value)
+    ctx.fillStyle = f.reading ? f.properties.color : rampColor(d.color_ramp, f.properties.value)
     ctx.beginPath(); ctx.arc(x + 20, 96, 20, 0, Math.PI * 2); ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.stroke()
     ctx.fillStyle = '#fff'; ctx.font = `700 48px ${FONT}`; ctx.textBaseline = 'alphabetic'
@@ -351,7 +351,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       y = wrapText(ctx, row.value, x + 260, y, w - 260, 46, 2) + 8
     }
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = `400 30px ${FONT}`
-    ctx.fillText(`Source: ${d.credit.text}`, x, H - 118)
+    ctx.fillText(`Source: ${f.properties.source_text || d.credit.text}`, x, H - 118)
     ctx.fillStyle = 'rgba(147,197,253,0.95)'
     wrapText(ctx, f.properties.source_url.replace(/^https?:\/\//, ''), x, H - 76, w - 250, 36, 2)
     // close
@@ -420,7 +420,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (loose && surfaceAlong(origin, dir, _hit)) tolerance = Math.max(tolerance, (PINCH_ANGLE * _hit.distanceTo(origin)) / Math.abs(globe.scale.y))
     _ray.origin.copy(origin); _ray.direction.copy(dir)
     const f = globeScene.pick(_ray, tolerance)
-    if (f) { hooks.onSelect?.(f); if (loose) gestured() }
+    if (f) { hooks.onSelect?.(f); if (loose) gestured(); return }
+    const place = hooks.onPlace && globeScene.placeAt(_ray)      // not a marker: a reading of the layers at that place
+    if (place) { hooks.onPlace(place.lon, place.lat, Math.max(0.3, (tolerance * 180) / Math.PI)); if (loose) gestured() }
   }
   function onTrigger(hand) {
     aim(hand)

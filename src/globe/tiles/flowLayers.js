@@ -198,6 +198,9 @@ export function createFlowLayers({ earth }) {
       sync()
     },
 
+    /** The field a layer's streaks follow, for a reading at a point. */
+    fieldOf: (id) => { const e = entries.get(id); return e?.on ? e.layer.field || null : null },
+
     /** Once a frame. In a headset the page's own animation clock is stopped, so the particles are stepped here. */
     pump() {
       if (!shown) return

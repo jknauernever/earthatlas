@@ -79,6 +79,7 @@ export default function ScreenView({ layer, site = null }) {
   const [speed, setSpeed] = useState(1)
   const [on, setOn] = useState(site ? site.pointsOn : true)
   const [selected, setSelected] = useState(null)
+  const placeAsk = useRef(0)
   const [canVR, setCanVR] = useState(false)             // this browser can start a VR session (headset or emulator)
   const [inVR, setInVR] = useState(false)
   const [vrError, setVrError] = useState(null)
@@ -118,8 +119,13 @@ export default function ScreenView({ layer, site = null }) {
     scene.setInside(INSIDE)
     sceneRef.current = scene
     const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
-      onSelect: (f) => setSelected(f || null),
+      onSelect: (f) => { placeAsk.current++; setSelected(f || null) },
       headsetHooks: {
+        // a click, trigger or pinch off any marker: what the layers that are on show there (tiles/readout.js)
+        onPlace: proof?.readAt ? (lon, lat, reach) => {
+          const ask = ++placeAsk.current
+          proof.readAt(lon, lat, reach).then((card) => { if (ask === placeAsk.current) setSelected(card) })
+        } : undefined,
         vrInside: VIEW !== 'outside',
         startAt: AT,
         layers: proof?.mapbox ? proof : null,            // the catalog's layers, switchable from the VR panel
@@ -179,7 +185,7 @@ export default function ScreenView({ layer, site = null }) {
   useEffect(() => { sceneRef.current?.setLayerVisible(on) }, [on])
   useEffect(() => {
     sceneRef.current?.select(selected?.id ?? null)
-    if (selected) outputRef.current?.face(selected.id)
+    if (selected && !selected.reading) outputRef.current?.face(selected.id)
   }, [selected, data])
 
   const min = now - spanMs
@@ -362,13 +368,30 @@ export default function ScreenView({ layer, site = null }) {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
           <div className={s.cardTitle}>
-            <i className={s.cardDot} style={{ background: rampColor(d.color_ramp, selected.properties.value) }} />
+            <i className={s.cardDot} style={{ background: selected.reading ? selected.properties.color : rampColor(d.color_ramp, selected.properties.value) }} />
             {selected.properties.label}
           </div>
-          <dl className={s.cardDetails}>
-            {selected.properties.details.map((x) => <div key={x.name}><dt>{x.name}</dt><dd>{x.value}</dd></div>)}
-          </dl>
-          <a className={s.cardLink} href={selected.properties.source_url} target="_blank" rel="noopener noreferrer">Source: {d.credit.text} ↗</a>
+          {selected.reading ? (
+            // each layer's own popup facts, each with its own source, as on /inmotion
+            <>
+              {selected.sections.map((x, n) => (
+                <div key={n} className={s.cardSection}>
+                  {n > 0 && <div className={s.cardHead}>{x.head}</div>}
+                  <div className={s.cardBig}>{x.big}{x.alt ? <span> · {x.alt}</span> : null}</div>
+                  {x.meta && <p className={s.cardMeta}>{x.meta}</p>}
+                  {x.links.map((l) => <a key={l.href + l.label} className={s.cardLink} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>)}
+                </div>
+              ))}
+              <div className={s.cardWhere}>{selected.properties.details[selected.properties.details.length - 1].value}</div>
+            </>
+          ) : (
+            <>
+              <dl className={s.cardDetails}>
+                {selected.properties.details.map((x) => <div key={x.name}><dt>{x.name}</dt><dd>{x.value}</dd></div>)}
+              </dl>
+              <a className={s.cardLink} href={selected.properties.source_url} target="_blank" rel="noopener noreferrer">Source: {d.credit.text} ↗</a>
+            </>
+          )}
         </aside>
       )}
 

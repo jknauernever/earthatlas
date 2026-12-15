@@ -5,6 +5,7 @@
  *                    densities, shown only at the newest data and not over the ground-level view.
  *   Methane          Carbon Mapper observed sources and UNEP MARS detected sources (methanePlumesOverlay.js).
  *   Carbon dioxide   Carbon Mapper observed sources.
+ *   Active fires     named fires: a mark, the name and the outline (fireEventsOverlay.js).
  *   Storms           each storm's cone, tracks, watches and wind field (stormsOverlay.js).
  *
  * /inmotion paints these on flat canvases over its map. Here the websites' map draws them itself (shapes and
@@ -25,7 +26,7 @@ const GAS = [   // /inmotion's GAS_SOURCE_DEFS (SystemsApp.jsx)
   { id: 'methane', key: 'methanemars', dataset: 'mars-sources', expectKind: 'mars-sources', color: '34,211,238', text: 'UNEP MARS', url: 'https://methanedata.unep.org/' },
   { id: 'co2', key: 'co2plumes', dataset: 'co2-plumes', expectKind: 'co2-sources', color: '163,230,53', text: 'Carbon Mapper', url: 'https://carbonmapper.org/' },
 ]
-export const RIDER_PARENTS = new Set(['smoke', 'storms', ...GAS.map((g) => g.id)])
+export const RIDER_PARENTS = new Set(['smoke', 'storms', 'hotspots', ...GAS.map((g) => g.id)])
 
 async function smokePlumes(layer) {
   const fc = await fetch('/api/hms-smoke').then((r) => { if (!r.ok) throw new Error(`hms ${r.status}`); return r.json() })
@@ -49,7 +50,7 @@ async function gasSources(layer) {
     const now = Date.now()
     const rows = [...(j.sources || [])].sort((a, b) => (a[4] || 0) - (b[4] || 0))        // newest last, so it draws on top
     out.push({
-      key: g.key, liveOnly: false, count: rows.length, name: layer.id === 'co2' ? 'Observed CO₂ sources' : g.key === 'methanemars' ? 'Detected methane sources' : 'Observed methane sources', text: g.text, url: g.url,
+      key: g.key, liveOnly: false, count: rows.length, rows, mars: g.key === 'methanemars', gas: layer.id, name: layer.id === 'co2' ? 'Observed CO₂ sources' : g.key === 'methanemars' ? 'Detected methane sources' : 'Observed methane sources', text: g.text, url: g.url,
       data: { type: 'FeatureCollection', features: rows.filter((r) => Number.isFinite(r[0]) && Number.isFinite(r[1])).map((r) => {
         const age = now - (r[4] || 0)
         return { type: 'Feature', geometry: { type: 'Point', coordinates: [r[1], r[0]] },
@@ -97,6 +98,53 @@ async function stormShapes(layer) {
   }]
 }
 
+/**
+ * Named fires, as /inmotion's FireEventsOverlay draws them with Active fires: a flame mark on every officially
+ * named fire (NIFC) at any zoom and on other fire events from zoom 3.2; the fire's name from zoom 3.2 (the biggest
+ * win where names would collide); its outline from zoom 6.5 (the official perimeter where there is one, else the
+ * outline of its detections). They are today's fires, so they show at the newest data only.
+ */
+async function fireEvents() {
+  const [{ loadSystemsJson }, { fireEventName }] = await Promise.all([import('../../systems/windField.js'), import('../../systems/fireEventsOverlay.js')])
+  const j = await loadSystemsJson('fire-events', 'fire-events')
+  const events = j.events || [], feats = []
+  for (const e of events) {
+    if (!Number.isFinite(e.lat) || !Number.isFinite(e.lng)) continue
+    const official = e.name_src === 'nifc'
+    const rank = (e.acres || 0) + (e.n || 0) * 20 + (official ? 2000 : 0)
+    feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lng, e.lat] },
+      properties: { part: 'mark', official, name: e.label ? fireEventName(e) : '', rank, big: (e.n || 0) >= 500 || !!e.perimeter || (e.type === 'incident' && (e.acres || 0) >= 5000) } })
+    if (e.perimeter) feats.push({ type: 'Feature', geometry: e.perimeter, properties: { part: 'perimeter' } })
+    else if (e.hull?.length >= 3) feats.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...e.hull, e.hull[0]]] }, properties: { part: 'hull' } })
+  }
+  const is = (part) => ['==', ['get', 'part'], part]
+  return [{
+    key: 'fireevents', liveOnly: true, count: events.length, name: 'Named fires', text: 'NIFC', url: 'https://data-nifc.opendata.arcgis.com/datasets/nifc::wfigs-current-interagency-fire-perimeters/about',
+    events, data: { type: 'FeatureCollection', features: feats },
+    layers: [
+      { type: 'fill', minzoom: 6.5, filter: is('perimeter'), paint: { 'fill-color': 'rgb(255,140,40)', 'fill-opacity': 0.14 } },
+      { type: 'line', minzoom: 6.5, filter: is('perimeter'), paint: { 'line-color': 'rgb(255,150,50)', 'line-opacity': 0.95, 'line-width': 2 } },
+      { type: 'line', minzoom: 6.5, filter: is('hull'), paint: { 'line-color': 'rgb(255,170,80)', 'line-opacity': 0.7, 'line-width': 1.2, 'line-dasharray': [3, 2] } },
+      { type: 'circle', filter: ['all', is('mark'), ['any', ['get', 'official'], ['>=', ['zoom'], 3.2]]],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 2.4, 4, 3.2, 6, 4], 'circle-color': 'rgb(255,214,120)', 'circle-stroke-color': 'rgb(255,96,24)', 'circle-stroke-width': 1.6 } },
+      { type: 'symbol', minzoom: 3.2, filter: ['all', is('mark'), ['!=', ['get', 'name'], ''], ['any', ['get', 'big'], ['>=', ['zoom'], 5.5]]],
+        layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-max-width': 9, 'symbol-sort-key': ['-', 0, ['get', 'rank']] },
+        paint: { 'text-color': 'rgb(255,236,205)', 'text-halo-color': 'rgba(20,10,4,0.9)', 'text-halo-width': 1.4 } },
+    ],
+  }]
+}
+
+const near = (list, lon, lat, reachDeg, pos) => {
+  let best = null, bestD = reachDeg
+  const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180))
+  for (const it of list) {
+    const [ilon, ilat] = pos(it)
+    const d = Math.hypot((((ilon - lon + 540) % 360) - 180) * cos, ilat - lat)
+    if (d <= bestD) { bestD = d; best = it }                // `<=`: later rows are newer, and draw on top
+  }
+  return best
+}
+
 export function createRiderLayers({ earth, mapbox, player }) {
   const entries = new Map()       // parent layer id → { riders, on }
   let gone = false
@@ -116,7 +164,7 @@ export function createRiderLayers({ earth, mapbox, player }) {
       if (!RIDER_PARENTS.has(layer.id)) return
       let e = entries.get(layer.id)
       if (!e && on) {
-        const riders = await (layer.id === 'smoke' ? smokePlumes(layer) : layer.id === 'storms' ? stormShapes(layer) : gasSources(layer))
+        const riders = await (layer.id === 'smoke' ? smokePlumes(layer) : layer.id === 'storms' ? stormShapes(layer) : layer.id === 'hotspots' ? fireEvents() : gasSources(layer))
         if (gone) return
         for (const r of riders) await mapbox.addGeo(r.key, r.data, r.layers)
         if (gone) return
@@ -125,6 +173,15 @@ export function createRiderLayers({ earth, mapbox, player }) {
       if (!e) return
       e.on = on
       sync(e)
+    },
+    /** The nearest thing a shown rider holds within `reachDeg` of a point: { rider, row } (a gas source) or { rider, event } (a named fire). */
+    near(lon, lat, reachDeg) {
+      for (const e of entries.values()) for (const r of e.riders) {
+        if (!r.shown) continue
+        if (r.rows) { const row = near(r.rows, lon, lat, reachDeg, (x) => [x[1], x[0]]); if (row) return { rider: r, row } }
+        if (r.events) { const event = near(r.events, lon, lat, Math.max(reachDeg, 0.08), (x) => [x.lng, x.lat]); if (event) return { rider: r, event } }
+      }
+      return null
     },
     count: (key) => { for (const e of entries.values()) for (const r of e.riders) if (r.key === key) return r.shown ? r.count : 0; return 0 },
     credits: () => [...entries.values()].flatMap((e) => e.riders.filter((r) => r.shown && r.count && r.name).map((r) => ({ name: r.name, text: r.text, url: r.url }))),

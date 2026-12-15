@@ -130,11 +130,14 @@
   font-size: 10.5px; color: rgba(255, 255, 255, 0.6);
   z-index: 5; white-space: nowrap;
 }
+/* no time bar on screen: the credits sit on the very bottom edge */
+.creditLow { bottom: 4px; left: 110px; white-space: normal; text-align: right; }
 
 @media (max-width: 768px) {
   .branding { top: 10px; left: 10px; padding: 6px 10px; }
   .card { top: auto; bottom: 150px; left: 12px; right: 12px; width: auto; }
   .creditLine { left: 12px; right: 12px; bottom: 128px; white-space: normal; text-align: right; }
+  .creditLow { bottom: 4px; left: 12px; }
 }
 
 /* ─── Plain pages: the test hub, "not built yet", "no view for this subsite" ─ */

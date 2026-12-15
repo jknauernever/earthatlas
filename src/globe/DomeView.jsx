@@ -112,15 +112,16 @@ export default function DomeView({ layer, site = null }) {
     const player = () => proof?.player
     let output
     try {
-      output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
+      output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options: site?.home ? { ...options, home: site.home } : options,
       hooks: { onSession: (on) => setInVR(on),
         // what the dome's own labels and the preview's panel say and switch, on a page with a layer list
-        ...(proof ? { title: site ? site.title : d.title, layers: proof, pointsOn: () => pointsRef.current, onTogglePoints: () => setPointsOn((v) => !v),
+        ...(proof ? { title: site ? site.title : d.title, layers: proof, noPoints: !!site?.noPoints, pointsOn: () => pointsRef.current, ...(site?.noPoints ? {} : { onTogglePoints: () => setPointsOn((v) => !v) }),
           layerClock: () => (pointsRef.current ? null : player()?.controller || null),
           range: () => { const lead = player()?.lead; return lead?.tape?.year ? player().rangeOf(lead.id) : undefined },
           onRange: (k) => { const lead = player()?.lead; if (lead) player().setRange(lead.id, k).then(() => outputRef.current?.refresh()) } } : {}),
         // a pinch or trigger off any marker: what the layers that are on show there, as the tag
         onPlace: (lon, lat, reach) => proof?.readAt?.(lon, lat, reach).then((card) => outputRef.current?.select(card, false)) } })
+      if (site?.home?.zoom && !options.zoom && options.view !== 'outside') output.zoomTo(site.home.zoom + 1)   // open on the site's own place
     } catch (err) {
       // no WebGL (graphics switched off or crashed in this browser): say so, rather than a blank page
       console.error(err); setNoGL(true); setProof(null); clearInterval(follow); proof?.dispose(); scene.dispose()
@@ -206,9 +207,9 @@ export default function DomeView({ layer, site = null }) {
         // the presenter's layer list: the same rows as the web page, there with the rest of the furniture
         <MapSheet title={site ? site.title : d.title} className={s.panel} desktopCollapsible={false} summary="Layers on the dome">
           <div className={s.panelBody}>
-            <DatasetRow storageKey={`globe.dome.${d.id}`} name={d.title} sub="Circles on the globe" hue={rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2)}
+            {!site?.noPoints && <DatasetRow storageKey={`globe.dome.${d.id}`} name={d.title} sub="Circles on the globe" hue={rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2)}
               icon={<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>}
-              on={pointsOn} onToggle={() => setPointsOn((v) => !v)} />
+              on={pointsOn} onToggle={() => setPointsOn((v) => !v)} />}
             <CatalogRows proof={proof} styles={s} />
           </div>
         </MapSheet>

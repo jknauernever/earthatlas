@@ -423,7 +423,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   dirOf(view.az, elNow(), _g)
   globe.scale.x = inside ? -1 : 1
-  turnFor(HOME.lon, HOME.lat, earth)
+  turnFor((options.home || HOME).lon, (options.home || HOME).lat, earth)
 
   // ─── Labels along the lower front, and beside the selection ───────────────
   const rig = new THREE.Group()
@@ -640,7 +640,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     texted.z = z; texted.t = clock.t; texted.n = n; texted.playing = clock.playing; texted.speed = clock.speed; texted.status = status; texted.fps = fps
     textAt = ms
     const live = clock.live
-    const date = timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
+    // a site with no point layer and no layer in time has no date to show
+    const date = hooks.noPoints ? '' : timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
     const count = n.toLocaleString('en-US')
     const line = fps ? fps
       : !pointsOn() ? (layersOn().map((l) => l.name).join(', ') || 'No layers on')     // the point layer is off: no count to give
@@ -748,7 +749,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     clear: () => select(null),
     auto: () => { view.auto = !view.auto },
     north: () => northUp(),
-    reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor(HOME.lon, HOME.lat, earth); select(null) },
+    reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor((options.home || HOME).lon, (options.home || HOME).lat, earth); select(null) },
   }
   const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
   const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
@@ -1277,6 +1278,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     preview,
     inside,
     get zoomLevel() { return zoomLevel() },
+    /** Zoom to a map zoom level (the website's scale), within the dome's limits. */
+    zoomTo(level) { const z = zoomLevel(); if (Number.isFinite(z)) { view.zoom = clamp(view.zoom * 2 ** (level - z), ZOOM_MIN, zoomMax); dirty = true } },
     focus,
     fov,
     lens: LENSES[lens],

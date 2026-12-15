@@ -102,6 +102,7 @@ function mapboxPainter(styleId) {
   })()
   ready.catch((e) => { stats.stage = 'failed'; stats.error = String(e?.message || e).slice(0, 40) })
   const settled = () => new Promise((res) => { const t = setTimeout(() => { stats.timeouts++; res() }, 6000); map.once('idle', () => { clearTimeout(t); res() }) })
+  const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
   const blocks = new Map()          // "z/bx/by" → Promise<ImageBitmap | null>, most recently used last
   let chain = Promise.resolve()
   function block(z, bx, by) {
@@ -117,6 +118,7 @@ function mapboxPainter(styleId) {
       busy = true; stats.stage = 'drawing'
       // tiles of 256 pixels at level z are Mapbox zoom z-1, so the 1,024-pixel view is exactly this block
       map.jumpTo({ center: [((bx + 0.5) / n) * 360 - 180, lat], zoom: z - 1, bearing: 0, pitch: 0 })
+      for (const pk of packs.values()) pk.ctl?.thin?.()                  // a website's pins are chosen for the zoom in view, as on its own page
       await settled()
       busy = false; stats.stage = 'copying'
       if (whole) { blocks.delete(key); return null }                    // the map was lent out while this waited
@@ -468,6 +470,24 @@ function mapboxPainter(styleId) {
     }
     blocks.clear()
   }
+  /**
+   * A website's own map layers (catalog kind 'style': /shoreline). The layer's pack adds the whole set once, with
+   * the website's own function, and returns its controller; a switch then shows or hides one of its ids.
+   */
+  paint.setStyle = async (layer, on) => {
+    const pack = layer.pack
+    let p = packs.get(pack.key)
+    if (!p) {
+      p = { ctl: null, off: new Set(pack.ids) }
+      packs.set(pack.key, p)
+      p.adding = (async () => { const data = await pack.load(); await ready; if (!gone) p.ctl = pack.add(map, data) })()
+    }
+    if (on) p.off.delete(layer.id); else p.off.add(layer.id)
+    await p.adding
+    if (gone || !p.ctl) return
+    p.ctl.setVisible(p.off)
+    blocks.clear()
+  }
   /** Add /ships' US ship tracks to the map itself, styled as /ships styles them, so they are part of everything it draws. */
   paint.addTracks = async () => {
     const info = await loadTracks()
@@ -755,6 +775,7 @@ export function tilesFromUrl(scene, site = null) {
         }
       }
       else if (layer.kind === 'flow') await flow.setLayer(layer.def, want)
+      else if (layer.kind === 'style') { await mapbox.setStyle(layer, want); if (alive) earth.setPainters(earth.painters) }
       else if (layer.kind === 'points') {
         await points.setLayer(layer, want)
         try { await riders.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: shapes failed:`, e) }
@@ -806,7 +827,7 @@ export function tilesFromUrl(scene, site = null) {
     for (const other of also) if (!shown.has(other)) await setLayer(other, true)
   }
   const ready = mapbox
-    ? import('../layers/catalog.js').then(({ loadCatalog }) => loadCatalog()).then(async (list) => {
+    ? (site?.catalog ? site.catalog() : import('../layers/catalog.js').then(({ loadCatalog }) => loadCatalog())).then(async (list) => {
         catalog = list; tell()
         for (const id of asked) await setLayer(id, true)
         return list
@@ -833,7 +854,11 @@ export function tilesFromUrl(scene, site = null) {
       const layers = mapbox
         ? (catalog || []).filter((l) => shown.has(l.id)).flatMap((l) => [l, ...(l.companion ? [l.companion] : [])]).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
-      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers, ...(ground?.credits() || []), ...(riders?.credits() || [])]
+      // one credit per source: layers that share a source are named together (a site's own layers mostly do)
+      const all = [...layers, ...(ground?.credits() || []), ...(riders?.credits() || [])], bySource = new Map()
+      for (const c of all) { const k = `${c.text}|${c.url}`; if (bySource.has(k)) bySource.get(k).names.push(c.name); else bySource.set(k, { ...c, names: [c.name] }) }
+      const merged = [...bySource.values()].map(({ names, ...c }) => ({ ...c, name: names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(', ') }))
+      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...merged]
     },
     dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); ground?.dispose(); riders?.dispose(); mapbox?.dispose() },
   }

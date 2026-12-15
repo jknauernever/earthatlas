@@ -24,7 +24,7 @@ const HOME = { lon: -150, lat: 18 }   // the Pacific rim, where most of any mont
 const INSIDE_FOV = 75, INSIDE_FOV_MIN = 25, INSIDE_FOV_MAX = 100
 const INSIDE_DISTANCE = 0.01   // the camera orbits this close to the center, looking across it at the far side
 
-export function createScreenOutput({ container, globeScene, onSelect, earthUrls, headsetHooks = {}, inside = false }) {
+export function createScreenOutput({ container, globeScene, onSelect, earthUrls, headsetHooks = {}, inside = false, home = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none'
@@ -36,7 +36,21 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
   const seatFor = (local, out) => (inside
     ? globeScene.globe.localToWorld(out.copy(local)).normalize().multiplyScalar(-INSIDE_DISTANCE)   // across the center from it
     : out.copy(local).normalize().multiplyScalar(HOME_DISTANCE))
-  seatFor(lonLatToVec3(HOME.lon, HOME.lat), camera.position)
+  /** The opening seat: over the site's own place at its own map zoom when it names one (layers/index.js `home`). */
+  const seatHome = () => {
+    const at = home || HOME
+    seatFor(lonLatToVec3(at.lon, at.lat), camera.position)
+    if (!home?.zoom || inside || !globeScene.tiles) return
+    const dir = camera.position.clone().normalize(), look = dir.clone().negate(), eye = new THREE.Vector3()
+    const focal = (container.clientHeight || 800) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)))
+    let lo = TILED_MIN_DISTANCE, hi = HOME_DISTANCE
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2
+      if (globeScene.zoomLevel(eye.copy(dir).multiplyScalar(mid), look, focal) > home.zoom) lo = mid; else hi = mid
+    }
+    camera.position.copy(dir).multiplyScalar(hi)
+  }
+  seatHome()
 
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
@@ -187,7 +201,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       fly.from.copy(camera.position); fly.start = performance.now(); fly.on = true
     },
     home() {
-      seatFor(lonLatToVec3(HOME.lon, HOME.lat), camera.position)
+      seatHome()
       controls.update()
     },
     dispose() {

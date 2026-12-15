@@ -118,7 +118,7 @@ export default function ScreenView({ layer, site = null }) {
     proof?.subscribe(() => setLayerTick((n) => n + 1))
     scene.setInside(INSIDE)
     sceneRef.current = scene
-    const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE,
+    const output = createScreenOutput({ container: holder.current, globeScene: scene, earthUrls: EARTH, inside: INSIDE, home: site?.home || null,
       onSelect: (f) => { placeAsk.current++; setSelected(f || null) },
       headsetHooks: {
         // a click, trigger or pinch off any marker: what the layers that are on show there (tiles/readout.js)
@@ -127,11 +127,11 @@ export default function ScreenView({ layer, site = null }) {
           proof.readAt(lon, lat, reach).then((card) => { if (ask === placeAsk.current) setSelected(card) })
         } : undefined,
         vrInside: VIEW !== 'outside',
-        startAt: AT,
+        startAt: AT || (site?.home ? { ...site.home, zoom: Math.max(site.home.zoom, 11) } : null),   // a site with a home opens VR on the map screen there
         layers: proof?.mapbox ? proof : null,            // the catalog's layers, switchable from the VR panel
         onSession: (on) => { xr.current.t = null; setInVR(on) },
         onTogglePlay: () => (clockRef.current ? clockRef.current.toggle() : liveRef.current.toggle()),
-        onTogglePoints: () => setOn((v) => !v),          // the Earthquakes switch on the VR Layers panel
+        ...(site?.noPoints ? {} : { onTogglePoints: () => setOn((v) => !v) }),          // the Earthquakes switch on the VR Layers panel
         onSpeed: (x) => (clockRef.current ? clockRef.current.setSpeed(x) : setSpeed(x)),
         onLive: () => (clockRef.current ? clockRef.current.toLive() : liveRef.current.goLive()),
         tick: (ms) => liveRef.current.tick(ms),
@@ -312,7 +312,7 @@ export default function ScreenView({ layer, site = null }) {
       <MapSheet title={title} className={s.panel} desktopCollapsible={false}
         summary={status === 'ready' ? `${count(shown)} on the globe` : status === 'error' ? 'Data unavailable' : 'Loading…'}>
         <div className={s.panelBody}>
-          <DatasetRow storageKey={`globe.${d.id}`} name={d.title}
+          {!site?.noPoints && <DatasetRow storageKey={`globe.${d.id}`} name={d.title}
             sub={`Past ${days(d.default_window_days)}`}
             icon={<Dot />} hue={rampColor(d.color_ramp, (lo + hi) / 2)} on={on} onToggle={() => setOn((v) => !v)}
             status={<div className={s.status}>{statusLine}</div>}
@@ -334,7 +334,7 @@ export default function ScreenView({ layer, site = null }) {
                 reloads every {refreshText}. Press play to run the past {days(d.playback.span_days)}. Click or tap a
                 circle for its details and a link to the original record.
               </>
-            )} />
+            )} />}
           <CatalogRows proof={proof} styles={s} />
           <SourcesFooter basemap={false}
             sections={[
@@ -390,7 +390,7 @@ export default function ScreenView({ layer, site = null }) {
       {inVR && <div className={s.inVR}>Showing in the headset. Use "Leave VR" on the panel there to come back.</div>}
       {vrError && <div className={s.vrError} role="alert">{vrError}</div>}
 
-      <div className={s.creditLine}>
+      <div className={`${s.creditLine} ${!on && !rc ? s.creditLow : ''}`}>
         {on && <>{d.title}: {credit} · </>}{proof ? null : <>Earth image: <a href={EARTH_SOURCE.sources[0].href} target="_blank" rel="noopener noreferrer">NASA Blue Marble</a></>}
         {proof && proof.credits.map((c) => <span key={c.name}>{c.name === 'Map' ? '' : ' · '}{c.name}: <a href={c.url} target="_blank" rel="noopener noreferrer">{c.text}</a></span>)}
       </div>

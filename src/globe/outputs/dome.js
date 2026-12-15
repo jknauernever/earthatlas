@@ -368,6 +368,12 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   /** Turn the Earth back to north-up, keeping the place in focus where it is. */
   function northUp() { const [lon, lat] = focus(); flyTo(turnFor(lon, lat, _qt)) }
 
+  /**
+   * How high the place in focus sits. The outside globe rises as it is made larger, so its lower edge stays above
+   * the words along the front of the dome: grown where it stood, it ran down over the title, date and legend.
+   */
+  const LABELS_TOP = 3.5 + 11 + 2
+  const elNow = () => (inside ? view.el : Math.min(88, Math.max(view.el, LABELS_TOP + view.size / 2)))
   // ─── The even zoom of the inside view ─────────────────────────────────────
   const TELE_AT = 2.5
   /** The widest angle from the place in focus to anywhere on the dome. */
@@ -398,7 +404,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const earthPxPerRad = () => ((pv ? pv.fishSize / 2 : fishUniforms.uRadius.value) / ((fov / 2) * RAD)) * (inside ? view.zoom : 1)
   function placeGlobe() {
     _gPrev.copy(_g)
-    dirOf(view.az, view.el, _g)
+    dirOf(view.az, elNow(), _g)
     if (_gPrev.lengthSq() > 0 && _gPrev.distanceToSquared(_g) > 1e-12) earth.premultiply(_qt.setFromUnitVectors(_gPrev, _g))   // the Earth moves with its place on the dome
     globe.quaternion.copy(earth)
     if (inside) {
@@ -414,7 +420,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     globe.scale.setScalar(GLOBE_DISTANCE * Math.sin((view.size / 2) * RAD))
     globeScene.setMarkerScale(clamp(Math.pow(DEFAULTS.size / view.size, 0.6), 0.35, 1.3))
   }
-  dirOf(view.az, view.el, _g)
+  dirOf(view.az, elNow(), _g)
   globe.scale.x = inside ? -1 : 1
   turnFor(HOME.lon, HOME.lat, earth)
 
@@ -699,8 +705,18 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     const el = Math.asin(clamp(_m.y, -1, 1)) / RAD, az = Math.atan2(_m.x, -_m.z) / RAD
     // beside the marker and level with it, low enough on the dome to read upright; a short tag sits a little above
     const lowest = BAND.el + BAND.height + TAG.height / 2, highest = Math.max(lowest, 72 - TAG.height / 2)
-    const tagEl = clamp(TAG.height > 20 ? el : el + 9, lowest, highest)
-    const tagAz = az + (TAG.width / 2 + 5) / Math.max(0.35, Math.cos(tagEl * RAD))
+    let tagEl = clamp(TAG.height > 20 ? el : el + 9, lowest, highest)
+    let tagAz = az + (TAG.width / 2 + 5) / Math.max(0.35, Math.cos(tagEl * RAD))
+    if (!inside) {
+      // beside the globe, not over it: low on the dome where words read upright, and just far enough to the
+      // right that the tag clears the globe's edge
+      const need = Math.cos(Math.min(Math.PI, (view.size / 2 + TAG.width / 2 + 3) * RAD))
+      tagEl = lowest + 5                                   // clear of the legend below it
+      for (let off = 0; off <= 170; off += 2) {
+        tagAz = view.az + off
+        if (dirOf(tagAz, tagEl, _c).dot(_g) <= need) break
+      }
+    }
     dirOf(tagAz, tagEl, _c)
     uprightAt(_c, tag.mesh.quaternion)
     // the leader runs from the marker to the label's near bottom corner

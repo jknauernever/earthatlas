@@ -132,7 +132,26 @@ function mapboxPainter(styleId) {
   }
   // In a headset the page's own animation clock stops while VR is showing, and the map draws on that clock.
   // So while a block is waiting, the viewer's frame loop draws the map by hand.
-  paint.pump = () => { if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
+  // Mapbox also hands a new source its settings on that clock, so a layer switched on in VR never loaded and the
+  // map never settled again: every block then waited the full settle time. While the clock is stopped, the frame
+  // loop runs what is waiting on it (at most ten times a second). With the clock running this does nothing.
+  const waiting = new Map()                                // request id → { fn, at }
+  const pageRaf = window.requestAnimationFrame, pageCancel = window.cancelAnimationFrame
+  const ourRaf = (fn) => { const id = pageRaf.call(window, (t) => { waiting.delete(id); fn(t) }); waiting.set(id, { fn, at: performance.now() }); return id }
+  const ourCancel = (id) => { waiting.delete(id); pageCancel.call(window, id) }
+  window.requestAnimationFrame = ourRaf
+  window.cancelAnimationFrame = ourCancel
+  let lastTick = 0
+  const tickStopped = () => {
+    const now = performance.now()
+    if (now - lastTick < 100) return
+    let stopped = false
+    for (const w of waiting.values()) if (now - w.at > 250) { stopped = true; break }
+    if (!stopped) return
+    lastTick = now
+    for (const [id, w] of [...waiting]) { waiting.delete(id); pageCancel.call(window, id); try { w.fn(now) } catch { /* one waiting task failing must not stop the rest */ } }
+  }
+  paint.pump = () => { tickStopped(); if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
   paint.debugMap = () => map         // for checks from the console
@@ -329,7 +348,7 @@ function mapboxPainter(styleId) {
     line('ea-tracks-salish', 'ea-tracks-salish', src.sourceLayer, { minzoom: hand, ...(kind ? { filter: kind } : {}) })
     blocks.clear()
   }
-  paint.dispose = () => { gone = true; ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
+  paint.dispose = () => { gone = true; waiting.clear(); if (window.requestAnimationFrame === ourRaf) window.requestAnimationFrame = pageRaf; if (window.cancelAnimationFrame === ourCancel) window.cancelAnimationFrame = pageCancel; ready.then((el) => { map.remove(); el.remove() }).catch(() => {}) }
   return paint
 }
 

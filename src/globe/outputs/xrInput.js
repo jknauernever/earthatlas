@@ -42,7 +42,7 @@ export const PINCH_DEAD = 0.02          // metres a pinching hand may wander and
 // shows them afterwards, and with `?fps=1` the headset panel shows them live. Written only when inputs change.
 const REPORT_KEY = 'ea.vr.inputs'
 /** On the dev server, send a short note to the Wi-Fi relay, which prints it on the Mac (scripts/dev-vr-wifi.mjs). */
-function tell(text) {
+export function tell(text) {
   if (!import.meta.env?.DEV) return
   try { navigator.sendBeacon('/__vr-log', String(text).slice(0, 2000)) } catch { /* no relay: nothing to tell */ }
 }

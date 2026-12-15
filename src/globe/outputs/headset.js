@@ -29,7 +29,7 @@ import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
 import { createMapScreen, SCREEN_MIN_ZOOM } from './mapScreen.js'
-import { inputKind, sessionFeatures, watchInputs, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
+import { inputKind, sessionFeatures, watchInputs, tell, PINCH_ANGLE, PINCH_DEAD } from './xrInput.js'
 import { placeAt, uprightTurn } from '../scene/orient.js'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
@@ -164,21 +164,25 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     // The right trigger selects. The left trigger grabs the Earth to move it (as either grip does); a quick left
     // tap with no movement still selects, and on a panel it presses the button.
     // A bare hand or a pinch takes its own path (pinchStart, pinchEnd), which ends in the same press and pick.
+    const say = (what, src) => tell(`${what} slot ${i} · ${inputKind(src) ?? 'none'} ${src?.handedness ?? '?'} · slot holds ${hand.kind ?? 'none'} ${hand.source?.handedness ?? '?'} · over ${hand.over === null ? 'nothing' : hand.over || 'bare panel'} · ${tableOn() ? 'curved screen' : globeScene.inside ? 'inside' : 'outside'} · held: ${hands.map((h) => `${h.kind ?? '-'}${h.grabbing ? ' drag' : ''}${h.pinning ? ' pinch' : ''}`).join(', ')}`)
     space.addEventListener('selectstart', (e) => {
-      if (inputKind(e.data) !== 'controller') { pinchStart(hand); return }
-      if (hand.source?.handedness !== 'left') { onTrigger(hand); return }
+      if (inputKind(e.data) !== 'controller') { pinchStart(hand); say('pinch', e.data); return }
+      if (hand.source?.handedness !== 'left') { onTrigger(hand); say('trigger (select)', e.data); return }
       aim(hand)
-      if (hand.over) { onTrigger(hand); return }
+      if (hand.over) { onTrigger(hand); say('left trigger (button)', e.data); return }
       hand.grabbing = true; hand.byTrigger = true; hand.prev.copy(space.position); grabSpan = 0
       hand.tapAt = performance.now(); hand.tapFrom.copy(space.position)
+      hand.sayFrom = globe.quaternion.clone()
+      say('left trigger (drag)', e.data)
     })
     space.addEventListener('selectend', () => {
       if (hand.pinning || hand.holdId) { pinchEnd(hand); return }
       if (!hand.byTrigger) return
+      tell(`left trigger released slot ${i} · hand moved ${(hand.tapFrom.distanceTo(space.position) * 100).toFixed(1)} cm · Earth turned ${hand.sayFrom ? (hand.sayFrom.angleTo(globe.quaternion) * 180 / Math.PI).toFixed(1) : '?'} degrees · ${tableOn() ? 'curved screen' : globeScene.inside ? 'inside' : 'outside'}`)
       hand.byTrigger = false; hand.grabbing = false; grabSpan = 0
       if (performance.now() - hand.tapAt < 350 && hand.tapFrom.distanceTo(space.position) < 0.015) onTrigger(hand)
     })
-    space.addEventListener('squeezestart', () => { hand.grabbing = true; hand.prev.copy(space.position); grabSpan = 0 })
+    space.addEventListener('squeezestart', (e) => { hand.grabbing = true; hand.prev.copy(space.position); grabSpan = 0; say('grip', e.data) })
     space.addEventListener('squeezeend', () => { hand.grabbing = false; grabSpan = 0 })
     return hand
   })

@@ -29,7 +29,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // A second copy (another branch's dev server, side by side) can use other ports: EA_DEV_PORT=5174 EA_RELAY_PORT=5444
 const DEV_PORT = Number(process.env.EA_DEV_PORT) || 5173
 const PORT = Number(process.env.EA_RELAY_PORT) || 5443
-const API_ALLOWED = ['/api/seafloor-tiles', '/api/ship-tracks', '/api/rain-tiles', '/api/spun-tiles', '/api/trace-tiles', '/api/storms']      // what src/globe reads; everything else under /api/ is refused
+const API_ALLOWED = ['/api/seafloor-tiles', '/api/ship-tracks', '/api/rain-tiles', '/api/spun-tiles', '/api/trace-tiles', '/api/storms', '/api/hms-smoke']      // what src/globe reads; everything else under /api/ is refused
 
 function wifiAddress() {
   for (const list of Object.values(os.networkInterfaces())) {

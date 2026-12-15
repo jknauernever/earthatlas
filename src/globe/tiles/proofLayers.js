@@ -18,6 +18,7 @@
 import * as THREE from 'three'
 import { createLayerPlayer } from './layerPlayer.js'
 import { createGroundLayers } from './groundLayers.js'
+import { createRiderLayers } from './riderLayers.js'
 import { createFlowLayers } from './flowLayers.js'
 import { createPointLayers } from './pointLayers.js'
 import { TileEarth } from './TileEarth.js'
@@ -330,6 +331,21 @@ function mapboxPainter(styleId) {
     if (changed) blocks.clear()
     return { showing, changed }
   }
+  /** Shapes or points from a layer's companion data (riderLayers.js), drawn by the map above the pictures, under the labels. */
+  const geos = new Map()            // key → [map layer ids]
+  paint.addGeo = async (key, data, layers) => {
+    await ready
+    if (gone || geos.has(key)) return
+    const src = `ea-geo-${key}`, labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+    map.addSource(src, { type: 'geojson', data })
+    const ids = layers.map((l, i) => { const id = `${src}-${i}`; map.addLayer({ id, source: src, ...l, layout: { ...(l.layout || {}), visibility: 'none' } }, labels); return id })
+    geos.set(key, ids)
+  }
+  paint.showGeo = (key, on) => {
+    if (gone) return
+    for (const id of geos.get(key) || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+    blocks.clear()
+  }
   /** A picture pinned to a box on the map (a regional grid, already colored), drawn from `minzoom` up, under the labels. */
   paint.addImage = async (id, canvas, coordinates, { minzoom = 0, opacity = 0.8 } = {}) => {
     await ready
@@ -578,6 +594,7 @@ export function tilesFromUrl(scene, site = null) {
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
   const points = mapbox ? createPointLayers({ scene, mapbox, earth, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null     // fires and storms: one mesh each on the globe
   const ground = mapbox ? createGroundLayers({ earth, mapbox, player }) : null   // the finer regional grid some layers switch to zoomed in
+  const riders = mapbox ? createRiderLayers({ earth, mapbox, player }) : null     // observed overlays that ride with smoke, methane and CO2
   // Pictures that follow the time bar (the US radar with Precipitation, the clouds). Checked a few times a second;
   // a change repaints the tiles, so while playing it moves at most every 1.5 s.
   const timed = new Map()           // picture id → the grid layer it rides with (or null)
@@ -595,7 +612,7 @@ export function tilesFromUrl(scene, site = null) {
       if (r.changed) earth.setPainters(earth.painters)
     }
   }
-  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump(); pumpTimed() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump(); riders.pump(); pumpTimed() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 
@@ -612,6 +629,7 @@ export function tilesFromUrl(scene, site = null) {
         await player.setLayer(layer.def, want)
         // its companion (the US rain radar) rides along, and the grid steps aside where the companion draws
         if (layer.def.ground) { try { await ground.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: zoomed-in detail failed:`, e) } }
+        try { await riders.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: observed overlay failed:`, e) }
         if (layer.companion) {
           try {
             await mapbox.setLayer(layer.companion, want)
@@ -651,6 +669,7 @@ export function tilesFromUrl(scene, site = null) {
     player,
     flow,
     points,
+    riders,
     ready,
     get catalog() { return catalog },
     isOn: (id) => shown.has(id),
@@ -662,8 +681,8 @@ export function tilesFromUrl(scene, site = null) {
       const layers = mapbox
         ? (catalog || []).filter((l) => shown.has(l.id)).flatMap((l) => [l, ...(l.companion ? [l.companion] : [])]).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
-      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers, ...(ground?.credits() || [])]
+      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers, ...(ground?.credits() || []), ...(riders?.credits() || [])]
     },
-    dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); ground?.dispose(); mapbox?.dispose() },
+    dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); ground?.dispose(); riders?.dispose(); mapbox?.dispose() },
   }
 }

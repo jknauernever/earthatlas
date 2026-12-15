@@ -58,6 +58,18 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _rain_common import b64file, publish, read_tape  # noqa: E402
 
+# WHERE THE FRAMES COME FROM. One switch, GSMAP_SOURCE:
+#   "https"  JAXA's TEMPORARY address (their notice of 2026-12-10): the normal service is suspended after an
+#            unauthorized-access incident. No login. Same directory tree below the top. Keeps about one week.
+#            Limited capacity and JAXA asks for light use, so this path never lists directories: it asks for
+#            each missing half-hour file by its full name, a few per run, with a pause between.
+#   "ftp"    the registered FTP service (GSMAP_FTP_USER / GSMAP_FTP_PASS). Refusing connections since 2026-11-18.
+# To switch back when JAXA restores the normal service: set the repo variable GSMAP_SOURCE to "ftp"
+# (the workflow passes it through), or change the default here.
+SOURCE_MODE = (os.environ.get("GSMAP_SOURCE") or "https").lower()
+HTTPS_BASE = (os.environ.get("GSMAP_HTTPS_BASE") or "https://ghrsst.jaxa.jp/nrt/gsmap/rainmap").rstrip("/")
+HTTPS_PAUSE_S = 1.0                 # between requests; be gentle on the temporary server
+HTTPS_MAX_MISSES = 6                # the newest 1-2 half-hours are not published yet; more than this is a gap or an outage
 FTP_HOST = "hokusai.eorc.jaxa.jp"
 NX, NY = 3600, 1200                 # 0.1 deg, row 0 = 59.95N (YREV), col 0 = 0.05E
 KIND = "gsmap-rain"
@@ -65,7 +77,9 @@ DAYS = 2
 STEP_MIN = 30
 QSCALE = 30
 GRID_SCALE = 100                    # Int16 live grid: sqrt(mm/h) * 100
-MAX_NEW_PER_RUN = int(os.environ.get("GSMAP_TAPE_MAX_NEW", "120"))
+# Frames baked per run. FTP: a first run backfills the whole window. HTTPS: 12, so an empty tape refills over
+# about 8 runs (~3 hours) instead of pulling ~200 MB from the temporary server at once.
+MAX_NEW_PER_RUN = int(os.environ.get("GSMAP_TAPE_MAX_NEW") or ("12" if SOURCE_MODE == "https" else "120"))
 CREDIT = "(c)JAXA, provided by JAXA, Courtesy of JAXA"
 SOURCE = ("JAXA GSMaP_NOW (Global Satellite Mapping of Precipitation, real-time), hourly-average "
           "rain rate issued every 30 min, 0.1 deg max-pooled to 0.2 deg, stored as sqrt(mm/h)")
@@ -163,17 +177,11 @@ def jaxa_status():
     return "JAXA status: their site is up and shows no outage notice."
 
 
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
+def frames_ftp(have, cutoff):
+    """Yields (valid_ms, name, start, gz bytes) for frames missing from the tape, from the registered FTP service."""
     user, pw = os.environ.get("GSMAP_FTP_USER"), os.environ.get("GSMAP_FTP_PASS")
     if not (user and pw):
         raise SystemExit("set GSMAP_FTP_USER / GSMAP_FTP_PASS (JAXA GSMaP registration)")
-
-    tape = read_tape(KIND, here)
-    have = {int(f["valid_ms"]): f for f in tape.get("frames", [])}
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    cutoff = now_ms - DAYS * 86400000
-
     try:
         ftp = FTP(FTP_HOST, timeout=180)
         ftp.login(user, pw)
@@ -193,14 +201,75 @@ def main():
         todo = todo[-MAX_NEW_PER_RUN:]          # newest first if capped
         print(f"frames on FTP in window: {sum(1 for n in found if int((frame_start(n).timestamp() + 1800) * 1000) >= cutoff)}"
               f" · already in tape: {len(have)} · to bake: {len(todo)}")
-
-        files, newest = [], None
         for valid, name, path, start in todo:
             buf = io.BytesIO()
             ftp.retrbinary(f"RETR {path}", buf.write)
+            yield valid, name, start, buf.getvalue()
+    finally:
+        try: ftp.quit()
+        except Exception: ftp.close()
+
+
+def frames_https(have, cutoff):
+    """
+    Yields (valid_ms, name, start, gz bytes) for frames missing from the tape, from JAXA's temporary HTTPS address.
+    No directory listing (JAXA: listings may not work, enter the complete URL): every half-hour slot in the
+    window has a known name, so each missing one is asked for directly, newest first. A 404 is a slot that is
+    not published (the newest one or two always are not); anything else that fails stops the run.
+    """
+    import time
+    import urllib.error
+    import urllib.request
+    now = datetime.now(timezone.utc)
+    slot = now.replace(minute=30 if now.minute >= 30 else 0, second=0, microsecond=0)
+    got = misses = asked = 0
+    while got < MAX_NEW_PER_RUN and misses < HTTPS_MAX_MISSES:
+        valid = int((slot.timestamp() + 1800) * 1000)
+        if valid < cutoff:
+            break
+        start, slot = slot, slot - timedelta(minutes=STEP_MIN)
+        if valid in have:
+            continue
+        name = f"gsmap_now.{start:%Y%m%d}.{start:%H%M}.dat.gz"
+        url = f"{HTTPS_BASE}/now/half_hour/{start:%Y/%m/%d}/{name}"
+        if asked:
+            time.sleep(HTTPS_PAUSE_S)
+        asked += 1
+        try:
+            req = urllib.request.Request(url, headers={"user-agent": "gsmap-tape-bake/1 (python-urllib)"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                misses += 1
+                print(f"  not there (404): {name}")
+                continue
+            raise SystemExit(f"GSMaP HTTPS failed (HTTP {e.code}) for {url}. {jaxa_status()}")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise SystemExit(f"GSMaP HTTPS failed ({type(e).__name__}: {getattr(e, 'reason', e)}) for {url}. {jaxa_status()}")
+        got += 1
+        yield valid, name, start, data
+    print(f"HTTPS: asked for {asked} files, got {got}, not there {misses} · already in tape: {len(have)}")
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    if SOURCE_MODE not in ("https", "ftp"):
+        raise SystemExit(f'GSMAP_SOURCE must be "https" or "ftp", not "{SOURCE_MODE}"')
+
+    tape = read_tape(KIND, here)
+    have = {int(f["valid_ms"]): f for f in tape.get("frames", [])}
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    cutoff = now_ms - DAYS * 86400000
+
+    print(f"source: {SOURCE_MODE}" + (f" ({HTTPS_BASE})" if SOURCE_MODE == "https" else f" ({FTP_HOST})"))
+    frames = (frames_https if SOURCE_MODE == "https" else frames_ftp)(dict(have), cutoff)
+    try:
+        files, newest = [], None
+        for valid, name, start, raw_gz in frames:
             try:
-                rate = pool(read_grid(buf.getvalue()))
-            except ValueError as e:
+                rate = pool(read_grid(raw_gz))
+            except (ValueError, OSError, EOFError) as e:   # wrong size, or not a gzip file at all
                 print(f"  skip {name}: {e}")
                 continue
             stamp = datetime.fromtimestamp(valid / 1000, timezone.utc).strftime("%Y-%m-%d-%H%M")
@@ -225,13 +294,12 @@ def main():
         if files:
             publish(files, here)
     finally:
-        try: ftp.quit()
-        except Exception: ftp.close()
+        frames.close()
 
     keep = sorted((f for v, f in have.items() if v >= cutoff), key=lambda f: f["valid_ms"])
     prune = [f["path"] for v, f in have.items() if v < cutoff]
     if not keep:
-        raise SystemExit("no GSMaP_NOW frames in the window — check the FTP layout probe above")
+        raise SystemExit("no GSMaP_NOW frames in the window — check the source lines above")
 
     index = {
         "version": 1, "kind": f"{KIND}-sqrt-tape", "source": SOURCE, "credit": CREDIT,

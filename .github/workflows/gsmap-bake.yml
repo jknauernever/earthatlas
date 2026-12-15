@@ -15,6 +15,13 @@
 # our own rasters needs no further procedure; redistributing their files
 # would. The required credit is carried in the layer and in the meta.
 #
+# 2026-12-10: JAXA suspended the normal service after an unauthorized-access
+# incident and serves GSMaP from a TEMPORARY HTTPS address with no login
+# (about one week kept, limited capacity, light use asked for). The bake reads
+# that by default now: a few named files per run, no directory listings. When
+# JAXA restores the FTP service, set the repo VARIABLE GSMAP_SOURCE to "ftp"
+# (Settings > Secrets and variables > Actions > Variables); no code change.
+#
 # Frames are issued every 30 minutes; the scheduler drifts, so this asks for
 # every 20 and takes whatever is newest. Each run pulls one ~2 MB .dat.gz and
 # posts a ~1 MB PMTiles pyramid.
@@ -45,6 +52,7 @@ jobs:
       - name: Bake GSMaP_NOW rain tape
         run: python scripts/bake-gsmap-tape.py
         env:
+          GSMAP_SOURCE: ${{ vars.GSMAP_SOURCE }}  # empty = "https" (temporary address); "ftp" = the registered service
           GSMAP_FTP_USER: ${{ secrets.GSMAP_FTP_USER }}
           GSMAP_FTP_PASS: ${{ secrets.GSMAP_FTP_PASS }}
           CLOUDS_INGEST_URL: https://earthatlas.org/api/cron/clouds-ingest

@@ -745,13 +745,17 @@ export default function ShipsApp() {
     if (!map || !mapReady) return
     // Everything the pickers find under the pointer, each tagged with its picker's key
     const itemsAt = (e) => {
+      // While the style is being swapped (a basemap change) getStyle() throws "Style is not done loading" and the
+      // layers are off the map: nothing to hover or click until it is back.
+      let drawn
+      try { drawn = map.getStyle()?.layers || [] } catch { return [] }
       let items = []
       for (const [key, fn] of pickersRef.current) {
         try { items.push(...(fn(e) || []).map((it) => Object.assign(it, { pickedBy: key }))) } catch { /* one layer's hit test failing never blocks the rest */ }
       }
       // In the order the map draws them, topmost first (Josh 2026-10-19). layer null = the oil & gas canvas, drawn over the
       // map. Within one layer, the picker's own order. The same ship as a live arrow and as a track: listed once, the upper.
-      const order = new Map((map.getStyle()?.layers || []).map((l, i) => [l.id, i]))
+      const order = new Map(drawn.map((l, i) => [l.id, i]))
       const z = (it) => (it.layer == null ? Infinity : order.get(it.layer) ?? -1)
       items = items.map((it, i) => ({ it, i })).sort((a, b) => z(b.it) - z(a.it) || a.i - b.i).map((x) => x.it)
       const ships = new Set()

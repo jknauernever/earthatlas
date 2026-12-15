@@ -22,7 +22,7 @@ import { createRiderLayers } from './riderLayers.js'
 import { createReadout } from './readout.js'
 import { createFlowLayers } from './flowLayers.js'
 import { createPointLayers } from './pointLayers.js'
-import { TileEarth } from './TileEarth.js'
+import { TileEarth, TILE_TEX } from './TileEarth.js'
 import { readLines } from './mvt.js'
 
 const HEADSET = /OculusBrowser|Quest|Pico/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent)
@@ -78,6 +78,7 @@ function mapboxPainter(styleId) {
   // The map draws a block of 4 by 4 tiles at a time (1,024 pixels square) and each tile is cut from it: one wait
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
+  const CUT = TILE_TEX, SHOT = CUT * ACROSS          // a block is copied at the tiles' own size (the map draws two pixels to a point on a sharp display)
   let map = null, holder = null, lastRender = 0, busy = false
   let gone = false                   // disposed: add nothing more to the map
   let whole = false                  // the map is lent out to draw one whole view (the VR map screen); no tiles meanwhile
@@ -171,7 +172,7 @@ function mapboxPainter(styleId) {
       if (cut) { busy = false; blocks.delete(key); return null }        // a click's reading took the map: this block is drawn again when next asked for
       busy = false; stats.stage = 'copying'
       if (whole) { blocks.delete(key); return null }                    // the map was lent out while this waited
-      const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
+      const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SHOT, resizeHeight: SHOT })
       stats.blocks++; stats.ms += performance.now() - t0; stats.stage = 'ready'
       return image
       } finally { done() }
@@ -183,7 +184,7 @@ function mapboxPainter(styleId) {
   const paint = async (ctx, tile, size) => {
     const image = await block(tile.z, Math.floor(tile.x / ACROSS), Math.floor(tile.y / ACROSS))
     if (!image) throw new Error('map tile not painted')
-    try { ctx.drawImage(image, (tile.x % ACROSS) * TILE, (tile.y % ACROSS) * TILE, TILE, TILE, 0, 0, size, size) } catch { throw new Error('map tile released') }
+    try { ctx.drawImage(image, (tile.x % ACROSS) * CUT, (tile.y % ACROSS) * CUT, CUT, CUT, 0, 0, size, size) } catch { throw new Error('map tile released') }
   }
   // In a headset the page's own animation clock stops while VR is showing, and the map draws on that clock.
   // So while a block is waiting, the viewer's frame loop draws the map by hand.

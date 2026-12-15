@@ -93,7 +93,10 @@ function mapboxPainter(styleId) {
     map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
       interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
     map.on('render', () => { lastRender = performance.now() })
-    map.on('sourcedata', () => { lastData = performance.now() }); map.on('sourcedataloading', () => { lastData = performance.now() })
+    const seen = (e) => { lastData = performance.now(); if (e?.source?.type === 'raster' && e.sourceId) rasters.add(e.sourceId) }
+    map.on('sourcedata', seen); map.on('sourcedataloading', seen)
+    // lent out as one whole view (the curved screen): a website's pins are chosen for each view, as on its own page
+    map.on('moveend', () => { if (whole) for (const pk of packs.values()) pk.ctl?.thin?.() })
     map.on('error', (e) => { stats.error = String(e?.error?.message || e?.error || 'map error').slice(0, 40) })
     map.on('webglcontextlost', () => { stats.error = 'graphics context lost' })
     stats.stage = 'loading style'
@@ -129,7 +132,7 @@ function mapboxPainter(styleId) {
       calm = map.loaded() && map.areTilesLoaded() ? calm + 1 : 0
       // everything in; or the map's own photos and labels are in and nothing has arrived or been asked for in a
       // second (a website's source with no tile here never reports loaded)
-      const quiet = performance.now() - Math.max(t0, lastData, lastRenderAsk) > 1000 && baseSources.every((id) => map.isSourceLoaded(id))
+      const quiet = performance.now() - Math.max(t0, lastData, lastRenderAsk) > 1000 && baseSources.every((id) => map.isSourceLoaded(id)) && [...rasters].every((id) => !map.getSource(id) || map.isSourceLoaded(id))
       if (calm >= 2 || quiet) end(false)
     }, 120)
     map.once('idle', () => end(false))
@@ -137,6 +140,7 @@ function mapboxPainter(styleId) {
   const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
   const asks = []                   // readings asked for by a click, each a promise; tile drawing waits for them
   let active = Promise.resolve()    // the block being drawn now
+  const rasters = new Set()         // every photo and tint source seen (aerials, seafloor): a tile waits for them
   let baseSources = []              // the base map's own sources (its photos and labels)
   let lastRenderAsk = 0
   let lastData = 0                  // when the map last asked for or received data

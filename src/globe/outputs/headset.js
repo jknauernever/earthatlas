@@ -106,6 +106,10 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
 
   const info = makePanel(0.56, 0.56, 1024, 1024)
   const card = makePanel(0.56, 0.36, 1024, 660)
+  // A reading of the layers at a place: as tall as it needs, up to this panel; past that it scrolls.
+  const reading = makePanel(0.56, 0.78, 1024, 1430)
+  const readPage = document.createElement('canvas'); readPage.width = 1024; readPage.height = 6000
+  let readScroll = 0, readFor = null
   // The catalog's layers (layers/catalog.js), when the page lends them: switches, and a legend for each one on.
   const lay = hooks.layers || null
   const layers = makePanel(0.5, 0.62, 896, 1112)
@@ -117,17 +121,21 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   info.mesh.rotation.y = 0.5
   card.mesh.rotation.y = -0.5
   card.mesh.visible = false
-  rig.add(info.mesh, card.mesh)
+  reading.mesh.rotation.y = -0.5
+  reading.mesh.visible = false
+  rig.add(info.mesh, card.mesh, reading.mesh)
   /** The panels stand either side of the globe and step outward as it is made larger. */
   function placePanels(radius) {
     const x = Math.max(0.66, radius + 0.36)
     info.mesh.position.set(-x, 1.3 + yOffset, -0.82)
     card.mesh.position.set(x, 1.3 + yOffset, -0.82)
+    reading.mesh.position.set(x, 1.3 + card.heightM / 2 - reading.heightM / 2 + yOffset, -0.82)   // tops level
     layers.mesh.position.set(-x - 0.4, 1.3 + yOffset, -0.47)      // beside the info panel, turned further toward you
     floor.position.y = yOffset
     rig.updateMatrixWorld(true)
     info.inverse.copy(info.mesh.matrixWorld).invert()
     card.inverse.copy(card.mesh.matrixWorld).invert()
+    reading.inverse.copy(reading.mesh.matrixWorld).invert()
     layers.inverse.copy(layers.mesh.matrixWorld).invert()
   }
   placePanels(GLOBE_RADIUS)
@@ -330,8 +338,51 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     layers.texture.needsUpdate = true
   }
 
+  /** A reading: every layer's facts and source, the whole text. Taller than the panel, it pages with two arrows. */
+  function drawReading(f) {
+    const W = 1024, x = 64, w = W - 128, c = readPage.getContext('2d')
+    if (readFor !== f.id) { readFor = f.id; readScroll = 0 }
+    c.clearRect(0, 0, W, readPage.height); c.textBaseline = 'alphabetic'; c.textAlign = 'left'
+    let y = 30
+    f.sections.forEach((sec, i) => {
+      if (i) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x, y, w, 2); y += 44 } else y += 34
+      c.fillStyle = '#fff'; c.font = `700 ${i ? 40 : 48}px ${FONT}`
+      y = wrapText(c, sec.head, x, y, w, i ? 50 : 58, 3) + 4
+      c.font = `600 40px ${FONT}`
+      y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 50, 3)
+      if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 32px ${FONT}`; y = wrapText(c, sec.meta, x, y + 2, w, 42, 12) }
+      c.fillStyle = 'rgba(147,197,253,0.95)'; c.font = `400 30px ${FONT}`
+      for (const l of sec.links) y = wrapText(c, `${l.label.replace(/ ↗$/, '')}: ${l.href.replace(/^https?:\/\//, '').replace(/\/$/, '')}`, x, y + 4, w, 40, 2)
+      y += 22
+    })
+    c.fillStyle = 'rgba(255,255,255,0.5)'; c.font = `400 30px ${FONT}`
+    c.fillText(f.properties.details[f.properties.details.length - 1].value, x, y + 20); y += 44
+    const { ctx, canvas } = reading, H = canvas.height, foot = 130, room = H - foot
+    const pageH = Math.min(y, room), total = pageH + foot
+    readScroll = Math.max(0, Math.min(readScroll, y - pageH))
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = 'rgba(10, 14, 23, 0.92)'; roundRect(ctx, 0, 0, W, total, 44); ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, total - 4, 42); ctx.stroke()
+    ctx.drawImage(readPage, 0, readScroll, W, pageH, 0, 0, W, pageH)
+    reading.buttons = []
+    const button = (id, label, bx, bw, dim) => {
+      const by = pageH + 22, bh = 84
+      ctx.fillStyle = `rgba(255,255,255,${dim ? 0.05 : 0.12})`; roundRect(ctx, bx, by, bw, bh, 20); ctx.fill()
+      ctx.strokeStyle = `rgba(255,255,255,${dim ? 0.12 : 0.3})`; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 20); ctx.stroke()
+      ctx.fillStyle = dim ? 'rgba(255,255,255,0.3)' : '#fff'; ctx.font = `600 36px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(label, bx + bw / 2, by + bh / 2 + 13); ctx.textAlign = 'left'
+      if (!dim) reading.buttons.push({ id, x: bx, y: by, w: bw, h: bh })
+    }
+    if (y > pageH) {
+      button('read:up', 'Up', x, 170, readScroll <= 0)
+      button('read:down', 'More', x + 190, 170, readScroll >= y - pageH)
+    }
+    button('close', 'Close', W - x - 170, 170, false)
+    reading.texture.needsUpdate = true
+  }
   function drawCard() {
     const f = state.selected, d = state.descriptor
+    reading.mesh.visible = !!f?.reading
+    if (f?.reading) { card.mesh.visible = false; card.buttons = []; drawReading(f); return }
     card.mesh.visible = !!f
     card.buttons = []
     if (!f || (!d && !f.reading)) return
@@ -398,7 +449,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     _ray.origin.copy(hand.origin); _ray.direction.copy(hand.dir)
     hand.rayScale = 1
     hand.reach = 2.5
-    hand.over = overPanel(hand, info) ?? overPanel(hand, layers) ?? overPanel(hand, card)
+    hand.over = overPanel(hand, info) ?? overPanel(hand, layers) ?? overPanel(hand, card) ?? overPanel(hand, reading)
     hand.line.scale.z = hand.reach
   }
   /** Press a panel button. Every input ends here: a controller's trigger and a pinch alike. */
@@ -408,6 +459,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     else if (id === 'exit') renderer.xr.getSession()?.end()
     else if (id === 'north') northUp()
     else if (id === 'close') hooks.onSelect?.(null)
+    else if (id === 'read:up' || id === 'read:down') { readScroll += id === 'read:up' ? -700 : 700; cardDirty = true }
     else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
     else if (id === 'points') hooks.onTogglePoints?.()
     else if (id.startsWith('layer:')) lay?.setLayer(id.slice(6), !lay.isOn(id.slice(6)))
@@ -1016,10 +1068,10 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
     zoomBy(factor, hand = 0) { zoomStick(factor, hands[hand]) },
-    debug: { rig, info, card, hands, layersPanel: layers, hint, marks },
+    debug: { rig, info, card, reading, drawCard, hands, layersPanel: layers, hint, marks },
     dispose() {
       renderer.xr.getSession()?.end()
-      for (const p of [info, card, layers]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
+      for (const p of [info, card, layers, reading]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }
       floor.geometry.dispose(); floor.material.dispose(); rayGeometry.dispose()
       hint.mesh.geometry.dispose(); hint.mesh.material.dispose(); hint.texture.dispose()
       markGeometry.dispose(); for (const m of marks) m.material.dispose()

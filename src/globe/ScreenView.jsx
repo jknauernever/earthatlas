@@ -296,7 +296,8 @@ export default function ScreenView({ layer, site = null }) {
         onStep={(dir, big) => seek(t + dir * (big ? DAY : 6 * HOUR))} stepTitle="six hours"
         min={min} max={now} step={60000} value={t} onSeek={seek} windowMs={windowMs}
         groups={[speedGroup(speed, setSpeed)]} />}
-      {rc && <TransportBar controller={rc} shifted={!isMobile} sourceName={proof.player.lead?.sourceName || proof.player.lead?.name || ''} sourceUrl={proof.player.lead?.sourceUrl} />}
+      {rc && <TransportBar controller={rc} shifted={!isMobile} sourceName={proof.player.lead?.sourceName || proof.player.lead?.name || ''} sourceUrl={proof.player.lead?.sourceUrl}
+        range={proof.player.rangeOf(proof.player.lead?.id)} onRange={proof.player.lead?.tape?.year ? (k) => proof.player.setRange(proof.player.lead.id, k) : undefined} />}
 
       <SiteBrand styles={s}>
         <span className={s.subBadge}>{title} · 3D</span>

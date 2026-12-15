@@ -67,10 +67,11 @@ export function createLayerPlayer({ earth, mapbox }) {
     gl.setLut(e.lut, e.lutKey)
     gl.setMask(e.yielding ? (e.cover ||= coverBits(e.yieldTier)) : e.bits)
     const m = tape.meta
-    const texA = gl.frameTexture(i, a, m.nLon, m.nLat)
-    const texB = b ? gl.frameTexture(j, b, m.nLon, m.nLat) : null
+    const k = e.range === 'year' ? 'y' : ''                    // the two ranges are two tapes: their frames must not share a slot
+    const texA = gl.frameTexture(k + i, a, m.nLon, m.nLat)
+    const texB = b ? gl.frameTexture(k + j, b, m.nLon, m.nLat) : null
     const flow = b && tape.useFlow ? tape.flowBetween(i, j) : null
-    gl.draw({ meta: m, texA, texB, flowTex: flow ? gl.flowTexture(i, flow) : null, flowDs: flow?.ds || 1, mix,
+    gl.draw({ meta: m, texA, texB, flowTex: flow ? gl.flowTexture(k + i, flow) : null, flowDs: flow?.ds || 1, mix,
       min: e.def.legend.min, max: e.def.legend.max, feather: e.def.scalar?.feather ? tape.coverPlane() : null })
     return true
   }
@@ -98,9 +99,9 @@ export function createLayerPlayer({ earth, mapbox }) {
   }
 
   /** The first layer on owns the clock. */
-  function chooseLead() {
+  function chooseLead(force = false) {
     const next = [...entries.values()].find((e) => e.on) || null
-    if (next === lead) return
+    if (next === lead && !force) return
     const was = controller ? { t: controller.t, live: controller.atLive, playing: controller.playing } : null
     unsub?.(); controller?.destroy(); controller = null; unsub = null
     lead = next
@@ -143,6 +144,23 @@ export function createLayerPlayer({ earth, mapbox }) {
       draw()
     },
     get controller() { return controller },
+    /**
+     * /inmotion's year range (`tape.year`: sea temperature and the ocean heat anomaly keep a year of daily fields
+     * beside the short history). 'short' or 'year' for a layer that has both, else undefined.
+     */
+    rangeOf: (id) => { const e = entries.get(id); return e?.def.tape?.year ? e.range || 'short' : undefined },
+    async setRange(id, key) {
+      const e = entries.get(id)
+      if (!e?.def.tape?.year || (e.range || 'short') === key) return
+      if (key === 'year' && !e.yearTape) e.yearTape = await lib.TapeField.load(e.def.tape.year.dataset, e.def.tape.expectKind)
+      if (gone) return
+      e.shortTape ||= e.tape
+      e.range = key
+      e.tape = key === 'year' ? e.yearTape : e.shortTape
+      if (e === lead) chooseLead(true); else if (controller) e.tape.setTime(controller.t)
+      await e.tape.whenReady().catch(() => {})
+      draw()
+    },
     /** A layer's history tape, once it has been switched on (bird flight reads its direction bands). */
     tapeOf: (id) => entries.get(id)?.tape || null,
     /** The layer whose history sets the clock's range, for the time bar's source line. */

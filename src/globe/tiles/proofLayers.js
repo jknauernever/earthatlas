@@ -331,6 +331,22 @@ function mapboxPainter(styleId) {
     if (changed) blocks.clear()
     return { showing, changed }
   }
+  /**
+   * /inmotion's basemap dimmer (setBasemapDimmer in SystemsApp.jsx): a dark veil over the imagery, under the place
+   * names and every layer of ours, while a color wash is on, so the data reads first. Returns whether it changed.
+   */
+  paint.setDimmer = (on) => {
+    if (gone || !map) return false
+    const id = 'ea-dimmer', has = !!map.getLayer(id)
+    if (on === has) return false
+    if (!on) map.removeLayer(id)
+    else {
+      const below = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol' || l.id.startsWith('ea-'))?.id
+      map.addLayer({ id, type: 'background', paint: { 'background-color': '#0a0d12', 'background-opacity': 0.42 } }, below)
+    }
+    blocks.clear()
+    return true
+  }
   /** Shapes or points from a layer's companion data (riderLayers.js), drawn by the map above the pictures, under the labels. */
   const geos = new Map()            // key → [map layer ids]
   paint.addGeo = async (key, data, layers) => {
@@ -670,6 +686,9 @@ export function tilesFromUrl(scene, site = null) {
         if (layer.def?.raster?.followsTime) { if (want) timed.set(layer.id, null); else timed.delete(layer.id) }
       }
       if (want) shown.add(id); else shown.delete(id)
+      // the basemap dims under a color wash (not under rain, which /inmotion leaves bright: `noDimmer`)
+      const dim = [...shown].some((x) => { const l = catalog.find((c) => c.id === x); return l?.kind === 'grid' && !l.def.scalar?.noDimmer })
+      if (mapbox.setDimmer(dim) && alive) earth.setPainters(earth.painters)
     } catch (e) { console.warn(`[globe] layer ${id} failed:`, e) }
     loading.delete(id)
     if (!alive) return

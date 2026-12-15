@@ -48,6 +48,9 @@ export const KEYS = [
   ['Space', 'Play or pause'],
   ['1  2  4', 'Playback speed'],
   ['Home', 'Back to now'],
+  ['[  ]', 'Step earlier or later in time'],
+  ['Y', 'Past year or recent history, for a layer that keeps both'],
+  ['M', 'Next page of a long info tag'],
   ['0', 'Reset the view'],
   ['F', 'Full screen'],
   ['?', 'Show or hide this list'],
@@ -89,6 +92,9 @@ export default function DomeView({ layer, site = null }) {
   const [, setLayerTick] = useState(0)
   const [pointsOn, setPointsOn] = useState(site ? site.pointsOn : true)
   const [layersOpen, setLayersOpen] = useState(!!site)
+  const [noGL, setNoGL] = useState(false)
+  const pointsRef = useRef(pointsOn)
+  pointsRef.current = pointsOn
 
   useEffect(() => {
     const scene = new GlobeScene()
@@ -99,14 +105,27 @@ export default function DomeView({ layer, site = null }) {
     // the layers keep the dome's time: its clock plays and scrubs them, as the time bar does on the web
     const follow = setInterval(() => {
       const rc = proof?.player?.controller, clock = outputRef.current?.clock
-      if (!rc || !clock) return
+      if (!rc || !clock || !pointsRef.current) return     // with the point layer off the layers' own clock leads
       if (clock.live) { if (!rc.atLive) rc.toLive() } else rc.seek(clock.t)
     }, 200)
     sceneRef.current = scene
-    const output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
+    const player = () => proof?.player
+    let output
+    try {
+      output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options,
       hooks: { onSession: (on) => setInVR(on),
+        // what the dome's own labels and the preview's panel say and switch, on a page with a layer list
+        ...(proof ? { title: site ? site.title : d.title, layers: proof, pointsOn: () => pointsRef.current, onTogglePoints: () => setPointsOn((v) => !v),
+          layerClock: () => (pointsRef.current ? null : player()?.controller || null),
+          range: () => { const lead = player()?.lead; return lead?.tape?.year ? player().rangeOf(lead.id) : undefined },
+          onRange: (k) => { const lead = player()?.lead; if (lead) player().setRange(lead.id, k).then(() => outputRef.current?.refresh()) } } : {}),
         // a pinch or trigger off any marker: what the layers that are on show there, as the tag
         onPlace: (lon, lat, reach) => proof?.readAt?.(lon, lat, reach).then((card) => outputRef.current?.select(card, false)) } })
+    } catch (err) {
+      // no WebGL (graphics switched off or crashed in this browser): say so, rather than a blank page
+      console.error(err); setNoGL(true); setProof(null); clearInterval(follow); proof?.dispose(); scene.dispose()
+      return undefined
+    }
     outputRef.current = output
     if (import.meta.env.DEV) window.__eaGlobe = { scene, output, proof }   // for checks from the console
     let alive = true
@@ -116,7 +135,7 @@ export default function DomeView({ layer, site = null }) {
     if (import.meta.env.DEV) window.__eaDome = { scene, output }   // for checks from the console
     return () => { alive = false; clearInterval(follow); proof?.dispose(); navigator.xr?.removeEventListener?.('devicechange', check); output.dispose(); scene.dispose(); sceneRef.current = null; outputRef.current = null }
   }, [d, options, site])
-  useEffect(() => { sceneRef.current?.setLayerVisible(pointsOn) }, [pointsOn, proof])
+  useEffect(() => { sceneRef.current?.setLayerVisible(pointsOn); outputRef.current?.refresh() }, [pointsOn, proof])
 
   // Load, then reload on the layer's interval while the dome is showing now.
   const load = useCallback(async (announce, signal) => {
@@ -181,6 +200,7 @@ export default function DomeView({ layer, site = null }) {
   return (
     <div className={s.dome} style={{ cursor: show || options.preview ? undefined : 'none' }}>
       <div ref={holder} className={s.stage} />
+      {noGL && <div className={s.vrError} role="alert">This browser cannot draw 3D graphics right now (WebGL is off or has crashed). Quit and reopen the browser, then load this page again.</div>}
       {inVR && <div className={s.inVR}>Showing in the headset. Squeeze both grips for a second to leave VR. With bare hands, pinch Leave VR on the panel to your left.</div>}
       {!inVR && show && layersOpen && proof?.catalog && (
         // the presenter's layer list: the same rows as the web page, there with the rest of the furniture
@@ -196,7 +216,7 @@ export default function DomeView({ layer, site = null }) {
       {!inVR && (
         <div className={`${s.domeChrome} ${show ? '' : s.domeChromeOff}`}>
           <div className={s.domeBar}>
-            <a href={`/${d.id}/lab`}>Test hub</a>
+            <a href={`/${site ? site.id : d.id}/lab`}>Test hub</a>
             <button type="button" onClick={() => setHelp((v) => !v)}>{help ? 'Hide keys' : 'Keys'}</button>
             {proof?.catalog && <button type="button" onClick={() => setLayersOpen((v) => !v)}>{layersOpen ? 'Hide layers' : 'Layers'}</button>}
             <button type="button" onClick={() => outputRef.current?.actions.north()}>North up</button>

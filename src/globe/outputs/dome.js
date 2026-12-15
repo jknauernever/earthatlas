@@ -373,18 +373,54 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     roundRect(ctx, 0, 0, canvas.width, canvas.height, 36); ctx.fill()
   }
   const ink = (ctx) => { ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left' }
+  // A page with a layer list (/inmotion) says what is on: the labels name those layers, not the page's point layer.
+  const lay = hooks.layers || null
+  const pointsOn = () => (hooks.pointsOn ? !!hooks.pointsOn() : true)
+  /** The layers' own replay clock when it leads the time (the point layer is off), else null: the dome's clock leads. */
+  const layerClock = () => hooks.layerClock?.() || null
+  const layersOn = () => (lay?.catalog || []).filter((l) => lay.isOn(l.id))
   function drawLeft() {
     const { ctx, canvas } = left, W = canvas.width
     ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx)
-    ctx.fillStyle = '#fff'; fitText(ctx, d.title, 24, 112, W - 48, 104, 700)
+    ctx.fillStyle = '#fff'; fitText(ctx, hooks.title || d.title, 24, 112, W - 48, 104, 700)
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
-    fitText(ctx, `Source: ${d.credit.text}`, 24, 184, W - 48, 44)
-    fitText(ctx, 'Earth image: NASA Blue Marble', 24, 242, W - 48, 44)
+    const names = []
+    if (pointsOn()) names.push(d.credit.text)
+    for (const l of layersOn()) if (!names.includes(l.source.name)) names.push(l.source.name)
+    fitText(ctx, names.length ? `Source${names.length > 1 ? 's' : ''}: ${names.join(', ')}` : 'No layers on', 24, 184, W - 48, 44)
+    fitText(ctx, lay ? 'Earth image: Mapbox satellite' : 'Earth image: NASA Blue Marble', 24, 242, W - 48, 44)
     left.texture.needsUpdate = true; dirty = true
+  }
+  /** The legend of the layer that leads the time, else the first layer on that has one. */
+  function legendLayer() {
+    const on = layersOn().filter((l) => l.legend)
+    const lead = lay?.player?.lead
+    return on.find((l) => l.id === lead?.id) || on[0] || null
   }
   function drawRight() {
     const { ctx, canvas } = right, W = canvas.width, x = 24, w = W - 48
     const [lo, hi] = d.value_range
+    if (!pointsOn()) {
+      const l = legendLayer()
+      ctx.clearRect(0, 0, W, canvas.height)
+      if (l) {
+        backing(ctx, canvas); ink(ctx)
+        const { min, max, stops, ticks } = l.legend
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = `600 40px ${FONT}`; fitText(ctx, l.name.toUpperCase(), x, 50, w, 40, 600)
+        const g = ctx.createLinearGradient(x, 0, x + w, 0)
+        for (const [v, c] of stops) if (v >= min && v <= max) g.addColorStop((v - min) / (max - min), c)
+        ctx.shadowBlur = 0; ctx.fillStyle = g; roundRect(ctx, x, 70, w, 40, 20); ctx.fill(); ink(ctx)
+        ctx.fillStyle = '#fff'; ctx.font = `400 46px ${FONT}`
+        ticks.forEach((t, i) => {
+          const k = ticks.length > 1 ? i / (ticks.length - 1) : 0
+          ctx.textAlign = k === 0 ? 'left' : k === 1 ? 'right' : 'center'; ctx.fillText(t, x + w * k, 166)
+        })
+        ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,0.86)'
+        fitText(ctx, `Source: ${l.source.name}`, x, 242, w, 44)
+      }
+      right.texture.needsUpdate = true; dirty = true
+      return
+    }
     ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx)
     ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.font = `600 40px ${FONT}`; ctx.fillText((d.value_label || d.title).toUpperCase(), x, 50)
     const g = ctx.createLinearGradient(x, 0, x + w, 0)
@@ -410,27 +446,89 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     middle.texture.needsUpdate = true; dirty = true
   }
   let selected = null
+  // The tag is as tall as what it says, up to three times its resting height; a longer reading is cut into pages
+  // at its section breaks (M, or More on the preview's panel, turns the page).
+  const TAG_PX = 410 / TAG.height, TAG_MAX = 1230, TAG_FOOT = 76
+  const tagScratch = document.createElement('canvas').getContext('2d')
+  let tagPage = 0, tagPages = 1, tagFor = null
+  /** What the tag says, as blocks: each draws itself at `y` and returns where it ends. */
+  function tagBlocks(f, x, w) {
+    const blocks = []
+    blocks.push((c, y) => {
+      c.fillStyle = f.reading ? f.properties.color : rampColor(d.color_ramp, f.properties.value)
+      c.beginPath(); c.arc(x + 24, y + 58, 24, 0, Math.PI * 2); c.fill()
+      c.strokeStyle = '#fff'; c.lineWidth = 4; c.stroke()
+      c.fillStyle = '#fff'; c.font = `700 62px ${FONT}`
+      return wrapText(c, f.properties.label, x + 70, y + 78, w - 70, 70, 2) - 40
+    })
+    if (f.reading) {
+      for (const sec of f.sections) blocks.push((c, y) => {
+        c.fillStyle = 'rgba(255,255,255,0.16)'; c.fillRect(x, y, w, 2); y += 52
+        c.fillStyle = 'rgba(255,255,255,0.72)'; c.font = `600 38px ${FONT}`
+        y = wrapText(c, sec.head, x, y, w, 46, 2) + 8
+        c.fillStyle = '#fff'; c.font = `700 50px ${FONT}`
+        y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 58, 3) - 8
+        if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = `400 34px ${FONT}`; y = wrapText(c, sec.meta, x, y, w, 42, 4) }
+        c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `400 30px ${FONT}`
+        for (const l of sec.links) y = wrapText(c, `Source: ${l.label.replace(/ ↗$/, '')}`, x, y, w, 38, 1)
+        return y - 14
+      })
+    } else {
+      blocks.push((c, y) => {
+        y += 44
+        for (const row of f.properties.details) {
+          c.font = `400 44px ${FONT}`
+          c.fillStyle = 'rgba(255,255,255,0.66)'; c.fillText(row.name, x, y)
+          c.fillStyle = '#fff'; fitText(c, row.value, x + 190, y, w - 190, 44)
+          y += 56
+        }
+        return y - 40
+      })
+    }
+    return blocks
+  }
   function drawTag() {
-    const { ctx, canvas } = tag, W = canvas.width, H = canvas.height, f = selected
+    const f = selected
     if (!f) return
+    if (tagFor !== f.id) { tagFor = f.id; tagPage = 0 }
+    const W = 1024, x = 44, w = W - 88
+    const blocks = tagBlocks(f, x, w)
+    // measure each block, then fill pages greedily
+    tagScratch.textBaseline = 'alphabetic'; tagScratch.textAlign = 'left'
+    const heights = blocks.map((b) => b(tagScratch, 0)), room = TAG_MAX - TAG_FOOT - 24
+    const pages = [[]]
+    let used = 0
+    heights.forEach((h, i) => {
+      if (used && used + h > room) { pages.push([]); used = 0 }
+      pages[pages.length - 1].push(i); used += h
+    })
+    tagPages = pages.length; tagPage %= tagPages
+    const mine = pages[tagPage], body = mine.reduce((a, i) => a + heights[i], 0)
+    const H = Math.round(Math.max(410, Math.min(TAG_MAX, 24 + body + TAG_FOOT)))
+    const { ctx, canvas } = tag
+    if (canvas.height !== H) {
+      canvas.height = H
+      TAG.height = H / TAG_PX
+      tag.mesh.geometry.dispose()
+      tag.mesh.geometry = domePatch((-TAG.width / 2) * RAD, (TAG.width / 2) * RAD, (-TAG.height / 2) * RAD, (TAG.height / 2) * RAD, LABEL_RADIUS)
+      tag.mesh.geometry.computeBoundingSphere()
+      tag.texture.dispose()                              // a texture's size is fixed once it is on the card
+    }
     ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
     ctx.fillStyle = 'rgba(8, 11, 18, 0.84)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
-    const x = 44, w = W - 88
-    ctx.fillStyle = f.reading ? f.properties.color : rampColor(d.color_ramp, f.properties.value)
-    ctx.beginPath(); ctx.arc(x + 24, 78, 24, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.font = `700 62px ${FONT}`
-    let y = wrapText(ctx, f.properties.label, x + 70, 98, w - 70, 70, 2) + 6
-    ctx.font = `400 44px ${FONT}`
-    for (const row of f.properties.details.slice(0, 2)) {
-      ctx.fillStyle = 'rgba(255,255,255,0.66)'; ctx.fillText(row.name, x, y)
-      ctx.fillStyle = '#fff'; fitText(ctx, row.value, x + 190, y, w - 190, 44); ctx.font = `400 44px ${FONT}`
-      y += 56
-    }
-    ctx.fillStyle = 'rgba(255,255,255,0.7)'; fitText(ctx, `Source: ${f.properties.source_text || d.credit.text}`, x, H - 34, w, 36)
+    let y = 24
+    for (const i of mine) y = blocks[i](ctx, y)
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'
+    const foot = tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more`
+      : f.reading ? f.properties.details[f.properties.details.length - 1]?.value || '' : `Source: ${f.properties.source_text || d.credit.text}`
+    fitText(ctx, foot, x, H - 34, w, 36)
     tag.texture.needsUpdate = true; dirty = true
   }
+
+  /** The layers, the point switch or the range changed: say so on the labels and the preview's panel. */
+  function refresh() { drawLeft(); drawRight(); textKey = ''; textAt = 0; if (vr) vr.stale = true }
+  const unhear = lay?.subscribe?.(refresh)
 
   // ─── Time ─────────────────────────────────────────────────────────────────
   const clock = createClock(d, { loop: !!options.loop })
@@ -449,6 +547,20 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (ms - textAt < 200) return
     // formatting a date is slow: only when what the line says could have changed
     const n = globeScene.visibleCount, fps = SHOW_FPS ? meter.text : '', z = Math.round(zoomLevel() * 10) / 10
+    const rc = layerClock()
+    if (rc) {
+      const lead = lay?.player?.lead, range = hooks.range?.()
+      const key = `${rc.t}|${rc.playing}|${rc.speed}|${lead?.id}|${range}|${z}|${fps}`
+      if (key === textKey) return
+      textKey = key; textAt = ms; texted.t = NaN
+      const meta = rc.tape.metaAt(rc.t)
+      const day = new Date(meta.valid_ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      shownText.date = rc.daily ? day : `${day} · ${new Date(meta.valid_ms).toISOString().slice(11, 16)} UTC`
+      const how = rc.playing ? `playing ${rc.speed}×` : rc.atLive ? 'latest' : 'paused'
+      shownText.line = `${fps || `${lead?.name || 'Layers'}${range === 'year' ? ' · past year' : ''} · ${how}`} · z${z.toFixed(1)}`
+      drawMiddle()
+      return
+    }
     if (z === texted.z && clock.t === texted.t && n === texted.n && clock.playing === texted.playing && clock.speed === texted.speed && status === texted.status && fps === texted.fps) return
     texted.z = z; texted.t = clock.t; texted.n = n; texted.playing = clock.playing; texted.speed = clock.speed; texted.status = status; texted.fps = fps
     textAt = ms
@@ -527,11 +639,25 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
 
   // ─── Controls: keyboard and gamepad ───────────────────────────────────────
   const held = new Set()
+  const speedNow = () => layerClock()?.speed ?? clock.speed
+  const playingNow = () => layerClock()?.playing ?? clock.playing
+  /** Step the time by hand: one frame of the layers' history, or a quarter of the point layer's trail. */
+  function stepTime(dir) {
+    const rc = layerClock()
+    if (rc) { rc.stepFrames(dir); return }
+    clock.playing = false; clock.held = 0
+    clock.t = clamp(clock.t + dir * Math.max(HOUR, clock.trailMs / 4), clock.min, clock.now)
+  }
   const actions = {
-    play: () => clock.toggle(),
-    speed: (x) => clock.setSpeed(x),
-    cycleSpeed: () => clock.setSpeed(clock.speed === 1 ? 2 : clock.speed === 2 ? 4 : 1),
-    now: () => clock.goLive(),
+    play: () => { const rc = layerClock(); rc ? rc.toggle() : clock.toggle() },
+    speed: (x) => { clock.setSpeed(x); layerClock()?.setSpeed(x) },
+    cycleSpeed: () => actions.speed(speedNow() === 1 ? 2 : speedNow() === 2 ? 4 : 1),
+    now: () => { const rc = layerClock(); rc ? rc.toLive() : clock.goLive() },
+    back: () => stepTime(-1),
+    forward: () => stepTime(1),
+    /** The short history or the past year, for a layer that keeps both. */
+    range: () => { const r = hooks.range?.(); if (r) hooks.onRange?.(r === 'year' ? 'short' : 'year') },
+    more: () => { if (selected && tagPages > 1) { tagPage = (tagPage + 1) % tagPages; drawTag() } },
     next: () => step(1),
     previous: () => step(-1),
     clear: () => select(null),
@@ -539,7 +665,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     north: () => northUp(),
     reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor(HOME.lon, HOME.lat, earth); select(null) },
   }
-  const KEY_ACTIONS = { ' ': 'play', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
+  const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
   const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
   const onKeyDown = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -731,14 +857,17 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   let vr = null
   if (pv) {
     const canvas = document.createElement('canvas')
-    canvas.width = 1024; canvas.height = 560
+    // with a layer list the panel grows downward: a row to step the time, then a switch for each layer
+    const switches = lay ? (lay.catalog?.length ?? 23) + (hooks.onTogglePoints ? 1 : 0) : 0    // the list may still be loading
+    const tall = 560 + (switches ? 150 + Math.ceil(switches / 3) * 84 + 20 : 0), heightM = (0.34 * tall) / 560
+    canvas.width = 1024; canvas.height = tall
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace; texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.34), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
-    mesh.position.set(-0.62, 1.15, -0.8); mesh.rotation.y = 0.6
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, heightM), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
+    mesh.position.set(-0.62, 1.32 - heightM / 2, -0.8)                 // its top stays where the short panel's was; mesh.rotation.y = 0.6
     mesh.visible = false
     pv.root.add(mesh)
-    vr = { canvas, ctx: canvas.getContext('2d'), texture, mesh, widthM: 0.62, heightM: 0.34, buttons: [], inverse: new THREE.Matrix4(),
+    vr = { canvas, ctx: canvas.getContext('2d'), texture, mesh, widthM: 0.62, heightM, buttons: [], inverse: new THREE.Matrix4(),
       zoomHeld: 0, zoomSrc: null, origin: new THREE.Vector3(), dir: new THREE.Vector3(), playing: null, speed: 0,
       dragging: false, span: 0, hint: true, mark: null,
       // up to two held pinches: where each began (for a select) and the dome direction it last pointed at (for a drag)
@@ -750,25 +879,41 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   function drawVrPanel() {
     const { ctx, canvas } = vr, W = canvas.width, H = canvas.height
-    vr.buttons = []; vr.playing = clock.playing; vr.speed = clock.speed
+    const playing = playingNow(), speed = speedNow()
+    vr.buttons = []; vr.playing = playing; vr.speed = speed; vr.stale = false
     ctx.clearRect(0, 0, W, H)
     ctx.fillStyle = 'rgba(10, 14, 23, 0.9)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center'
-    const button = (id, label, bx, by, bw, on) => {
-      ctx.fillStyle = on ? '#fbbf24' : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, 110, 22); ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, 110, 22); ctx.stroke()
-      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.font = `600 40px ${FONT}`; ctx.fillText(label, bx + bw / 2, by + 69)
-      vr.buttons.push({ id, x: bx, y: by, w: bw, h: 110 })
+    const button = (id, label, bx, by, bw, on, bh = 110, hue = '#fbbf24') => {
+      ctx.fillStyle = on ? hue : 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by, bw, bh, 22); ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; roundRect(ctx, bx, by, bw, bh, 22); ctx.stroke()
+      let size = bh > 90 ? 40 : 30; ctx.font = `600 ${size}px ${FONT}`
+      while (size > 18 && ctx.measureText(label).width > bw - 20) { size -= 2; ctx.font = `600 ${size}px ${FONT}` }
+      ctx.fillStyle = on ? '#111827' : '#fff'; ctx.fillText(label, bx + bw / 2, by + bh / 2 + size * 0.36)
+      vr.buttons.push({ id, x: bx, y: by, w: bw, h: bh })
     }
-    button('play', clock.playing ? 'Pause' : 'Play', 40, 40, 220, false)
-    button('speed:1', '1×', 284, 40, 130, clock.speed === 1); button('speed:2', '2×', 434, 40, 130, clock.speed === 2); button('speed:4', '4×', 584, 40, 130, clock.speed === 4)
+    button('play', playing ? 'Pause' : 'Play', 40, 40, 220, false)
+    button('speed:1', '1×', 284, 40, 130, speed === 1); button('speed:2', '2×', 434, 40, 130, speed === 2); button('speed:4', '4×', 584, 40, 130, speed === 4)
     button('now', 'Now', 738, 40, 246, false)
     button('previous', 'Previous', 40, 174, 220, false); button('next', 'Next', 284, 174, 220, false)
     button('north', 'North up', 528, 174, 220, false)
     button('zoom:out', '−', 772, 174, 96, false); button('zoom:in', '+', 888, 174, 96, false)
     button('auto', 'Auto-spin', 40, 308, 220, false); button('clear', 'Clear', 284, 308, 220, false)
+    if (selected && tagPages > 1) button('more', 'More', 528, 308, 186, false)
     button('exit', 'Leave VR', 738, 308, 246, false)
+    if (lay?.catalog) {
+      // step the time, the year range where the leading layer keeps one, then the layer switches
+      button('back', 'Earlier', 40, 560, 220, false); button('forward', 'Later', 284, 560, 220, false)
+      const range = hooks.range?.()
+      if (range) { button('range:short', 'Recent', 528, 560, 220, range !== 'year'); button('range:year', '1 year', 764, 560, 220, range === 'year') }
+      const list = hooks.onTogglePoints ? [{ id: '', name: d.title, hue: rampColor(d.color_ramp, (d.value_range[0] + d.value_range[1]) / 2) }, ...lay.catalog] : lay.catalog
+      const bw = (W - 80 - 40) / 3
+      list.forEach((l, i) => {
+        const on = l.id ? lay.isOn(l.id) : pointsOn(), busy = l.id ? lay.isLoading(l.id) : false
+        button(l.id ? `layer:${l.id}` : 'points', busy ? `${l.name}…` : l.name, 40 + (i % 3) * (bw + 20), 710 + Math.floor(i / 3) * 84, bw, on, 70, l.hue)
+      })
+    }
     if (vr.hint) {                                       // until the first pinch that does something
       ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `500 30px ${FONT}`
       ctx.fillText('Pinch to select  ·  Pinch and drag to spin  ·  Both hands to resize', W / 2, 492)
@@ -840,6 +985,9 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (id === 'zoom:in' || id === 'zoom:out') { vr.zoomHeld = id === 'zoom:in' ? 1 : -1; vr.zoomSrc = src; vrGestured(); return }
     if (id === 'exit') { renderer.xr.getSession()?.end(); return }
     if (id && id.startsWith('speed:')) { actions.speed(Number(id.slice(6))); vrGestured(); return }
+    if (id && id.startsWith('layer:')) { lay.setLayer(id.slice(6), !lay.isOn(id.slice(6))); vrGestured(); return }
+    if (id === 'points') { hooks.onTogglePoints?.(); vrGestured(); return }
+    if (id && id.startsWith('range:')) { if (hooks.range?.() !== id.slice(6)) actions.range(); vrGestured(); return }
     if (id) { actions[id]?.(); vrGestured(); return }
     if (id === '') return
     const pin = !vr.pins[0].src ? vr.pins[0] : !vr.pins[1].src ? vr.pins[1] : null
@@ -993,7 +1141,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     // In a headset the dome picture is redrawn on every other frame; your view of the dome is still drawn on all of them.
     if (dirty && !(renderer.xr.isPresenting && (frame & 1))) { drawDome(); dirty = false }
     if (!pv) return
-    if (renderer.xr.isPresenting && (clock.playing !== vr.playing || clock.speed !== vr.speed)) drawVrPanel()
+    if (renderer.xr.isPresenting && (vr.stale || playingNow() !== vr.playing || speedNow() !== vr.speed)) drawVrPanel()
     if (vr.mark.visible) {
       vr.mark.material.opacity -= dt * 1.6
       if (vr.mark.material.opacity <= 0) vr.mark.visible = false
@@ -1016,6 +1164,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     select,
     step,
     actions,
+    refresh,
     /** 'loading' | 'ready' | 'error', for the line under the date. */
     setStatus(next) { status = next; textAt = 0 },
     meter,
@@ -1046,6 +1195,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     debug: { rig, tag, left, middle, right, cubeTarget, pv, fishUniforms, faceDrawn, get hands() { return vr } },
     dispose() {
       disposed = true
+      unhear?.()
       renderer.setAnimationLoop(null)
       try { renderer.xr.getSession()?.end() } catch { /* not in a session */ }
       renderer.xr.removeEventListener('sessionstart', onSessionStart)

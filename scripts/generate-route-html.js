@@ -316,6 +316,7 @@ const NO_VIEW_CARD = {
   'src/ships/GeneralReport.jsx': 'small map card partway down a report page, not the page view',
   'src/collections/LocationPicker.jsx': 'place picker inside the "Edit this map" dialog',
   'src/collections/ImportSheet.jsx': 'import preview inside the "Edit this map" dialog',
+  'src/globe/tiles/proofLayers.js': 'hidden map that paints tiles for the globe viewer, never shown as a page view',
 }
 async function checkViewCards() {
   const root = path.resolve(__dirname, '..')

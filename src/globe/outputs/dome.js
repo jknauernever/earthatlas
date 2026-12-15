@@ -454,10 +454,14 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   /** The layers' own replay clock when it leads the time (the point layer is off), else null: the dome's clock leads. */
   const layerClock = () => hooks.layerClock?.() || null
   const layersOn = () => (lay?.catalog || []).filter((l) => lay.isOn(l.id))
+  const logo = hooks.logo ? Object.assign(new Image(), { onload: () => drawLeft(), src: hooks.logo }) : null
   function drawLeft() {
     const { ctx, canvas } = left, W = canvas.width
     ctx.clearRect(0, 0, W, canvas.height); backing(ctx, canvas); ink(ctx)
-    ctx.fillStyle = '#fff'; fitText(ctx, hooks.title || d.title, 24, 112, W - 48, 104, 700)
+    // a partner's tool: their logo leads the title
+    let tx = 24
+    if (logo?.complete && logo.naturalWidth) { const h = 96, w = (h * logo.naturalWidth) / logo.naturalHeight; ctx.drawImage(logo, 24, 26, w, h); tx = 24 + w + 30 }
+    ctx.fillStyle = '#fff'; fitText(ctx, hooks.title || d.title, tx, 112, W - 24 - tx, 104, 700)
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
     const names = []
     if (pointsOn()) names.push(d.credit.text)
@@ -602,7 +606,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
 
   /** The layers, the point switch or the range changed: say so on the labels and the preview's panel. */
-  function refresh() { drawLeft(); drawRight(); textKey = ''; textAt = 0; if (vr) vr.stale = true }
+  function refresh() { drawLeft(); drawRight(); textKey = ''; textAt = 0; texted.z = NaN; if (vr) vr.stale = true }
   const unhear = lay?.subscribe?.(refresh)
 
   // ─── Time ─────────────────────────────────────────────────────────────────

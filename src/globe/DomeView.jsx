@@ -27,6 +27,7 @@ import MapSheet from '../components/MapSheet.jsx'
 import { DatasetRow } from '../components/panel/index.js'
 import CatalogRows from './CatalogRows.jsx'
 import { rampColor } from './contract/features.js'
+import { BRANDS } from '../lib/brand.js'
 import { tilesFromUrl } from './tiles/proofLayers.js'
 
 const EARTH = { large: '/globe/earth-4k.jpg', small: '/globe/earth-2k.jpg' }
@@ -115,7 +116,7 @@ export default function DomeView({ layer, site = null }) {
       output = createDomeOutput({ container: holder.current, globeScene: scene, descriptor: d, earthUrls: EARTH, options: site?.home ? { ...options, home: site.home } : options,
       hooks: { onSession: (on) => setInVR(on),
         // what the dome's own labels and the preview's panel say and switch, on a page with a layer list
-        ...(proof ? { title: site ? site.title : d.title, layers: proof, noPoints: !!site?.noPoints, pointsOn: () => pointsRef.current, ...(site?.noPoints ? {} : { onTogglePoints: () => setPointsOn((v) => !v) }),
+        ...(proof ? { title: site ? site.title : d.title, layers: proof, noPoints: !!site?.noPoints, logo: (site?.brand && BRANDS.find((b) => b.id === site.brand)?.logo?.dark) || null, pointsOn: () => pointsRef.current, ...(site?.noPoints ? {} : { onTogglePoints: () => setPointsOn((v) => !v) }),
           layerClock: () => (pointsRef.current ? null : player()?.controller || null),
           range: () => { const lead = player()?.lead; return lead?.tape?.year ? player().rangeOf(lead.id) : undefined },
           onRange: (k) => { const lead = player()?.lead; if (lead) player().setRange(lead.id, k).then(() => outputRef.current?.refresh()) } } : {}),

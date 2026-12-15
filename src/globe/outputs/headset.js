@@ -205,6 +205,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   let shownZoom = 0, zoomAt = 0
   let state = { title: '', pointsOn: true, descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
+  let logoImg = null                 // a partner's logo for the panel title (state.logo)
 
   function drawInfo() {
     const { ctx, canvas } = info, d = state.descriptor, W = canvas.width, H = canvas.height
@@ -217,7 +218,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.textBaseline = 'alphabetic'
     const points = state.pointsOn !== false             // a layers-first site may have its point layer off
     const clock = points || state.hasClock              // a layer with a history brings the player with it
-    ctx.fillStyle = '#fff'; ctx.font = `700 68px ${FONT}`; ctx.fillText(state.title || d.title, x, 122)
+    let tx = x
+    if (logoImg?.complete && logoImg.naturalWidth) { const h = 76, lw = (h * logoImg.naturalWidth) / logoImg.naturalHeight; ctx.drawImage(logoImg, x, 58, lw, h); tx = x + lw + 26 }
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${tx > x ? 54 : 68}px ${FONT}`; ctx.fillText(state.title || d.title, tx, 122)
     ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(clock ? state.countText : 'Switch layers on the panel to your left', x, 182)
     // the map zoom level, small, as on the websites' maps
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `600 26px ${FONT}`; ctx.textAlign = 'right'
@@ -1026,6 +1029,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       if (next.descriptor !== state.descriptor || next.title !== state.title || next.pointsOn !== state.pointsOn || next.hasClock !== state.hasClock || next.playing !== state.playing || next.speed !== state.speed || next.timeLabel !== state.timeLabel
         || next.countText !== state.countText || next.live !== state.live || Math.abs((next.progress ?? 1) - state.progress) > 0.004) infoDirty = true
       if (next.pointsOn !== state.pointsOn || next.descriptor !== state.descriptor) layersDirty = true
+      if ((next.logo || null) !== (state.logo || null)) logoImg = next.logo ? Object.assign(new Image(), { onload: () => { infoDirty = true }, src: next.logo }) : null
       if (next.selected !== state.selected || next.descriptor !== state.descriptor) cardDirty = true
       state = { ...state, ...next }
     },

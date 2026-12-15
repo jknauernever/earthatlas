@@ -23,6 +23,7 @@ import { usePlayback } from '../components/timebar/usePlayback.js'
 import { timeLabel } from '../components/timebar/timeLabel.js'
 import MapSheet from '../components/MapSheet.jsx'
 import SiteBrand from '../components/SiteBrand.jsx'
+import { BRANDS } from '../lib/brand.js'
 import { DatasetRow, SourcesFooter } from '../components/panel/index.js'
 import CatalogRows from './CatalogRows.jsx'
 import { useIsMobile } from '../hooks/useMediaQuery'
@@ -58,14 +59,23 @@ const AT = (() => {
 const INSIDE = VIEW === 'inside'
 
 /** A website's own popup card, shown as that website draws it (its own HTML and styles; `mount` wires its tabs). */
-function SiteCard({ html, mount }) {
+function SiteCard({ html, mount, choices, onPick }) {
   const el = useRef(null)
   useEffect(() => { const off = mount?.(el.current); return () => { if (typeof off === 'function') off() } }, [html, mount])
+  // "What's here": a row opens that item's own card
+  useEffect(() => {
+    const root = el.current
+    if (!choices || !root) return undefined
+    const click = (ev) => { const b = ev.target.closest?.('[data-fp-pick]'); if (b) choices[Number(b.dataset.fpPick)]?.().then((card) => card && onPick(card)) }
+    root.addEventListener('click', click)
+    return () => root.removeEventListener('click', click)
+  }, [choices, onPick])
   return <div ref={el} className="ea-site-card" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 export default function ScreenView({ layer, site = null }) {
   const d = layer.descriptor
+  const siteBrand = site?.brand ? BRANDS.find((b) => b.id === site.brand) : null   // a partner's own tool carries their logo
   const title = site ? site.title : d.title          // a layers-first subsite (layers/index.js GLOBE_SITES) has its own name
   useUnlisted(`${title} ${INSIDE ? 'from inside the globe' : 'in 3D'} | EarthAtlas`)
   const isMobile = useIsMobile()
@@ -270,12 +280,12 @@ export default function ScreenView({ layer, site = null }) {
     if (rc) {
       const meta = rc.tape.metaAt(rc.t), day = new Date(meta.valid_ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
       const hm = new Date(meta.valid_ms).toISOString().slice(11, 16)
-      outputRef.current?.headset.setState({ title, pointsOn: false, hasClock: true, descriptor: d, playing: rc.playing, speed: rc.speed,
+      outputRef.current?.headset.setState({ title, logo: siteBrand?.logo?.dark || null, pointsOn: false, hasClock: true, descriptor: d, playing: rc.playing, speed: rc.speed,
         timeLabel: rc.daily ? day : `${day} · ${hm} UTC`, countText: `${proof.player.lead?.name || 'Layers'} over time`,
         progress: (rc.t - rc.windowStart) / Math.max(1, rc.end_ms - rc.windowStart), live: rc.atLive, selected })
       return
     }
-    outputRef.current?.headset.setState({ title, pointsOn: on, hasClock: false, descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
+    outputRef.current?.headset.setState({ title, logo: siteBrand?.logo?.dark || null, pointsOn: on, hasClock: false, descriptor: d, playing, speed, timeLabel: label, countText: status === 'ready' ? shownText : 'Loading…',
       progress: (t - min) / spanMs, live, selected })
   }, [d, title, on, playing, speed, label, shownText, status, t, min, spanMs, live, selected, inVR, rc, clockTick, proof])
 
@@ -312,7 +322,7 @@ export default function ScreenView({ layer, site = null }) {
       {rc && <TransportBar controller={rc} shifted={!isMobile} sourceName={proof.player.lead?.sourceName || proof.player.lead?.name || ''} sourceUrl={proof.player.lead?.sourceUrl}
         range={proof.player.rangeOf(proof.player.lead?.id)} onRange={proof.player.lead?.tape?.year ? (k) => proof.player.setRange(proof.player.lead.id, k) : undefined} />}
 
-      <SiteBrand styles={s}>
+      <SiteBrand styles={s} {...(siteBrand ? { brand: siteBrand } : {})}>
         <span className={s.subBadge}>{title} · 3D</span>
       </SiteBrand>
 
@@ -365,7 +375,7 @@ export default function ScreenView({ layer, site = null }) {
           {selected.reading ? (
             // each layer's own popup facts, each with its own source, as on /inmotion
             <>
-              {selected.sections.map((x, n) => (x.html ? <SiteCard key={selected.id + n} html={x.html} mount={x.mount} /> : (
+              {selected.sections.map((x, n) => (x.html ? <SiteCard key={selected.id + n} html={x.html} mount={x.mount} choices={x.choices} onPick={setSelected} /> : (
                 <div key={n} className={s.cardSection}>
                   {n > 0 && <div className={s.cardHead}>{x.head}</div>}
                   <div className={s.cardBig}>{x.big}{x.alt ? <span> · {x.alt}</span> : null}</div>

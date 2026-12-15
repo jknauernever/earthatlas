@@ -93,6 +93,7 @@ function mapboxPainter(styleId) {
     map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
       interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
     map.on('render', () => { lastRender = performance.now() })
+    map.on('sourcedata', () => { lastData = performance.now() }); map.on('sourcedataloading', () => { lastData = performance.now() })
     map.on('error', (e) => { stats.error = String(e?.error?.message || e?.error || 'map error').slice(0, 40) })
     map.on('webglcontextlost', () => { stats.error = 'graphics context lost' })
     stats.stage = 'loading style'
@@ -103,16 +104,39 @@ function mapboxPainter(styleId) {
   ready.catch((e) => { stats.stage = 'failed'; stats.error = String(e?.message || e).slice(0, 40) })
   // Drawn and at rest: the map's own 'idle', or, for a map that never rests (a website's animated layers keep it
   // repainting), everything loaded on two looks in a row.
-  const settled = () => new Promise((res) => {
+  const settled = (key) => new Promise((res) => {
     let done = false, calm = 0
-    const end = (late) => { if (done) return; done = true; clearTimeout(t); clearInterval(look); if (late) stats.timeouts++; res() }
+    const end = (isLate) => {
+      if (done) return
+      done = true; clearTimeout(t); clearInterval(look)
+      if (isLate) {
+        stats.timeouts++
+        // drawn before its photos arrived: once they have had time to, forget the block and have the tiles painted again
+        if (key && packs.size && (late.get(key) || 0) < 2) {
+          late.set(key, (late.get(key) || 0) + 1)
+          clearTimeout(lateTimer)
+          lateTimer = setTimeout(() => { let any = false; for (const k of late.keys()) if (blocks.delete(k)) any = true; if (any && !gone) paint.onStale?.() }, 5000)
+        }
+      }
+      res()
+    }
     const t = setTimeout(() => end(true), 6000)
-    const look = setInterval(() => { calm = packs.size && map.loaded() && map.areTilesLoaded() ? calm + 1 : 0; if (calm >= 2) end(false) }, 120)
+    const t0 = performance.now()
+    const look = setInterval(() => {
+      if (!packs.size) return
+      calm = map.loaded() && map.areTilesLoaded() ? calm + 1 : 0
+      // everything in, or nothing has arrived or been asked for in a second (a source with no tile here never reports loaded)
+      if (calm >= 2 || (performance.now() - Math.max(t0, lastData) > 1000)) end(false)
+    }, 120)
     map.once('idle', () => end(false))
   })
   const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
   const asks = []                   // readings asked for by a click, each a promise; tile drawing waits for them
   let active = Promise.resolve()    // the block being drawn now
+  let lastData = 0                  // when the map last asked for or received data
+  let cutNow = null                 // ends the wait of the block being drawn, for a reading
+  const late = new Map()            // block key → times it was copied before everything had loaded (a website's slow photo tiles)
+  let lateTimer = 0
   const blocks = new Map()          // "z/bx/by" → Promise<ImageBitmap | null>, most recently used last
   let chain = Promise.resolve()
   function block(z, bx, by) {
@@ -132,7 +156,9 @@ function mapboxPainter(styleId) {
       // tiles of 256 pixels at level z are Mapbox zoom z-1, so the 1,024-pixel view is exactly this block
       map.jumpTo({ center: [((bx + 0.5) / n) * 360 - 180, lat], zoom: z - 1, bearing: 0, pitch: 0 })
       for (const pk of packs.values()) pk.ctl?.thin?.()                  // a website's pins are chosen for the zoom in view, as on its own page
-      await settled()
+      const cut = await Promise.race([settled(key).then(() => false), new Promise((r) => { cutNow = () => r(true) })])
+      cutNow = null
+      if (cut) { busy = false; blocks.delete(key); return null }        // a click's reading took the map: this block is drawn again when next asked for
       busy = false; stats.stage = 'copying'
       if (whole) { blocks.delete(key); return null }                    // the map was lent out while this waited
       const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
@@ -509,11 +535,13 @@ function mapboxPainter(styleId) {
       const t0 = performance.now()
       const look = setInterval(() => {
         const ids = Object.keys(map.getStyle()?.sources || {}).filter((id) => /^(sl-|fhab)/.test(id))
-        if (ids.every((id) => map.isSourceLoaded(id)) || performance.now() - t0 > 3000) { clearInterval(look); res() }
+        const now = performance.now()
+        if (ids.every((id) => map.isSourceLoaded(id)) || (now - t0 > 250 && now - lastData > 450) || now - t0 > 3000) { clearInterval(look); res() }
       }, 80)
     })
     const q = (async () => {
       await ready
+      cutNow?.()
       await active
       for (const p of packs.values()) {
         const pack = p.pack
@@ -739,6 +767,7 @@ export function tilesFromUrl(scene, site = null) {
   const earth = scene.enableTiles((opts) => new TileEarth({ ...opts, painters, maxZoom: mapbox ? 22 : 10 }))
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
+  if (mapbox) mapbox.onStale = () => { if (alive) earth.setPainters(earth.painters) }   // blocks drawn before their photos arrived: paint the tiles again
   const points = mapbox ? createPointLayers({ scene, mapbox, earth, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null     // fires and storms: one mesh each on the globe
   const ground = mapbox ? createGroundLayers({ earth, mapbox, player, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null   // the finer regional grid some layers switch to zoomed in
   const riders = mapbox ? createRiderLayers({ earth, mapbox, player }) : null     // observed overlays that ride with smoke, methane and CO2
@@ -887,16 +916,19 @@ export function tilesFromUrl(scene, site = null) {
       if (catalog.some((l) => l.kind === 'style' && shown.has(l.id))) {
         // a website's own layers answer first, with its own popup
         const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (earth.stats?.deepest ?? 12) - 1)))
-        const hit = await mapbox.readStyle(lon, lat, z)
-        if (hit) return {
-          id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}`, reading: true,
+        const where = `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}`
+        const wrap = (hit, n = 0) => hit && ({
+          id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}:${n}`, reading: true,
           sections: [{ layer: hit.layer, head: hit.label, big: hit.layer, alt: '', meta: '', html: hit.html, mount: hit.mount, wide: !!hit.wide,
+            choices: hit.choices?.map((pick, k) => () => pick().then((h) => wrap(h, k + 1))),
             links: hit.sourceUrl ? [{ href: hit.sourceUrl, label: `Source: ${hit.sourceText} ↗` }] : [] }],
           geometry: { type: 'Point', coordinates: [lon, lat] },
-          properties: { label: hit.label, value: null, color: hit.color,
-            details: [{ name: 'Layer', value: hit.layer }, ...hit.details, { name: 'Where', value: `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}` }],
-            source_text: hit.sourceText, source_url: hit.sourceUrl },
-        }
+          properties: { label: hit.label, value: null, color: hit.color || '#93c5fd',
+            details: [{ name: 'Layer', value: hit.layer }, ...(hit.details || []), { name: 'Where', value: where }],
+            source_text: hit.sourceText || '', source_url: hit.sourceUrl || '' },
+        })
+        const card = wrap(await mapbox.readStyle(lon, lat, z))
+        if (card) return card
       }
       readout ||= createReadout({ catalog, isOn: (id) => shown.has(id), player, flow, points, riders, ground, mapbox, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 })
       return readout.cardAt(lon, lat, reachDeg)

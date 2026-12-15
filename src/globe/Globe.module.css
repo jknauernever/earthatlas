@@ -143,7 +143,7 @@
   .branding { top: 10px; left: 10px; padding: 6px 10px; }
   .card { top: auto; bottom: 150px; left: 12px; right: 12px; width: auto; }
   .creditLine { left: 12px; right: 12px; bottom: 128px; white-space: normal; text-align: right; }
-  .creditLow { bottom: 4px; left: 12px; }
+  .creditLow { bottom: 3px; left: 96px; font-size: 9.5px; line-height: 1.25; }
 }
 
 /* ─── Plain pages: the test hub, "not built yet", "no view for this subsite" ─ */

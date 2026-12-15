@@ -16,7 +16,7 @@ const ICONS = {
 }
 
 export async function loadCatalog() {
-  const [{ SHORELINE_TREE, layerConfig }, { resolveTree }, L, A] = await Promise.all([
+  const [{ SHORELINE_TREE, layerConfig, pinSpecOf }, { resolveTree }, L, A] = await Promise.all([
     import('../../shoreline/shorelineTree.js'), import('../../lib/siteContent.js'), import('../../shoreline/shorelineLayers.js'), import('../../lib/localAerials.js'),
   ])
   const tree = resolveTree(SHORELINE_TREE, null)          // the website's defaults (an admin's edits are not read here)
@@ -36,49 +36,77 @@ export async function loadCatalog() {
    * are its first facts as rows, for the headset card and the dome tag.
    */
   const nodeOf = (leaf) => Object.values(tree.byId).find((n) => n.leaf === leaf && n.kind !== 'class')
+  const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})` }
   pack.read = async (map, pt, { lon, lat }, off) => {
-    const [P, pop, PP] = await Promise.all([import('../../friends/habitatPopups.js'), import('../../friends/popupCard.js'), import('../../shoreline/propertyPopup.js')])
+    const [P, pop, PP, H] = await Promise.all([import('../../friends/habitatPopups.js'), import('../../friends/popupCard.js'), import('../../shoreline/propertyPopup.js'), import('../../friends/habitatOverlay.js')])
     pop.installPopupCardHandlers?.()
+    P.preloadFriendsContent?.()                       // photos and articles for the cards; a card opened before it lands is thinner
     const tol = 8, shown = (id) => { const row = L.rowOfLayer(id); return map.getLayer(id) && (!row || !off.has(row)) }
     const live = L.CLICK_LAYERS.filter(shown)
     const feats = live.length ? map.queryRenderedFeatures([[pt.x - tol, pt.y - tol], [pt.x + tol, pt.y + tol]], { layers: live }) : []
-    const hits = []
+    const hits = [], seen = new Set()
     for (const f of feats) {
       const row = L.rowOfLayer(f.layer.id)
-      if (!row || hits.some((h) => h.row === row && !h.pin)) continue
-      const at = f.geometry?.type === 'Point' ? map.project(f.geometry.coordinates) : null
-      hits.push({ row, sse: L.sseLayerId(row), props: f.properties || {}, pin: L.isPinLayer(f.layer.id), dist: at ? Math.hypot(at.x - pt.x, at.y - 10 - pt.y) : Infinity })
+      if (!row) continue
+      const sse = L.sseLayerId(row), props = f.properties || {}, title = P.featureTitle(sse, props, {})
+      const point0 = f.geometry?.type === 'Point', key = point0 ? `${row}|${title}` : row
+      if (seen.has(key)) continue
+      seen.add(key)
+      const at = point0 ? map.project(f.geometry.coordinates) : null
+      hits.push({ row, sse, props, title, pin: L.isPinLayer(f.layer.id), dist: at ? Math.hypot(at.x - pt.x, at.y - 10 - pt.y) : Infinity })
     }
-    const pins = hits.filter((h) => h.pin).sort((a, b) => a.dist - b.dist)
-    const hit = pins[0] || hits.sort((a, b) => cfg.order.indexOf(a.row) - cfg.order.indexOf(b.row))[0]
-    if (hit) {
-      const n = nodeOf(hit.row), conf = P.LAYERS[hit.sse] || {}
-      const [url, name] = n?.source || []
-      await P.preloadFriendsContent?.().catch(() => {})
-      const rows = P.extractFields(hit.props, conf.popupFields || []).slice(0, 7)
+    const parcel = !off.has('parcels') && map.getLayer('sl-parcels-fill') ? map.queryRenderedFeatures(pt, { layers: ['sl-parcels-fill'] })[0] : null
+    if (parcel) {
+      const fid = parcel.properties.fid
+      hits.push({ row: 'parcels', fid, pin: false, title: `Parcel ${parcel.properties.PIN}`, pinNo: parcel.properties.PIN,
+        bbox: PP.parcelBbox(map.querySourceFeatures('sl-parcels', { sourceLayer: 'parcels', filter: ['==', ['get', 'fid'], Number(fid)] })) })
+    }
+    if (!hits.length) return null
+
+    // one item's card: the website's own popup, and its first facts as rows
+    const cardOf = async (hit) => {
+      const n = nodeOf(hit.row), [url, name] = n?.source || []
+      if (hit.row === 'parcels') {
+        const [rec, projects] = await Promise.all([PP.fetchParcelDetail(hit.fid), PP.loadFriendsProjects()])
+        if (!rec) return null
+        const p = rec.p || {}, acres = Number(p.Acres || p.Legal_Acre) || 0, wf = Number(p.WF_LGTH) || 0
+        return {
+          label: rec.ad?.[0]?.FULLADDR || `Parcel ${p.PIN ?? hit.pinNo ?? ''}`.trim(), layer: n?.name || 'Properties', color: '#e5e7eb',
+          html: PP.buildPropertyPopupHtml(hit.fid, rec, [lon, lat], projects), wide: true,
+          mount: (root) => PP.mountPropertyPopup(root, { at: [lon, lat], bbox: hit.bbox, fid: hit.fid }),
+          details: [{ name: 'Parcel', value: String(p.PIN ?? hit.pinNo ?? '') }, ...(acres ? [{ name: 'Size', value: `${acres >= 10 ? Math.round(acres) : acres.toFixed(2)} acres` }] : []),
+            ...(wf ? [{ name: 'Waterfront', value: `${Math.round(wf).toLocaleString('en-US')} ft` }] : [])],
+          sourceText: name || 'San Juan County GIS', sourceUrl: url || '',
+        }
+      }
+      const conf = P.LAYERS[hit.sse] || {}
+      const rows = P.extractFields(hit.props, conf.popupFields || []).slice(0, 5)
       return {
-        label: P.featureTitle(hit.sse, hit.props, {}), layer: n?.name || conf.name || '', color: conf.accent || '#93c5fd',
+        label: hit.title, layer: n?.name || conf.name || '', color: conf.accent || '#93c5fd',
         html: P.buildFriendsPopup(hit.sse, hit.props, { related: false, detailsExpanded: true, photos: n?.media || [], autoPhotos: n?.style?.autoPhotos !== false }),
-        details: rows.slice(0, 5).map((r) => ({ name: r.label.length > 30 ? `${r.label.slice(0, 29)}…` : r.label, value: String(r.value).replace(/<[^>]+>/g, '') })),
+        details: rows.map((r) => ({ name: r.label.length > 30 ? `${r.label.slice(0, 29)}…` : r.label, value: String(r.value).replace(/<[^>]+>/g, '') })),
         sourceText: conf.sourceCredit || name || 'Friends of the San Juans', sourceUrl: url || pop.FRIENDS_SITE,
       }
     }
-    if (off.has('parcels') || !map.getLayer('sl-parcels-fill')) return null
-    const parcel = map.queryRenderedFeatures(pt, { layers: ['sl-parcels-fill'] })[0]
-    if (!parcel) return null
-    const fid = parcel.properties.fid
-    const bbox = PP.parcelBbox(map.querySourceFeatures('sl-parcels', { sourceLayer: 'parcels', filter: ['==', ['get', 'fid'], Number(fid)] }))
-    const [rec, projects] = await Promise.all([PP.fetchParcelDetail(fid), PP.loadFriendsProjects()])
-    if (!rec) return null
-    const p = rec.p || {}, acres = Number(p.Acres || p.Legal_Acre) || 0, wf = Number(p.WF_LGTH) || 0
-    const [url, name] = nodeOf('parcels')?.source || []
+    // as on the website: a pin opens directly (the nearest), one item opens directly, several offer "What's here"
+    const pins = hits.filter((h) => h.pin).sort((a, b) => a.dist - b.dist)
+    if (pins.length) return cardOf(pins[0])
+    if (hits.length === 1) return cardOf(hits[0])
+    const rows = hits.map((h, k) => ({ h, k })).sort((a, b) => cfg.order.indexOf(a.h.row) - cfg.order.indexOf(b.h.row) || a.k - b.k).map((x) => x.h)
+    const swatch = (h) => {
+      const n = nodeOf(h.row), c = P.LAYERS[h.sse] || {}
+      if (h.row === 'fish') return P.fishIconSvg(16)
+      if (h.row === 'parcels') return pop.swatchHtml('fill', n.style.line, rgba(n.style.line, 0.25))
+      if (n?.style?.glyph) return `<img src="${H.pinDataUri(pinSpecOf(n.style))}" alt="" style="width:14px;height:15px;object-fit:contain">`
+      return pop.swatchHtml(c.swatch === 'point' ? 'line' : c.swatch, n?.style?.line || c.accent, n?.style?.fill ? rgba(n.style.fill, 0.3) : c.swatchColor)
+    }
+    const top = await cardOf(rows[0])
     return {
-      label: rec.ad?.[0]?.FULLADDR || `Parcel ${p.PIN ?? parcel.properties.PIN ?? ''}`.trim(), layer: nodeOf('parcels')?.name || 'Properties', color: '#e5e7eb',
-      html: PP.buildPropertyPopupHtml(fid, rec, [lon, lat], projects), wide: true,
-      mount: (root) => PP.mountPropertyPopup(root, { at: [lon, lat], bbox, fid }),
-      details: [{ name: 'Parcel', value: String(p.PIN ?? parcel.properties.PIN ?? '') }, ...(acres ? [{ name: 'Size', value: `${acres >= 10 ? Math.round(acres) : acres.toFixed(2)} acres` }] : []),
-        ...(wf ? [{ name: 'Waterfront', value: `${Math.round(wf).toLocaleString('en-US')} ft` }] : [])],
-      sourceText: name || 'San Juan County GIS', sourceUrl: url || '',
+      ...(top || {}), label: 'What’s here', layer: `${rows.length} items at this spot`, wide: false, mount: undefined,
+      html: pop.buildChooserCard(rows.map((h) => ({ swatch: swatch(h), layerName: nodeOf(h.row)?.name || P.LAYERS[h.sse]?.name || '', title: h.title,
+        titleHtml: h.row === 'fish' ? P.fishUseLinesHtml(P.fishUseEntries(h.props, P.fishCodesForMode('all'))) : undefined }))),
+      details: rows.slice(0, 6).map((h) => ({ name: (nodeOf(h.row)?.name || '').slice(0, 30), value: h.title })),
+      choices: rows.map((h) => () => cardOf(h)),
     }
   }
   const out = []

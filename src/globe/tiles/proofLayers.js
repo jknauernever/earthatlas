@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three'
 import { createLayerPlayer } from './layerPlayer.js'
+import { createGroundLayers } from './groundLayers.js'
 import { createFlowLayers } from './flowLayers.js'
 import { createPointLayers } from './pointLayers.js'
 import { TileEarth } from './TileEarth.js'
@@ -304,6 +305,19 @@ function mapboxPainter(styleId) {
     }
     pictures.set(def.id, { ids, tiers: payload.tiers || [] })
   }
+  /** A picture pinned to a box on the map (a regional grid, already colored), drawn from `minzoom` up, under the labels. */
+  paint.addImage = async (id, canvas, coordinates, { minzoom = 0, opacity = 0.8 } = {}) => {
+    await ready
+    if (gone || map.getSource(`ea-img-${id}`)) return
+    const labels = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+    map.addSource(`ea-img-${id}`, { type: 'canvas', canvas, animate: false, coordinates })
+    map.addLayer({ id: `ea-img-${id}`, type: 'raster', source: `ea-img-${id}`, minzoom, layout: { visibility: 'none' }, paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, labels)
+  }
+  paint.showImage = (id, on) => {
+    if (gone || !map?.getLayer(`ea-img-${id}`)) return
+    map.setLayoutProperty(`ea-img-${id}`, 'visibility', on ? 'visible' : 'none')
+    blocks.clear()
+  }
   /** Where and from which zoom a picture layer draws (the US radar: its box, coverage map and first zoom). */
   paint.pictureTiers = (id) => pictures.get(id)?.tiers || []
   /** The map's zoom while it is lent out to draw one whole view (the curved screen), else null. */
@@ -537,7 +551,8 @@ export function tilesFromUrl(scene, site = null) {
   const player = mapbox ? createLayerPlayer({ earth, mapbox }) : null     // time for the grid layers: /inmotion's own player
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
   const points = mapbox ? createPointLayers({ scene, mapbox }) : null     // fires and storms: one mesh each on the globe
-  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
+  const ground = mapbox ? createGroundLayers({ earth, mapbox, player }) : null   // the finer regional grid some layers switch to zoomed in
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 
@@ -553,6 +568,7 @@ export function tilesFromUrl(scene, site = null) {
       if (layer.kind === 'grid') {
         await player.setLayer(layer.def, want)
         // its companion (the US rain radar) rides along, and the grid steps aside where the companion draws
+        if (layer.def.ground) { try { await ground.setLayer(layer, want) } catch (e) { console.warn(`[globe] ${layer.id}: zoomed-in detail failed:`, e) } }
         if (layer.companion) {
           try {
             await mapbox.setLayer(layer.companion, want)
@@ -601,8 +617,8 @@ export function tilesFromUrl(scene, site = null) {
       const layers = mapbox
         ? (catalog || []).filter((l) => shown.has(l.id)).flatMap((l) => [l, ...(l.companion ? [l.companion] : [])]).map((l) => ({ name: l.name, text: l.source.name, url: l.source.url }))
         : on.map((id) => ({ name: PROOF_LAYERS[id].name, ...PROOF_LAYERS[id].credit }))
-      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers]
+      return [{ name: 'Map', ...(mapbox ? MAPBOX_CREDIT : IMAGERY.credit) }, ...layers, ...(ground?.credits() || [])]
     },
-    dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); mapbox?.dispose() },
+    dispose() { alive = false; heard.clear(); player?.dispose(); flow?.dispose(); points?.dispose(); ground?.dispose(); mapbox?.dispose() },
   }
 }

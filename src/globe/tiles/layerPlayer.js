@@ -16,7 +16,12 @@
  */
 import * as THREE from 'three'
 
-const SIZE = 1024                 // /inmotion's replay picture size (TAPE_IMG_SIZE)
+const SIZE = 1024                 // /inmotion's replay picture size (TAPE_IMG_SIZE): 0.35 degrees a pixel
+// /inmotion draws that picture only while the whole globe is in view. Zoomed in it draws from the data grid
+// itself, so nothing is lost. Here one picture serves every zoom, so a grid finer than SIZE (rain and methane at
+// 0.2 degrees, the ocean layers at 0.25) gets a picture fine enough to hold every cell.
+const FINE = 2048
+const sizeFor = (tape) => ((tape.meta?.nLon || 0) > SIZE ? FINE : SIZE)
 
 export function createLayerPlayer({ earth, mapbox }) {
   const entries = new Map()       // layer id → { def, tape, gl, lut, lutKey, bits, on }
@@ -42,7 +47,8 @@ export function createLayerPlayer({ earth, mapbox }) {
     const r0 = Math.max(0, Math.floor((90 - tier.north) * 10)), r1 = Math.min(ROWS - 1, Math.ceil((90 - tier.south) * 10))
     const c0 = Math.max(0, Math.floor((tier.west + 180) * 10)), c1 = Math.min(COLS - 1, Math.ceil((tier.east + 180) * 10))
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-      if (!lib.tierSees(tier, 90 - (r + 0.5) / 10, (c + 0.5) / 10 - 180)) continue
+      const lat = 90 - (r + 0.5) / 10, lng = (c + 0.5) / 10 - 180
+      if (!(tier.sees ? tier.sees(lat, lng) : lib.tierSees(tier, lat, lng))) continue
       const i = r * COLS + c
       bits[i >> 3] |= 0x80 >> (i & 7)
     }
@@ -73,13 +79,15 @@ export function createLayerPlayer({ earth, mapbox }) {
     if (gone) return
     const t = controller ? controller.t : null
     const live = [...entries.values()].filter((e) => e.on)
-    ctx.clearRect(0, 0, SIZE, SIZE)
+    const size = live.reduce((m, e) => Math.max(m, e.size), SIZE)
+    if (canvas.width !== size) { canvas.width = canvas.height = size; texture.dispose() }   // a new size needs a new texture
+    ctx.clearRect(0, 0, size, size)
     let missing = null
     for (const e of live) {
       if (e !== lead && t != null) { e.tape.setTime(t); e.tape.prefetch(e.tape.t, 2) }
       if (!drawOne(e)) { missing ||= e; continue }
       ctx.globalAlpha = e.def.scalar?.opacity ?? 0.6
-      ctx.drawImage(e.gl.canvas, 0, 0, SIZE, SIZE)
+      ctx.drawImage(e.gl.canvas, 0, 0, size, size)
     }
     ctx.globalAlpha = 1
     texture.needsUpdate = true
@@ -122,7 +130,7 @@ export function createLayerPlayer({ earth, mapbox }) {
         if (gone) return
         if (field) tape.appendLive(field)
         const { min, max } = def.legend
-        e = { def, tape, bits, gl: new m.TapeWarpGL(SIZE), lut: m.buildLut(def.stops, min, max), lutKey: JSON.stringify([def.stops, min, max]), on: false }
+        e = { def, tape, bits, size: sizeFor(tape), gl: new m.TapeWarpGL(sizeFor(tape)), lut: m.buildLut(def.stops, min, max), lutKey: JSON.stringify([def.stops, min, max]), on: false }
         entries.set(def.id, e)
         await mapbox.addGrid(def, e.gl.canvas)
         if (gone) return

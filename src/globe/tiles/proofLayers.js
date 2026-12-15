@@ -304,7 +304,31 @@ function mapboxPainter(styleId) {
       map.addLayer({ id, type: 'raster', source: id, ...(t?.minzoom != null ? { minzoom: t.minzoom } : {}), paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0 } }, labels())
       ids.push(id)
     }
-    pictures.set(def.id, { ids, tiers: payload.tiers || [] })
+    pictures.set(def.id, { ids, tiers: payload.tiers || [], payload, def, on: false, hidden: new Set(), timeKey: {} })
+  }
+  /**
+   * Move a time-following picture (/inmotion's `raster.followsTime`: the US radar, the clouds) to the time bar's
+   * moment, by /inmotion's own rule (rasterTimeState in SystemsApp.jsx): a piece with an archive shows the frame
+   * for that moment, or nothing where the archive has none; a piece that is one live picture shows only at the
+   * newest data. Returns whether anything is showing, or null for a picture that does not follow time.
+   */
+  paint.pictureTime = (id, t, atLive, playing) => {
+    const pic = pictures.get(id)
+    if (gone || !pic?.payload || !pic.def.raster?.followsTime) return null
+    let showing = false, changed = false
+    for (const e of [...(pic.payload.images || []), ...(pic.payload.sources || [])]) {
+      const lid = `ea-pic-${id}-${e.key}`
+      if (!e.key || !map.getLayer(lid)) continue
+      const url = typeof e.at === 'function' ? (atLive ? (e.tiles || e.url) : e.at(t, playing)) : (atLive ? 'live' : null)
+      if (url) showing = true
+      if (pic.timeKey[e.key] === (url || 'none')) continue
+      pic.timeKey[e.key] = url || 'none'; changed = true
+      if (url) pic.hidden.delete(lid); else pic.hidden.add(lid)
+      if (url && e.tiles) map.getSource(lid)?.setTiles?.([url])
+      map.setLayoutProperty(lid, 'visibility', pic.on && url ? 'visible' : 'none')
+    }
+    if (changed) blocks.clear()
+    return { showing, changed }
   }
   /** A picture pinned to a box on the map (a regional grid, already colored), drawn from `minzoom` up, under the labels. */
   paint.addImage = async (id, canvas, coordinates, { minzoom = 0, opacity = 0.8 } = {}) => {
@@ -336,7 +360,8 @@ function mapboxPainter(styleId) {
       if (gone) return
       const pic = pictures.get(layer.id)
       pic?.fungi?.setVisible(on)
-      for (const id of pic?.ids || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+      if (pic) pic.on = on
+      for (const id of pic?.ids || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on && !pic.hidden?.has(id) ? 'visible' : 'none')
     }
     blocks.clear()
   }
@@ -553,7 +578,24 @@ export function tilesFromUrl(scene, site = null) {
   const flow = mapbox ? createFlowLayers({ earth }) : null                // wind and currents: /inmotion's own particle drawer
   const points = mapbox ? createPointLayers({ scene, mapbox, earth, zoomNow: () => mapbox.wholeZoom() ?? earth.stats?.deepest ?? 0 }) : null     // fires and storms: one mesh each on the globe
   const ground = mapbox ? createGroundLayers({ earth, mapbox, player }) : null   // the finer regional grid some layers switch to zoomed in
-  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
+  // Pictures that follow the time bar (the US radar with Precipitation, the clouds). Checked a few times a second;
+  // a change repaints the tiles, so while playing it moves at most every 1.5 s.
+  const timed = new Map()           // picture id → the grid layer it rides with (or null)
+  let timedAt = 0
+  const pumpTimed = () => {
+    const now = performance.now()
+    if (!timed.size || now - timedAt < 250) return
+    const c = player.controller, live = !c || c.atLive, playing = !!c?.playing
+    if (playing && now - timedAt < 1500) return
+    timedAt = now
+    for (const [id, parent] of timed) {
+      const r = mapbox.pictureTime(id, c?.t ?? Date.now(), live, playing)
+      if (!r) continue
+      if (parent && (r.changed || parent.shown !== r.showing)) { parent.shown = r.showing; player.setYield(parent.id, r.showing ? mapbox.pictureTiers(id)[0] || null : null) }
+      if (r.changed) earth.setPainters(earth.painters)
+    }
+  }
+  if (mapbox) { earth.onFrame = () => { mapbox.pump(); player.pump(); flow.pump(); points.pump(); ground.pump(); pumpTimed() }; earth.describe = mapbox.status; earth.mapbox = mapbox; mapbox.flow = flow }
   let alive = true
   if (on.includes('sst')) loadWash().then((w) => { if (alive) earth.setWash(w); else { w.texture.dispose(); w.lut.dispose() } }).catch(() => {})
 
@@ -575,6 +617,7 @@ export function tilesFromUrl(scene, site = null) {
             await mapbox.setLayer(layer.companion, want)
             if (alive) earth.setPainters(earth.painters)
             player.setYield(layer.id, want ? mapbox.pictureTiers(layer.companion.id)[0] || null : null)
+            if (want) timed.set(layer.companion.id, { id: layer.id, shown: true }); else timed.delete(layer.companion.id)
           } catch (e) { console.warn(`[globe] layer ${layer.companion.id} failed:`, e) }
         }
       }
@@ -583,6 +626,7 @@ export function tilesFromUrl(scene, site = null) {
       else {
         await mapbox.setLayer(layer, want)
         if (alive) earth.setPainters(earth.painters)               // tiles already painted lack (or still have) it
+        if (layer.def?.raster?.followsTime) { if (want) timed.set(layer.id, null); else timed.delete(layer.id) }
       }
       if (want) shown.add(id); else shown.delete(id)
     } catch (e) { console.warn(`[globe] layer ${id} failed:`, e) }

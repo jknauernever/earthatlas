@@ -143,6 +143,13 @@ export function createMapScreen({ rig, mapbox }) {
     get zoom() { return want.zoom },
     get center() { return { lon: lonOf(want.x), lat: latOf(want.y) } },
     get stats() { return stats },
+    /** The place on the map a ray points at, with a reach (degrees) for a loose aim; null off the screen. */
+    placeAt(hand, loose) {
+      if (!active || !pointed(hand, _uv)) return null
+      const span = spanOf(want.zoom)
+      const x = want.x + (_uv.x - 0.5) * span, y = want.y - (_uv.y - 0.5) * span * TALL
+      return { lon: lonOf(x - Math.floor(x)), lat: latOf(Math.max(0.001, Math.min(0.999, y))), reach: span * 360 * (loose ? 0.02 : 0.008) }
+    },
 
     async open({ lon, lat, zoom }, yOffset = 0) {
       if (active || opening) return
@@ -231,6 +238,7 @@ export function createMapScreen({ rig, mapbox }) {
       want.x -= Math.floor(want.x)
       want.y = Math.max(0.03, Math.min(0.97, want.y))
 
+      mapbox.tick?.()                                      // a layer that moves by itself (kelp, fish) keeps moving while the page's clock is stopped
       // the map: a new picture a few times a second while moving, and once more after stopping
       if (moved && ms - askedAt > REDRAW_MS) ask(ms)
       if (drawing && performance.now() - lastRender > 45) { try { stats.byHand++; map._render(performance.now()) } catch { /* next frame */ } }

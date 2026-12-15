@@ -199,13 +199,14 @@ function mapboxPainter(styleId) {
   let lastTick = 0
   const tickStopped = () => {
     const now = performance.now()
-    if (now - lastTick < 100) return
+    if (now - lastTick < (whole ? 45 : 100)) return        // the curved screen shows the map itself, so its moving layers get a quicker beat
     let stopped = false
     for (const w of waiting.values()) if (now - w.at > 250) { stopped = true; break }
     if (!stopped) return
     lastTick = now
     for (const [id, w] of [...waiting]) { waiting.delete(id); pageCancel.call(window, id); try { w.fn(now) } catch { /* one waiting task failing must not stop the rest */ } }
   }
+  paint.tick = tickStopped
   paint.pump = () => { tickStopped(); if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
@@ -462,6 +463,8 @@ function mapboxPainter(styleId) {
     })
     geos.set(key, ids)
   }
+  /** New data for a set added with addGeo (it grows as more of the Earth comes into view). */
+  paint.setGeoData = (key, data) => { if (gone || !geos.has(key)) return; map.getSource(`ea-geo-${key}`)?.setData(data); blocks.clear() }
   paint.showGeo = (key, on) => {
     if (gone) return
     for (const id of geos.get(key) || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
@@ -502,6 +505,7 @@ function mapboxPainter(styleId) {
   paint.fungi = () => pictures.get('fungi')?.fungi || null
   /** The map's zoom while it is lent out to draw one whole view (the curved screen), else null. */
   paint.wholeZoom = () => (whole && map ? map.getZoom() : null)
+  paint.wholeBounds = () => (whole && map ? map.getBounds() : null)
   paint.setLayer = async (layer, on) => {
     await ready
     if (gone) return
@@ -931,7 +935,7 @@ export function tilesFromUrl(scene, site = null) {
         const wrap = (hit, n = 0) => hit && ({
           id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}:${n}`, reading: true,
           sections: [{ layer: hit.layer, head: hit.label, big: hit.layer, alt: '', meta: '', html: hit.html, mount: hit.mount, wide: !!hit.wide,
-            choices: hit.choices?.map((pick, k) => () => pick().then((h) => wrap(h, k + 1))),
+            choices: hit.choices?.map((pick, k) => () => pick().then((h) => wrap(h, k + 1))), picks: hit.choiceNames,
             links: hit.sourceUrl ? [{ href: hit.sourceUrl, label: `Source: ${hit.sourceText} ↗` }] : [] }],
           geometry: { type: 'Point', coordinates: [lon, lat] },
           properties: { label: hit.label, value: null, color: hit.color || '#93c5fd',

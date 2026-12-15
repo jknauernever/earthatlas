@@ -46,6 +46,17 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
       const def = layer.def
       try {
         if (layer.id === 'hotspots') {
+          const dot = hit?.dot?.properties
+          if (dot) {                                       // one satellite detection, in /inmotion's own words (SystemsApp.jsx)
+            const ageH = dot.t ? (Date.now() - dot.t) / 3.6e6 : null, mw = dot.frp
+            push(def, {
+              head: 'Flames seen here',
+              big: ageH == null ? 'sometime in the last day' : ageH < 1 ? 'within the last hour' : ageH < 36 ? `about ${Math.round(ageH)} hours ago` : `${Math.round(ageH / 24)} days ago`,
+              alt: mw >= 100 ? 'an intense burst of heat' : mw >= 25 ? 'strong heat' : mw >= 5 ? 'moderate heat' : 'a faint heat signal',
+              meta: `Spotted by the ${dot.sat || 'VIIRS'} satellite, over about a 375-meter patch of ground.`,
+            }, [{ href: 'https://firms.modaps.eosdis.nasa.gov/', label: 'Source: NASA FIRMS ↗' }])
+            continue
+          }
           const ev = hit?.event
           if (ev) {
             const days = ev.discovered_ms ? Math.max(1, Math.round((Date.now() - ev.discovered_ms) / 8.64e7)) : null

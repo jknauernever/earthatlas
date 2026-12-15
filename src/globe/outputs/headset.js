@@ -205,6 +205,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   let shownZoom = 0, zoomAt = 0
   let state = { title: '', pointsOn: true, descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
+  let listCard = null                // the "What's here" list an item's card was opened from
+  const fitLine = (c, text, tx, ty, max) => { let t = String(text || ''); if (c.measureText(t).width > max) { while (t.length > 1 && c.measureText(`${t}…`).width > max) t = t.slice(0, -1); t = `${t}…` } c.fillText(t, tx, ty) }
   let logoImg = null                 // a partner's logo for the panel title (state.logo)
 
   function drawInfo() {
@@ -347,6 +349,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (readFor !== f.id) { readFor = f.id; readScroll = 0 }
     c.clearRect(0, 0, W, readPage.height); c.textBaseline = 'alphabetic'; c.textAlign = 'left'
     let y = 30
+    const rowsAt = []
     f.sections.forEach((sec, i) => {
       if (i) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x, y, w, 2); y += 44 } else y += 34
       c.fillStyle = '#fff'; c.font = `700 ${i ? 40 : 48}px ${FONT}`
@@ -354,6 +357,19 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       c.font = `600 40px ${FONT}`
       y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 50, 3)
       if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 32px ${FONT}`; y = wrapText(c, sec.meta, x, y + 2, w, 42, 12) }
+      // "What's here": one row for each item at the spot; a press opens that item
+      if (sec.choices?.length && sec.picks?.length) {
+        y += 6
+        sec.picks.forEach((p, k) => {
+          const y0 = y, h = 118
+          c.fillStyle = 'rgba(255,255,255,0.1)'; roundRect(c, x, y0, w, h, 20); c.fill()
+          c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 2; roundRect(c, x, y0, w, h, 20); c.stroke()
+          c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 28px ${FONT}`; fitLine(c, p.layer, x + 26, y0 + 44, w - 52)
+          c.fillStyle = '#fff'; c.font = `600 38px ${FONT}`; fitLine(c, p.title || p.layer, x + 26, y0 + 92, w - 52)
+          rowsAt.push({ k, y0, h }); y += h + 14
+        })
+        y += 8
+      }
       c.fillStyle = 'rgba(147,197,253,0.95)'; c.font = `400 30px ${FONT}`
       for (const l of sec.links) y = wrapText(c, `${l.label.replace(/ ↗$/, '')}: ${l.href.replace(/^https?:\/\//, '').replace(/\/$/, '')}`, x, y + 4, w, 40, 2)
       y += 22
@@ -368,6 +384,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, total - 4, 42); ctx.stroke()
     ctx.drawImage(readPage, 0, readScroll, W, pageH, 0, 0, W, pageH)
     reading.buttons = []
+    for (const r of rowsAt) if (r.y0 >= readScroll && r.y0 + r.h <= readScroll + pageH) reading.buttons.push({ id: `choose:${r.k}`, x, y: r.y0 - readScroll, w, h: r.h })
     const button = (id, label, bx, bw, dim) => {
       const by = pageH + 22, bh = 84
       ctx.fillStyle = `rgba(255,255,255,${dim ? 0.05 : 0.12})`; roundRect(ctx, bx, by, bw, bh, 20); ctx.fill()
@@ -379,6 +396,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       button('read:up', 'Up', x, 170, readScroll <= 0)
       button('read:down', 'More', x + 190, 170, readScroll >= y - pageH)
     }
+    if (listCard && listCard !== f) button('read:back', 'Back', W - x - 360, 170, false)      // from an item, back to the list it was picked from
     button('close', 'Close', W - x - 170, 170, false)
     reading.texture.needsUpdate = true
   }
@@ -461,7 +479,12 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     else if (id === 'now') hooks.onLive?.()
     else if (id === 'exit') renderer.xr.getSession()?.end()
     else if (id === 'north') northUp()
-    else if (id === 'close') hooks.onSelect?.(null)
+    else if (id === 'close') { listCard = null; hooks.onSelect?.(null) }
+    else if (id === 'read:back') { const l = listCard; listCard = null; if (l) hooks.onSelect?.(l) }
+    else if (id.startsWith('choose:')) {                   // "What's here": a row opens that item's own card
+      const list = state.selected, pick = list?.sections?.[0]?.choices?.[Number(id.slice(7))]
+      if (pick) pick().then((c) => { if (c && state.selected === list) { listCard = list; hooks.onSelect?.(c) } }).catch(() => {})
+    }
     else if (id === 'read:up' || id === 'read:down') { readScroll += id === 'read:up' ? -700 : 700; cardDirty = true }
     else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
     else if (id === 'points') hooks.onTogglePoints?.()
@@ -470,14 +493,18 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   }
   /** Select the marker a ray points at. `loose` (a hand or a pinch) takes the nearest one within a small angle. */
   function pickAlong(origin, dir, loose) {
-    if (tableOn()) return                                  // the globe is out of sight
+    if (tableOn()) {                                       // the globe is out of sight: a reading of the place on the map
+      const pl = hooks.onPlace && table.placeAt({ origin, dir }, loose)
+      if (pl) { listCard = null; hooks.onPlace(pl.lon, pl.lat, pl.reach); if (loose) gestured() }
+      return
+    }
     let tolerance = PICK_TOLERANCE
     if (loose && surfaceAlong(origin, dir, _hit)) tolerance = Math.max(tolerance, (PINCH_ANGLE * _hit.distanceTo(origin)) / Math.abs(globe.scale.y))
     _ray.origin.copy(origin); _ray.direction.copy(dir)
     const f = globeScene.pick(_ray, tolerance)
     if (f) { hooks.onSelect?.(f); if (loose) gestured(); return }
     const place = hooks.onPlace && globeScene.placeAt(_ray)      // not a marker: a reading of the layers at that place
-    if (place) { hooks.onPlace(place.lon, place.lat, Math.max(0.3, (tolerance * 180) / Math.PI)); if (loose) gestured() }
+    if (place) { listCard = null; hooks.onPlace(place.lon, place.lat, Math.max(0.3, (tolerance * 180) / Math.PI)); if (loose) gestured() }
   }
   function onTrigger(hand) {
     aim(hand)

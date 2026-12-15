@@ -125,6 +125,7 @@ export async function loadCatalog() {
         titleHtml: h.row === 'fish' ? P.fishUseLinesHtml(P.fishUseEntries(h.props, P.fishCodesForMode('all'))) : undefined }))),
       details: rows.slice(0, 6).map((h) => ({ name: (nodeOf(h.row)?.name || '').slice(0, 30), value: h.title })),
       choices: rows.map((h) => () => cardOf(h)),
+      choiceNames: rows.map((h) => ({ layer: nodeOf(h.row)?.name || P.LAYERS[h.sse]?.name || '', title: String(h.title || '').replace(/<[^>]+>/g, '') })),
     }
   }
   const out = []

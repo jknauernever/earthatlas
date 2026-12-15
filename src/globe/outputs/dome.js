@@ -548,6 +548,14 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
         c.fillStyle = '#fff'; c.font = `700 50px ${FONT}`
         y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 58, 3) - 8
         if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = `400 34px ${FONT}`; y = wrapText(c, sec.meta, x, y, w, 42, 4) }
+        if (sec.choices?.length && sec.picks?.length) {    // "What's here": the items at this spot, numbered
+          y += 6
+          sec.picks.forEach((p, k) => {
+            c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 30px ${FONT}`; fitText(c, `${k + 1}  ${p.layer}`, x, y + 30, w, 30)
+            c.fillStyle = '#fff'; c.font = `600 40px ${FONT}`; fitText(c, p.title || p.layer, x + 40, y + 78, w - 40, 40, 600)
+            y += 100
+          })
+        }
         c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `400 30px ${FONT}`
         for (const l of sec.links) y = wrapText(c, `Source: ${l.label.replace(/ ↗$/, '')}`, x, y, w, 38, 1)
         return y - 14
@@ -599,7 +607,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     let y = 24
     for (const i of mine) y = blocks[i](ctx, y)
     ctx.fillStyle = 'rgba(255,255,255,0.7)'
-    const foot = tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more`
+    const list = chooser && (chooser.at < 0 ? `N opens the first of ${chooser.picks.length}` : `Item ${chooser.at + 1} of ${chooser.picks.length} · N next · P back`)
+    const foot = tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more${list ? ` · ${list}` : ''}` : list ? list
       : f.reading ? f.properties.details[f.properties.details.length - 1]?.value || '' : `Source: ${f.properties.source_text || d.credit.text}`
     fitText(ctx, foot, x, H - 34, w, 36)
     tag.texture.needsUpdate = true; dirty = true
@@ -660,8 +669,12 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
 
   // ─── Selection ────────────────────────────────────────────────────────────
-  function select(f, face = true) {
+  let chooser = null                 // a "What's here" list: { card, picks, at } while it or one of its items is on show
+  function select(f, face = true, fromList = false) {
     selected = f || null
+    const sec = selected?.sections?.[0]
+    if (sec?.choices?.length && sec.picks?.length) chooser = { card: selected, choices: sec.choices, picks: sec.picks, at: -1 }
+    else if (!fromList) chooser = null
     globeScene.select(selected?.id ?? null)
     if (selected?.reading) { const [lon, lat] = selected.geometry.coordinates; globeScene.place = { id: selected.id, lon, lat } }
     tag.mesh.visible = false; leader.visible = false
@@ -678,6 +691,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const _stepList = []
   /** Step to the next (+1) or previous (-1) significant item on show, by time. The first press picks the newest. */
   function step(dir) {
+    if (chooser) {                                         // several items at one spot: step through them, then back to the list
+      const c = chooser, n = c.choices.length
+      const at = c.at < 0 ? (dir > 0 ? 0 : n - 1) : c.at + dir
+      if (at < 0 || at >= n) { c.at = -1; select(c.card, false); return }
+      c.choices[at]().then((card) => { if (card && chooser === c) { c.at = at; select(card, false, true) } }).catch(() => {})
+      return
+    }
     const sig = d.significant_value ?? d.value_range[0]
     const state = globeScene.aState.array
     _stepList.length = 0

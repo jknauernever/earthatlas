@@ -147,6 +147,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
   const deep = tiled && !!home?.zoom                  // zooms as far as the site's own map does
   if (tiled && !inside) controls.minDistance = deep ? MAP_MIN_DISTANCE : TILED_MIN_DISTANCE
   renderer.setAnimationLoop((ms) => {
+    if (tiled) globeScene.tiles.stretch = headset.presenting ? globeScene.tiles.stretchVR : 1     // the flat page never stretches a tile
     if (headset.presenting) { headset.frame(ms); return }
     const d = camera.position.length()
     if (tiled) {

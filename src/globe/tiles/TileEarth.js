@@ -150,7 +150,10 @@ export class TileEarth {
     this.onChange = onChange || (() => {})
     this.maxZoom = maxZoom
     this.budget = budget || (HEADSET ? 110 : TILE_TEX > TILE_PX ? 160 : 280)         // the most leaf tiles chosen at once
-    this.stretch = HEADSET ? 2.2 : 1.5                     // how far a tile's pixels may be stretched on screen before it is split
+    // How far a tile's pixels may be stretched on screen before it is split. 1: never, so a map's lines are never
+    // drawn fatter or softer than on its website. A headset session allows more, to keep its frame rate.
+    this.stretch = HEADSET ? 2.2 : 1
+    this.stretchVR = this.stretch                          // a flat page, also in a headset's browser, sets 1 (outputs/screen.js)
     this.group = new THREE.Group()
     globe.add(this.group)
     this.inside = false
@@ -271,7 +274,7 @@ export class TileEarth {
     // them stopped the zoom about six levels short, since every split leaves siblings behind out of view.)
     let seen = 0
     for (const t of this.roots) { t.seen = this._visible(t); t.px = t.seen ? this._px(t) : 0; leaves.push(t); if (t.seen) seen++ }
-    const limit = TILE_TEX * (TILE_TEX > TILE_PX ? 1.2 : this.stretch)
+    const limit = TILE_TEX * this.stretch
     for (;;) {
       if (seen + 3 > this.budget || leaves.length > this.budget * 6) break
       let pick = -1, most = limit

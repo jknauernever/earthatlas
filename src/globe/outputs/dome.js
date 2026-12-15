@@ -329,6 +329,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   /** Turn the Earth back to north-up, keeping the place in focus where it is. */
   function northUp() { const [lon, lat] = focus(); flyTo(turnFor(lon, lat, _qt)) }
 
+  let cubeNear = 0.05
   function placeGlobe() {
     _gPrev.copy(_g)
     dirOf(view.az, view.el, _g)
@@ -340,6 +341,10 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       // Zoom: the Earth's center slides back, away from the place in focus, which brings that part of the surface nearer.
       globe.position.copy(_g).multiplyScalar(-INSIDE_RADIUS * globeScene.surfaceRadius * (1 - 1 / view.zoom))   // the picture's surface, not the nominal radius
       globeScene.setMarkerScale(clamp(Math.pow(view.zoom, -0.6), 0.4, 1))
+      // Zoomed far in, the surface in focus is nearer than the cameras' usual nearest distance, and a strip of it
+      // was cut out of the picture. The six cube cameras draw from a third of the way to it.
+      const near = Math.min(0.05, (INSIDE_RADIUS / view.zoom) * 0.3)
+      if (near !== cubeNear) { cubeNear = near; for (const c of cubeCamera.children) { c.near = near; c.updateProjectionMatrix() } }
       return
     }
     globe.position.copy(_g).multiplyScalar(GLOBE_DISTANCE)
@@ -568,6 +573,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     const date = timeLabel({ at: clock.t / 1000, hours: clock.windowMs / HOUR, timeZone: LOCAL_ZONE })
     const count = n.toLocaleString('en-US')
     const line = fps ? fps
+      : !pointsOn() ? (layersOn().map((l) => l.name).join(', ') || 'No layers on')     // the point layer is off: no count to give
       : status === 'loading' ? 'Loading…'
       : status === 'error' ? `Could not load ${d.title.toLowerCase()} from ${d.credit.text}`
       : live ? `${count} shown from the past ${days(d.default_window_days)}`

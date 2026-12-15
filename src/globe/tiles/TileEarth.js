@@ -250,7 +250,16 @@ export class TileEarth {
     }
     return true
   }
-  _px(t) { return (t.size / Math.max(1e-10, this._a.copy(t.center).sub(this.eye).length())) * this.pxPerRad }
+  /**
+   * How many screen pixels a tile spans. Measured to the nearest part of the tile, not its center: zoomed in until
+   * the eye is almost on a tile, the center is many times farther off than the surface in front of you, and
+   * measuring to it left that tile several times too coarse (the dome's close zoom never sharpened).
+   */
+  _px(t) {
+    const d = this._a.copy(t.center).sub(this.eye).length()
+    const near = Math.max(Math.abs(1 - this.eye.length()), d - t.reach * 0.7, 1e-10)
+    return (t.size / near) * this.pxPerRad
+  }
 
   _select() {
     const leaves = this.leaves

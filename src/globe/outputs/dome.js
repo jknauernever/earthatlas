@@ -533,6 +533,35 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   let tagPage = 0, tagPages = 1, tagFor = null
   // a website's own popup on the tag, shared with the headset's card (siteCard.js)
   const siteCards = createSiteCard(() => { if (selected) drawTag() })
+  let tagHits = [], tagFrom = 0, tabAt = 0            // what on the website's card can be pressed, and the page shown
+  const _tq = new THREE.Quaternion(), _tl = new THREE.Vector3()
+  /** Press what a dome direction lands on in the tag: a tab or button of the website's card, or a "What's here" row. */
+  function pressTag(dir) {
+    if (!tag.mesh.visible || !tagHits.length) return false
+    _tl.copy(dir).applyQuaternion(_tq.copy(tag.mesh.quaternion).invert())
+    const az = Math.atan2(_tl.x, -_tl.z) / RAD, el = Math.asin(clamp(_tl.y, -1, 1)) / RAD
+    if (Math.abs(az) > TAG.width / 2 || Math.abs(el) > TAG.height / 2) return false
+    const px = (az / TAG.width + 0.5) * tag.canvas.width, py = (0.5 - el / TAG.height) * tag.canvas.height + tagFrom
+    let best = null, bestD = 30 * 30                  // a near miss still presses: tabs are small on a dome
+    for (const b of tagHits) {
+      const dx = Math.max(b.x - px, 0, px - b.x - b.w), dy = Math.max(b.y - py, 0, py - b.y - b.h), dd = dx * dx + dy * dy
+      if (dd < bestD) { bestD = dd; best = b }
+    }
+    if (best) pressHit(best.id)
+    return true                                        // on the tag: never a click on the map behind it
+  }
+  function pressHit(id) {
+    if (id.startsWith('choose:') && chooser) {
+      const c = chooser, at = Number(id.slice(7))
+      c.choices[at]?.().then((card) => { if (card && chooser === c) { c.at = at; select(card, false, true) } }).catch(() => {})
+    } else if (id.startsWith('dom:')) { tagPage = 0; siteCards.press(id) }
+  }
+  /** The next tab of the website's card, for a presenter with no pointer. */
+  function nextTab() {
+    const tabs = tagHits.filter((b) => b.id.startsWith('dom:') && b.tab)
+    if (!tabs.length) return
+    tabAt = (tabAt + 1) % tabs.length; pressHit(tabs[tabAt].id)
+  }
   function sizeTag(H) {
     const { canvas } = tag
     if (canvas.height === H) return
@@ -594,10 +623,11 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     if (fresh) { tagFor = f.id; tagPage = 0 }
     const W = 1024, x = 44, w = W - 88
     const sc = siteCards.of(f)
+    if (fresh) { tabAt = 0; tagHits = [] }
     if (sc && fresh) for (const ms of [900, 2500, 5000]) setTimeout(() => { if (selected === f) drawTag() }, ms)   // its photos and little map arrive late
     if (sc?.ready) {
       // the website's card itself, a page of it at a time
-      const room = TAG_MAX - TAG_FOOT, total = siteCards.height(2)
+      const room = TAG_MAX - TAG_FOOT, total = siteCards.height()
       tagPages = Math.max(1, Math.ceil(total / room)); tagPage %= tagPages
       const from = tagPage * room, body = Math.min(room, total - from)
       const H = Math.round(Math.max(410, body + TAG_FOOT))
@@ -609,7 +639,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       ctx.fillStyle = 'rgba(8, 11, 18, 0.92)'; ctx.fillRect(0, 0, W, H)
       ctx.beginPath(); ctx.rect(0, 0, W, H - TAG_FOOT); ctx.clip()
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H - TAG_FOOT)
-      siteCards.paint(ctx, 2, from)
+      tagHits = siteCards.paint(ctx, from); tagFrom = from
       ctx.restore()
       ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
       ctx.fillStyle = 'rgba(255,255,255,0.8)'
@@ -618,6 +648,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
       tag.texture.needsUpdate = true; dirty = true
       return
     }
+    tagHits = []
     const blocks = tagBlocks(f, x, w)
     // measure each block, then fill pages greedily
     tagScratch.textBaseline = 'alphabetic'; tagScratch.textAlign = 'left'
@@ -800,6 +831,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     forward: () => stepTime(1),
     /** The short history or the past year, for a layer that keeps both. */
     range: () => { const r = hooks.range?.(); if (r) hooks.onRange?.(r === 'year' ? 'short' : 'year') },
+    tab: () => nextTab(),
     more: () => { if (selected && tagPages > 1) { tagPage = (tagPage + 1) % tagPages; drawTag() } },
     next: () => step(1),
     previous: () => step(-1),
@@ -808,7 +840,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     north: () => northUp(),
     reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor((options.home || HOME).lon, (options.home || HOME).lat, earth); select(null) },
   }
-  const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
+  const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', t: 'tab', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
   const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
   const onKeyDown = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -1093,12 +1125,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   /** Select what lies along a direction from the dome's center: a marker, else a reading of the layers at that place. */
   function pickDome(dir) {
+    if (pressTag(dir)) return true
     _pickRay.origin.set(0, 0, 0); toEarth(dir, _pickRay.direction)
     const r = Math.abs(globe.scale.y)
     const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
     if (f) { select(f); return true }
     const place = hooks.onPlace && globeScene.placeAt(_pickRay)
-    if (place) hooks.onPlace(place.lon, place.lat, inside ? Math.max(0.15, 0.6 / view.zoom) : 0.6)
+    if (place) hooks.onPlace(place.lon, place.lat, inside ? Math.max(0.15, 0.6 / view.zoom) : 0.6, zoomLevel())
     return !!place
   }
   /** Select the quake a ray from the hand lands on, where it meets the dome. */

@@ -927,11 +927,12 @@ export function tilesFromUrl(scene, site = null) {
     points,
     riders,
     /** What the layers that are on show at a place, as a card item (tiles/readout.js); null when nothing does. */
-    readAt: async (lon, lat, reachDeg) => {
+    readAt: async (lon, lat, reachDeg, zoomNow) => {
       if (!catalog || !mapbox) return null
       if (catalog.some((l) => l.kind === 'style' && shown.has(l.id))) {
         // a website's own layers answer first, with its own popup
-        const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (earth.stats?.deepest ?? 12) - 1)))
+        // the zoom the viewer is showing when it knows it (the dome does); else the deepest tiles drawn so far
+        const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (Number.isFinite(zoomNow) ? zoomNow : (earth.stats?.deepest ?? 12) - 1))))
         const where = `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}`
         const wrap = (hit, n = 0) => hit && ({
           id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}:${n}`, reading: true,

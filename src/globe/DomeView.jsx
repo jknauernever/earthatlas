@@ -52,6 +52,7 @@ export const KEYS = [
   ['[  ]', 'Step earlier or later in time'],
   ['Y', 'Past year or recent history, for a layer that keeps both'],
   ['M', 'Next page of a long info tag'],
+  ['T', 'Next tab of an info tag (or click the tab)'],
   ['0', 'Reset the view'],
   ['F', 'Full screen'],
   ['?', 'Show or hide this list'],
@@ -121,7 +122,7 @@ export default function DomeView({ layer, site = null }) {
           range: () => { const lead = player()?.lead; return lead?.tape?.year ? player().rangeOf(lead.id) : undefined },
           onRange: (k) => { const lead = player()?.lead; if (lead) player().setRange(lead.id, k).then(() => outputRef.current?.refresh()) } } : {}),
         // a pinch or trigger off any marker: what the layers that are on show there, as the tag
-        onPlace: (lon, lat, reach) => proof?.readAt?.(lon, lat, reach).then((card) => outputRef.current?.select(card, false)) } })
+        onPlace: (lon, lat, reach, zoom) => proof?.readAt?.(lon, lat, reach, zoom).then((card) => outputRef.current?.select(card, false)) } })
       if (site?.home?.zoom && !options.zoom && options.view !== 'outside') output.zoomTo(site.home.zoom + 1)   // open on the site's own place
     } catch (err) {
       // no WebGL (graphics switched off or crashed in this browser): say so, rather than a blank page

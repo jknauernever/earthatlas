@@ -359,9 +359,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const sc = siteCards.of(f)
     if (sc?.ready) {
       // the website's card itself, two picture pixels to a point, and its tabs and rows as things to press
-      const h = Math.min(readPage.height, siteCards.height(2))
+      const h = Math.min(readPage.height, siteCards.height())
       c.fillStyle = '#fff'; c.fillRect(0, 0, W, h)
-      for (const b of siteCards.paint(c, 2)) rowsAt.push({ id: b.id, x0: b.x, w0: b.w, y0: b.y, h: b.h })
+      for (const b of siteCards.paint(c)) rowsAt.push({ id: b.id, x0: b.x, w0: b.w, y0: b.y, h: b.h })
       y = Math.min(readPage.height - 60, h) + 8
     } else f.sections.forEach((sec, i) => {
       if (i) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x, y, w, 2); y += 44 } else y += 34

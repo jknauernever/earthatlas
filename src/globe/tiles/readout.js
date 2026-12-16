@@ -12,6 +12,7 @@
  * Not carried over: the AI paragraph, the fire-nearby line on gas layers, Carbon Mapper's plume image and
  * coverage check, the facility card's charts and neighbors.
  */
+import popupCss from '../../systems/SystemsApp.module.css'
 import { lonLatToVec3 } from '../scene/GlobeScene.js'
 
 const D2R = Math.PI / 180
@@ -155,6 +156,7 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
     const first = sections[0].links?.[0]
     return {
       id: `reading:${lon.toFixed(3)},${lat.toFixed(3)}`, reading: true, sections,
+      popup: popupHtml(sections, where),          // /inmotion's popup, for the headset's card and the dome's tag
       geometry: { type: 'Point', coordinates: [lon, lat] },
       properties: {
         label: sections[0].head, value: null, color: '#93c5fd',
@@ -165,4 +167,19 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
     }
   }
   return { at, cardAt }
+}
+
+// ─── /inmotion's popup, in /inmotion's own markup and styles ─────────────────
+// The website builds this inside its click handler (SystemsApp.jsx, sectionHtml), which cannot be imported, so the
+// same few lines are repeated here with the website's stylesheet. Keep the two alike.
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+function popupHtml(sections, where) {
+  const one = (p) => `<div class="${popupCss.popupSection}">` +
+    `<div class="${popupCss.popupHead}">${esc(p.head)}</div>` +
+    `<div class="${popupCss.popupSpeed}">${esc(p.big)}${p.alt ? ` <span>(${esc(p.alt)})</span>` : ''}</div>` +
+    (p.meta ? `<div class="${popupCss.popupMeta}">${esc(p.meta)}</div>` : '') +
+    (p.links?.length ? `<div class="${popupCss.popupMeta}">${p.links.map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join(' · ')}</div>` : '') +
+    '</div>'
+  return `<div class="${popupCss.popup}" style="max-height:none;overflow:visible">${sections.map(one).join('')}` +
+    `<div class="${popupCss.popupSection}"><div class="${popupCss.popupMeta}">${esc(where)}</div></div></div>`
 }

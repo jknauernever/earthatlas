@@ -25,6 +25,7 @@
  * Everything here is the output's own. It is added to the scene when a session starts and removed when it ends,
  * and the globe group is put back exactly as the screen output left it.
  */
+import { createSiteCard } from './siteCard.js'
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
@@ -207,32 +208,9 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   let infoDirty = true, cardDirty = true
   // A website's own popup, drawn as that website draws it: its HTML is laid out off screen and painted into the
   // card by the clip recorder's HTML painter (lib/clipDomLayer.js), so the card is the website's, not a copy of it.
-  let site = null                    // { id, host, root, off, layer, els }
+  const siteCards = createSiteCard(() => { cardDirty = true })
+  const dropSite = () => siteCards.drop()
   let siteAt = 0
-  function dropSite() {
-    if (!site) return
-    try { if (typeof site.off === 'function') site.off() } catch { /* the card's own cleanup */ }
-    site.layer?.dispose(); site.host.remove(); site = null
-  }
-  function siteCard(f) {
-    const sec = f?.reading ? f.sections?.[0] : null
-    if (!sec?.html) { dropSite(); return null }
-    if (site?.id === f.id) return site
-    dropSite()
-    const host = document.createElement('div')
-    host.setAttribute('aria-hidden', 'true')
-    host.style.cssText = 'position:fixed;left:-30000px;top:0;width:512px;pointer-events:none;'
-    const root = document.createElement('div')
-    root.className = 'ea-site-card ea-vr-card'
-    root.style.cssText = 'background:#fff;color:#111827;padding:14px;box-sizing:border-box;width:512px;'
-    root.innerHTML = sec.html
-    host.appendChild(root); document.body.appendChild(host)
-    let off = null
-    try { off = sec.mount?.(root) } catch { /* the card still shows without its tabs wired */ }
-    const mine = site = { id: f.id, host, root, off, layer: null, els: [] }
-    import('../../lib/clipDomLayer.js').then((m) => { if (site === mine) { mine.layer = m.createDomLayer(host, '.ea-vr-card'); cardDirty = true } }).catch(() => {})
-    return site
-  }
   let listCard = null                // the "What's here" list an item's card was opened from
   const fitLine = (c, text, tx, ty, max) => { let t = String(text || ''); if (c.measureText(t).width > max) { while (t.length > 1 && c.measureText(`${t}…`).width > max) t = t.slice(0, -1); t = `${t}…` } c.fillText(t, tx, ty) }
   let logoImg = null                 // a partner's logo for the panel title (state.logo)
@@ -378,16 +356,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     c.clearRect(0, 0, W, readPage.height); c.textBaseline = 'alphabetic'; c.textAlign = 'left'
     let y = 30
     const rowsAt = []
-    const sc = siteCard(f)
-    if (sc?.layer) {
+    const sc = siteCards.of(f)
+    if (sc?.ready) {
       // the website's card itself, two picture pixels to a point, and its tabs and rows as things to press
-      c.fillStyle = '#fff'; c.fillRect(0, 0, W, Math.min(readPage.height, sc.root.offsetHeight * 2))
-      try { sc.layer.draw(c, sc.host, 0, 0, 2) } catch { /* drawn again on the next pass */ }
-      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1
-      const hr = sc.host.getBoundingClientRect()
-      sc.els = [...sc.root.querySelectorAll('button, [role="tab"], [data-fp-pick]')].filter((e) => e.offsetParent)
-      sc.els.forEach((e, k) => { const r = e.getBoundingClientRect(); rowsAt.push({ id: e.dataset.fpPick != null ? `choose:${e.dataset.fpPick}` : `dom:${k}`, x0: (r.left - hr.left) * 2, w0: r.width * 2, y0: (r.top - hr.top) * 2, h: r.height * 2 }) })
-      y = Math.min(readPage.height - 60, sc.root.offsetHeight * 2) + 8
+      const h = Math.min(readPage.height, siteCards.height(2))
+      c.fillStyle = '#fff'; c.fillRect(0, 0, W, h)
+      for (const b of siteCards.paint(c, 2)) rowsAt.push({ id: b.id, x0: b.x, w0: b.w, y0: b.y, h: b.h })
+      y = Math.min(readPage.height - 60, h) + 8
     } else f.sections.forEach((sec, i) => {
       if (i) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x, y, w, 2); y += 44 } else y += 34
       c.fillStyle = '#fff'; c.font = `700 ${i ? 40 : 48}px ${FONT}`
@@ -519,7 +494,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     else if (id === 'exit') renderer.xr.getSession()?.end()
     else if (id === 'north') northUp()
     else if (id === 'close') { listCard = null; hooks.onSelect?.(null) }
-    else if (id.startsWith('dom:')) { site?.els?.[Number(id.slice(4))]?.click(); cardDirty = true; setTimeout(() => { cardDirty = true }, 250) }   // a tab or button of the website's own card
+    else if (id.startsWith('dom:')) siteCards.press(id)   // a tab or button of the website's own card
     else if (id === 'read:back') { const l = listCard; listCard = null; if (l) hooks.onSelect?.(l) }
     else if (id.startsWith('choose:')) {                   // "What's here": a row opens that item's own card
       const list = state.selected, pick = list?.sections?.[0]?.choices?.[Number(id.slice(7))]
@@ -1124,7 +1099,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       if (ms >= redrawAt && (infoDirty || cardDirty || layersDirty)) {      // at most 5 redraws a second, and only when something changed
         redrawAt = ms + 200
         if (infoDirty) { infoDirty = false; drawInfo() }
-        if (site && ms - siteAt > 500) { siteAt = ms; cardDirty = true }        // a website's card: its photos and little map arrive after it opens
+        if (siteCards.on && ms - siteAt > 500) { siteAt = ms; cardDirty = true }        // a website's card: its photos and little map arrive after it opens
         if (cardDirty) { cardDirty = false; drawCard() }
         if (layersDirty) { layersDirty = false; if (lay) drawLayers() }
       }

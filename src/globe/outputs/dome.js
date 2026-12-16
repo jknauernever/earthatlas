@@ -38,6 +38,7 @@
  * Controls are the output's own (keyboard and gamepad; see KEYS in ../DomeView.jsx for the list people read).
  * The frame loop allocates nothing.
  */
+import { createSiteCard } from './siteCard.js'
 import * as THREE from 'three'
 import { createClock } from '../scene/clock.js'
 import { formatValue, rampColor } from '../contract/features.js'
@@ -530,6 +531,18 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const TAG_PX = 410 / TAG.height, TAG_MAX = 1230, TAG_FOOT = 76
   const tagScratch = document.createElement('canvas').getContext('2d')
   let tagPage = 0, tagPages = 1, tagFor = null
+  // a website's own popup on the tag, shared with the headset's card (siteCard.js)
+  const siteCards = createSiteCard(() => { if (selected) drawTag() })
+  function sizeTag(H) {
+    const { canvas } = tag
+    if (canvas.height === H) return
+    canvas.height = H
+    TAG.height = H / TAG_PX
+    tag.mesh.geometry.dispose()
+    tag.mesh.geometry = domePatch((-TAG.width / 2) * RAD, (TAG.width / 2) * RAD, (-TAG.height / 2) * RAD, (TAG.height / 2) * RAD, LABEL_RADIUS)
+    tag.mesh.geometry.computeBoundingSphere()
+    tag.texture.dispose()                              // a texture's size is fixed once it is on the card
+  }
   /** What the tag says, as blocks: each draws itself at `y` and returns where it ends. */
   function tagBlocks(f, x, w) {
     const blocks = []
@@ -577,8 +590,34 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function drawTag() {
     const f = selected
     if (!f) return
-    if (tagFor !== f.id) { tagFor = f.id; tagPage = 0 }
+    const fresh = tagFor !== f.id
+    if (fresh) { tagFor = f.id; tagPage = 0 }
     const W = 1024, x = 44, w = W - 88
+    const sc = siteCards.of(f)
+    if (sc && fresh) for (const ms of [900, 2500, 5000]) setTimeout(() => { if (selected === f) drawTag() }, ms)   // its photos and little map arrive late
+    if (sc?.ready) {
+      // the website's card itself, a page of it at a time
+      const room = TAG_MAX - TAG_FOOT, total = siteCards.height(2)
+      tagPages = Math.max(1, Math.ceil(total / room)); tagPage %= tagPages
+      const from = tagPage * room, body = Math.min(room, total - from)
+      const H = Math.round(Math.max(410, body + TAG_FOOT))
+      sizeTag(H)
+      const { ctx } = tag
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
+      ctx.save()
+      roundRect(ctx, 0, 0, W, H, 40); ctx.clip()
+      ctx.fillStyle = 'rgba(8, 11, 18, 0.92)'; ctx.fillRect(0, 0, W, H)
+      ctx.beginPath(); ctx.rect(0, 0, W, H - TAG_FOOT); ctx.clip()
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H - TAG_FOOT)
+      siteCards.paint(ctx, 2, from)
+      ctx.restore()
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'
+      const list = chooser && (chooser.at < 0 ? `N opens the first of ${chooser.picks.length}` : `Item ${chooser.at + 1} of ${chooser.picks.length} · N next · P back`)
+      fitText(ctx, [tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more` : '', list || ''].filter(Boolean).join(' · ') || f.properties.details[f.properties.details.length - 1]?.value || '', x, H - 26, w, 36)
+      tag.texture.needsUpdate = true; dirty = true
+      return
+    }
     const blocks = tagBlocks(f, x, w)
     // measure each block, then fill pages greedily
     tagScratch.textBaseline = 'alphabetic'; tagScratch.textAlign = 'left'
@@ -592,15 +631,8 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     tagPages = pages.length; tagPage %= tagPages
     const mine = pages[tagPage], body = mine.reduce((a, i) => a + heights[i], 0)
     const H = Math.round(Math.max(410, Math.min(TAG_MAX, 24 + body + TAG_FOOT)))
-    const { ctx, canvas } = tag
-    if (canvas.height !== H) {
-      canvas.height = H
-      TAG.height = H / TAG_PX
-      tag.mesh.geometry.dispose()
-      tag.mesh.geometry = domePatch((-TAG.width / 2) * RAD, (TAG.width / 2) * RAD, (-TAG.height / 2) * RAD, (TAG.height / 2) * RAD, LABEL_RADIUS)
-      tag.mesh.geometry.computeBoundingSphere()
-      tag.texture.dispose()                              // a texture's size is fixed once it is on the card
-    }
+    sizeTag(H)
+    const { ctx } = tag
     ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
     ctx.fillStyle = 'rgba(8, 11, 18, 0.84)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
@@ -672,6 +704,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   let chooser = null                 // a "What's here" list: { card, picks, at } while it or one of its items is on show
   function select(f, face = true, fromList = false) {
     selected = f || null
+    if (!selected) siteCards.drop()
     const sec = selected?.sections?.[0]
     if (sec?.choices?.length && sec.picks?.length) chooser = { card: selected, choices: sec.choices, picks: sec.picks, at: -1 }
     else if (!fromList) chooser = null
@@ -1342,6 +1375,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     dispose() {
       disposed = true
       unhear?.()
+      siteCards.drop()
       labelTarget.dispose(); teleTarget.dispose()
       renderer.setAnimationLoop(null)
       try { renderer.xr.getSession()?.end() } catch { /* not in a session */ }

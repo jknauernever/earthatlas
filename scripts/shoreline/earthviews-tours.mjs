@@ -4,9 +4,11 @@
  * job, then runs earthviews-orient.mjs on each tour of one job. For .github/workflows/shoreline-immersive-tours.yml.
  * A BULK JOB (every Puget Sound tour is about 420,000 photos, 2.5 million small image fetches): GitHub Actions only.
  *
- *   --plan --catalog <catalog.json> --out <plan.json> [--tours a,b] [--per-job 50000]
+ *   --plan --catalog <catalog.json> --out <plan.json> [--tours a,b] [--per-job 50000] [--new --manifest-url <url>]
  *       Groups the catalog's tours: "sjc" (touching San Juan County) and "rest", each split into jobs of about
  *       --per-job photos. Tours with no photos on the image bucket are left out and listed. --tours keeps only those.
+ *       --new keeps only tours the published manifest does not have, or whose photo count has changed since (a tour
+ *       a publish gate refused is tried again only when its count changes). --max-new-photos N refuses a bigger job.
  *   --run --plan-file <plan.json> --group sjc --job 0 --out <dir> [--concurrency 8] [--limit-photos 12]
  *       Prepares that job's tours into <dir>/<tour>/ (index.json, report.json, raw.json) and writes <dir>/summary.json.
  *       A tour that fails is recorded and the next one starts; the exit code is 1 when more than a tenth of them failed.
@@ -28,9 +30,20 @@ if (has('plan')) {
   const cat = JSON.parse(fs.readFileSync(opt('catalog'), 'utf8'))
   const keep = opt('tours') ? new Set(opt('tours').split(',').map((s) => s.trim()).filter(Boolean)) : null
   const perJob = Number(opt('per-job', '50000'))
+  // --new: what is published already (and what was refused), by the photo count the catalog listed then
+  let listed = null
+  if (has('new')) {
+    const r = await fetch(`${opt('manifest-url')}?t=${Date.now()}`)
+    if (!r.ok && r.status !== 404) { console.error(`could not read the published manifest: HTTP ${r.status}`); process.exit(1) }
+    const m = r.ok ? await r.json() : { tours: [], held: [] }
+    listed = new Map([...m.tours.map((t) => [t.tour, t.listed ?? t.photos]), ...(m.held || []).map((h) => [h.tour, h.photos])])
+    console.log(`published: ${m.tours.length} tours; held: ${(m.held || []).length}`)
+  }
   const usable = [], left = []
+  let same = 0
   for (const t of cat.tours) {
     if (keep && !keep.has(t.tour)) continue
+    if (listed && !t.error && listed.get(t.tour) === t.photos) { same++; continue }
     if (t.error) left.push({ service: t.service, why: t.error })
     else if (t.tiles !== 200) left.push({ tour: t.tour, why: `no photos on the image bucket (${t.tiles})` })
     else if (t.bbox.some((x) => x == null)) left.push({ tour: t.tour, why: 'no positions' })
@@ -47,6 +60,10 @@ if (has('plan')) {
   fs.writeFileSync(opt('out'), JSON.stringify({ v: 1, generated: new Date().toISOString(), perJob, groups, left }, null, 1))
   for (const [g, jobs] of Object.entries(groups)) console.log(`${g}: ${jobs.reduce((n, j) => n + j.tours.length, 0)} tours, ${jobs.reduce((n, j) => n + j.photos, 0).toLocaleString('en-US')} photos, in ${jobs.length} jobs (${jobs.map((j) => j.photos.toLocaleString('en-US')).join(' / ')})`)
   for (const l of left) console.log(`left out: ${l.tour || l.service} — ${l.why}`)
+  if (listed) console.log(`${same} tours unchanged since they were published`)
+  // An unattended run never starts a big job by itself: over the cap it stops and says so
+  const cap = opt('max-new-photos') ? Number(opt('max-new-photos')) : null, total = usable.reduce((n, t) => n + t.photos, 0)
+  if (cap != null && total > cap) { console.error(`REFUSED: ${total.toLocaleString('en-US')} photos in ${usable.length} new or changed tours, over the ${cap.toLocaleString('en-US')} an unattended run may prepare. Run the workflow by hand to prepare them.`); process.exit(3) }
   // For the workflow's matrices
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(groups).map(([g, jobs]) => `${g}=${JSON.stringify(jobs.map((_, i) => i))}\n`).join(''))
   process.exit(0)

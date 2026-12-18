@@ -55,7 +55,7 @@ import EditMapBar from '../collections/EditMapBar.jsx'
 const EditDialog = lazy(() => import('../collections/EditDialog.jsx'))
 // PROTOTYPE (localhost, ?wv=<sceneid>): EarthViews' boat-level 360° scenes with Friends' layers drawn in (src/shoreline/waterView)
 const WaterView = lazy(() => import('./waterView/WaterView.jsx'))
-import { useScenes, useImmersiveTrack, bestScene, ivLinkHtml, withIvLink, trackHit, IV_HUE, IV_HIT_LAYER, IV_STRETCH_LAYER } from './waterView/track.js'
+import { useImmersive, useImmersiveTrack, bestScene, ivLinkHtml, withIvLink, trackHit, IV_HUE, IV_HIT_LAYER, IV_STRETCH_LAYER } from './waterView/track.js'
 import { EV } from './waterView/earthviews.js'
 import { useEcologySurvey, EcologySurveyRow, readEcoUrl, writeEcoUrl, ecoHit, ecoPick, ecoTipHtml, ecoCardHtml, ECO_LAYER, ECO_OVERVIEW_LAYER, ECO_SOURCES_SECTION } from './ecologySurvey.jsx'
 const WV_HIT_LAYER = 'wv-pts'
@@ -220,7 +220,8 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   const [ecoOn, setEcoOn] = useState(preview && initial.eco.on)
   const [ecoOff, setEcoOff] = useState(initial.eco.off)
   useEcologySurvey(mapRef, { on: ecoOn && mapReady, off: ecoOff, styleLoads })
-  const ivScenes = useScenes(preview)
+  const iv = useImmersive(preview, mapRef, mapView), ivScenes = iv.scenes
+  const ivYears = iv.manifest ? [...new Set(iv.manifest.tours.map((t) => t.year))].sort() : []
   const ivStart = useRef({ scene: preview ? initial.wv : null, target: null })   // where the view opens: the photo, and the spot to face
   const ivBack = useRef(null)   // the map's framing before the view opened, put back when it closes
   const openImmersive = (scene, target = null) => {
@@ -230,7 +231,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     ivStart.current = { scene, target }; setWvScene(scene)
   }
   const closeImmersive = () => { setWvScene(null); const b = ivBack.current; ivBack.current = null; if (b) setTimeout(() => mapRef.current?.jumpTo({ ...b, padding: { top: 0, right: 0, bottom: 0, left: 0 } }), 0) }
-  useImmersiveTrack(mapRef, { on: ivOn && wvScene == null && mapReady, scenes: ivScenes, styleLoads })
+  useImmersiveTrack(mapRef, { on: ivOn && wvScene == null && mapReady, overview: iv.overview, scenes: ivScenes, styleLoads })
   // The link for a spot, or '' when no photo shows it
   const ivLinkAt = (lngLat) => ivLinkHtml(bestScene(ivScenes, (data?.geology?.features || []).flatMap((f) => (f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiLineString' ? f.geometry.coordinates : [])), lngLat.lng, lngLat.lat))
   useEffect(() => {
@@ -626,10 +627,10 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
             })}
             {preview && <EcologySurveyRow on={ecoOn} onToggle={() => setEcoOn((v) => !v)} off={ecoOff} zoom={zoom} link={ext}
               onToggleType={(c) => setEcoOff((s) => { const x = new Set(s); x.has(c) ? x.delete(c) : x.add(c); return x })} />}
-            {preview && ivScenes && <DatasetRow look="list" storageKey="shoreline.immersive" name="Immersive Shoreline View" hue={IV_HUE} icon={IV_ICON}
+            {preview && iv.manifest && <DatasetRow look="list" storageKey="shoreline.immersive" name="Immersive Shoreline View" hue={IV_HUE} icon={IV_ICON}
               sub={zoom < 14 ? 'zoom in to pick a photo' : null} on={ivOn} onToggle={() => setIvOn((v) => !v)}
               legend={<LegendSwatchRow swatch={<span style={{ width: 10, height: 10, borderRadius: 5, background: '#fff', border: `2px solid ${IV_HUE}`, display: 'inline-block' }} />}>A 360° photo from the water. Click one to look around.</LegendSwatchRow>}
-              info={<>360° photos taken along the shore in 2024, with this map's shoreline data drawn into the picture. Click a point on the track to open the view there. Photos: {ext(EV.page + EV.tour, EV.credit)}, from the public shoreline survey Washington State law requires ({ext(EV.law, 'Senate Bill 5104, 2023')}).</>} />}
+              info={<>360° photos taken along the shore{ivYears.length ? ` in ${ivYears.length > 2 ? `${ivYears[0]}–${ivYears[ivYears.length - 1]}` : ivYears.join(' and ')}` : ''}, with this map's shoreline data drawn into the picture. Click a point on the track to open the view there. Where a shore was photographed in more than one year, the view opens on the newest and offers the others. Photos: {ext(EV.page + EV.tour, EV.credit)}, from the public shoreline survey Washington State law requires ({ext(EV.law, 'Senate Bill 5104, 2023')}).</>} />}
             <SeafloorRow site="shoreline" seafloor={seafloor} />
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>

@@ -3,23 +3,39 @@
 # A BULK JOB: every tour is about 420,000 photos and 2.5 million small image fetches from EarthViews' public bucket.
 #
 # One run does it all, in order, with nothing depending on a Mac:
-#   plan  lists the tours (earthviews-catalog.mjs) and splits them into jobs of about 50,000 photos
-#   sjc   the tours touching San Juan County (2024 and 2026), its jobs side by side
-#   rest  every other tour, started only when every sjc job has succeeded
+#   plan     lists the tours (earthviews-catalog.mjs) and splits them into jobs of about 50,000 photos
+#   sjc      the tours touching San Juan County, its jobs side by side
+#   rest     every other tour, started only when every sjc job has succeeded
+#   publish  (when asked) uploads the tours that pass the gates to Blob shoreline/immersive/v2/ and adds them to the
+#            manifest the site reads (earthviews-publish.mjs), so they show on the site with no code change
 # Each job keeps its results as a run artifact (per tour: index.json, report.json, raw.json; plus summary.json), 90 days.
-# Nothing is uploaded to Blob and nothing on the site changes: publishing is a separate, later step.
 #
-# Run by hand only: Actions → shoreline-immersive-tours → Run workflow. No keys, quotas or secrets.
+# Every Monday it runs by itself for "new" tours: the ones the published manifest does not have, or whose photo count
+# has changed (EarthViews adds tours as the survey is re-flown, Washington SB 5104), prepares only those and publishes
+# them (up to 60,000 photos; more than that it refuses and the watchdog reports it). A week with nothing new ends
+# after the plan. By hand: Actions → shoreline-immersive-tours → Run workflow.
+# "from_run" publishes the results another run of this workflow kept, without preparing anything again.
+# Secrets: CRON_SECRET only (one-file upload tokens from api/cron/shoreline-immersive-upload-token.js).
 name: shoreline-immersive-tours
 
 on:
+  schedule:
+    - cron: '17 11 * * 1'   # Mondays 11:17 UTC: new tours only, published
   workflow_dispatch:
     inputs:
       group:
-        description: 'Which tours: all (San Juan County first, then the rest), sjc, or rest'
+        description: 'Which tours: new (not yet published, or changed), all (San Juan County first, then the rest), sjc, or rest'
         type: choice
-        options: [all, sjc, rest]
-        default: all
+        options: [new, all, sjc, rest]
+        default: new
+      publish:
+        description: 'Publish the tours that pass the gates to the site (Blob shoreline/immersive/v2/)'
+        type: boolean
+        default: false
+      from_run:
+        description: 'Publish only: the id of an earlier run of this workflow whose kept results to publish (nothing is prepared)'
+        type: string
+        default: ''
       tours:
         description: 'Only these tours (comma-separated names from the catalog). Empty = every tour in the group'
         type: string
@@ -39,9 +55,14 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read   # publish: read another run's kept results (from_run)
+
+env:
+  MANIFEST_URL: https://fxj3imydg9misw9w.public.blob.vercel-storage.com/shoreline/immersive/v2/manifest.json
 
 jobs:
   plan:
+    if: ${{ inputs.from_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -49,6 +70,8 @@ jobs:
       rest: ${{ steps.plan.outputs.rest }}
     env:
       TOURS: ${{ inputs.tours }}
+      GROUP: ${{ inputs.group || 'new' }}   # the Monday run has no inputs
+      EVENT: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +82,11 @@ jobs:
       - name: Split them into jobs
         id: plan
         run: |
-          if [ -n "$TOURS" ]; then set -- --tours "$TOURS"; else set --; fi
+          set --
+          if [ -n "$TOURS" ]; then set -- "$@" --tours "$TOURS"; fi
+          if [ "$GROUP" = "new" ]; then set -- "$@" --new --manifest-url "$MANIFEST_URL"; fi
+          # The Monday run prepares a few new tours, never the whole survey by itself
+          if [ "$EVENT" = "schedule" ]; then set -- "$@" --max-new-photos 60000; fi
           node scripts/shoreline/earthviews-tours.mjs --plan --catalog plan-out/catalog.json --out plan-out/plan.json "$@"
       - name: Keep the plan
         uses: actions/upload-artifact@v4
@@ -70,7 +97,7 @@ jobs:
 
   sjc:
     needs: plan
-    if: ${{ inputs.group != 'rest' && needs.plan.outputs.sjc != '[]' }}
+    if: ${{ needs.plan.result == 'success' && inputs.group != 'rest' && needs.plan.outputs.sjc != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -142,3 +169,45 @@ jobs:
           name: immersive-rest-${{ matrix.job }}
           path: tours-out
           retention-days: 90
+
+  publish:
+    needs: [plan, sjc, rest]
+    # Only when asked (always on the Monday run), and only when every job that prepared photos succeeded
+    if: >-
+      ${{ always() && (github.event_name == 'schedule' || inputs.publish) && (
+        inputs.from_run != '' || (
+          needs.plan.result == 'success' &&
+          (needs.sjc.result == 'success' || needs.sjc.result == 'skipped') &&
+          (needs.rest.result == 'success' || needs.rest.result == 'skipped') &&
+          (needs.sjc.result == 'success' || needs.rest.result == 'success')
+        )
+      ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      IMMERSIVE_TOKEN_URL: https://earthatlas.org/api/cron/shoreline-immersive-upload-token
+      LIMIT: ${{ inputs.limit_photos }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch the kept results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: immersive-*
+          path: results
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+      # A check run (limit_photos) holds samples: the gates refuse them, which the dry run shows without failing the job
+      - name: Publish
+        run: |
+          ls results
+          if [ -n "$LIMIT" ]; then
+            node scripts/shoreline/earthviews-publish.mjs --dir results --catalog results/immersive-plan/catalog.json --dry-run || true
+          else
+            node scripts/shoreline/earthviews-publish.mjs --dir results --catalog results/immersive-plan/catalog.json
+          fi

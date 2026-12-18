@@ -151,21 +151,21 @@ function fitHorizon(pts) {
 const mul = (M, v) => M.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
 
 /**
- * The sky's fully white pixels (more than 20° up), counted on a 2° grid: per cell, how many of its pixels are white and
+ * The sky's fully white pixels (more than 8° up), counted on a 2° grid: per cell, how many of its pixels are white and
  * where their middle is. Kept per photo in raw.json, so the choice of which white patch is the sun can be reworked
  * later without fetching a single image again. → [{ k: el*NA+az cell, n, of: pixels in the cell, az, el: degrees }]
  */
-const NA = 180, NE = 35, luts = new Map()
-function skyLut(F, f) {   // per face size: each pixel's cell (or -1 below 20°) and its direction; built once
+const NA = 180, EL0 = 8, NE = 41, luts = new Map()   // cells from 8° up: under that is water glitter and the far shore
+function skyLut(F, f) {   // per face size: each pixel's cell (or -1 below the floor) and its direction; built once
   const key = `${f}${F.w}x${F.h}`
   if (luts.has(key)) return luts.get(key)
   const cell = new Int32Array(F.w * F.h).fill(-1), dir = new Float32Array(F.w * F.h * 3)
   for (let y = 0; y < F.h; y++) for (let x = 0; x < F.w; x++) {
     const d = DIR[f](((x + 0.5) / F.w) * 2 - 1, ((y + 0.5) / F.h) * 2 - 1), m = Math.hypot(...d), i = y * F.w + x
     dir[i * 3] = d[0] / m; dir[i * 3 + 1] = d[1] / m; dir[i * 3 + 2] = d[2] / m
-    if (d[1] / m < 0.34) continue   // below 20° up: glitter on the water
     const el = Math.asin(d[1] / m) / R, az = (Math.atan2(d[0], d[2]) / R + 360) % 360
-    cell[i] = Math.min(NE - 1, Math.floor((el - 20) / 2)) * NA + Math.min(NA - 1, Math.floor(az / 2))
+    if (el < EL0) continue
+    cell[i] = Math.min(NE - 1, Math.floor((el - EL0) / 2)) * NA + Math.min(NA - 1, Math.floor(az / 2))
   }
   const lut = { cell, dir }; luts.set(key, lut); return lut
 }
@@ -205,7 +205,7 @@ function sunBlobs(bins, solid = 0) {
       const ce = Math.cos(c.el * R)
       sum[0] += c.n * ce * Math.sin(c.az * R); sum[1] += c.n * Math.sin(c.el * R); sum[2] += c.n * ce * Math.cos(c.az * R); sum[3] += c.n
       // Neighbors: one cell in elevation, and as many in azimuth as cover 2° of sky at this height (cells narrow toward the zenith)
-      const reach = Math.min(NA / 2, Math.ceil(1 / Math.cos((21 + e * 2) * R)))
+      const reach = Math.min(NA / 2, Math.ceil(1 / Math.cos((EL0 + 1 + e * 2) * R)))
       for (let de = -1; de <= 1; de++) for (let da = -reach; da <= reach; da++) {
         const e2 = e + de; if (e2 < 0 || e2 >= NE) continue
         const k2 = e2 * NA + ((a + da + NA) % NA)
@@ -306,11 +306,11 @@ function candidates(bins) {
 const apart = (p, q) => Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]))) / R
 /**
  * The blob that is the sun: under the best of `tilts`, the one whose leveled height is nearest the sun's true height,
- * if that is within `tol` degrees, the sun is at least 3° up, and no other blob more than 10° away also fits (two
+ * if that is within `tol` degrees, the sun is at least 10° up, and no other blob more than 10° away also fits (two
  * candidates = a bright cloud at the sun's height: no way to tell them apart). → { sun: { dir }, tilt, err } or null
  */
 function pickSun(blobs, tilts, truth, tol) {
-  if (truth.el < 3) return null
+  if (truth.el < 10) return null   // a sun this low is cut by the 8° floor and the far shore
   const scored = blobs.map((bl) => {
     let best = null
     for (const t of tilts) { const err = Math.abs(elOf(mul(levelMatrix(t.a, t.b), bl.dir)) - truth.el); if (!best || err < best.err) best = { tilt: t, err } }
@@ -417,7 +417,7 @@ if (outDir) {
   // choice and the tilt borrowing can be reworked later without fetching the images again.
   //   photos: [id, fit ? [a, b, c, inliers, of] : 0, [cell, white pixels, az×100, el×100, …]]  (null, null = failed); cellPixels: a cell's pixel count
   const r3 = (x) => Math.round(x * 1000) / 1000
-  const raw = { v: 1, tour: TOUR, generated: report.generated, sample: !all, grid: { azCells: NA, elCells: NE, elFrom: 20, step: 2 }, cellPixels: Object.fromEntries([...cellTotals.entries()].map(([sig, tot]) => [sig, [...tot]])),
+  const raw = { v: 1, tour: TOUR, generated: report.generated, sample: !all, grid: { azCells: NA, elCells: NE, elFrom: EL0, step: 2 }, cellPixels: Object.fromEntries([...cellTotals.entries()].map(([sig, tot]) => [sig, [...tot]])),
     photos: rows.map((r) => (r.failed ? [r.id, null, null] : [r.id, r.raw.fit ? [r3(r.raw.fit.a), r3(r.raw.fit.b), r3(r.raw.fit.c), r.raw.fit.inliers, r.raw.fit.of] : 0, r.raw.bins.flatMap((c) => [c.k, c.n, Math.round(c.az * 100), Math.round(c.el * 100)])])) }
   fs.writeFileSync(path.join(outDir, 'raw.json'), JSON.stringify(raw))
   console.log(`\nwrote ${rows.length} photos in ${kept.length} stretches → ${path.join(outDir, 'index.json')} (${Math.round(fs.statSync(path.join(outDir, 'index.json')).size / 1024)} KB) and report.json`)

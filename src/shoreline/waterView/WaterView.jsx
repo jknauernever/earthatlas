@@ -4,9 +4,8 @@
  * The track and the view cone are drawn on the map, which shows through a window at the bottom left.
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { EV, FACE_LEVELS, WV_LAYERS, tileUrl, sceneLink, byStretch, nearbyShapes, nearbyStructures, projectShapes, projectPoint, groundAt, toLocal, shoreSegments, behindLand, visibleShapes, groundDisc, fadeAt, offset, compassOf } from './earthviews.js'
+import { EV, FACE_LEVELS, WV_LAYERS, tileUrl, sceneLink, loadManifest, loadTour, loadTours, toursIn, normPhotoId, tourNoOf, byStretch, nearbyShapes, nearbyStructures, projectShapes, projectPoint, groundAt, toLocal, shoreSegments, behindLand, visibleShapes, groundDisc, fadeAt, offset, compassOf } from './earthviews.js'
 import { waterfrontParcels } from './parcels.js'
-import { loadScenes } from './track.js'
 import { pinDataUri, HABITAT_PINS } from '../../friends/habitatOverlay.js'
 import { fetchParcelDetail } from '../propertyPopup.js'
 import { PIN_SPECS } from '../shorelineLayers.js'
@@ -19,22 +18,22 @@ const FACES = [['f', ''], ['r', 'rotateY(-90deg)'], ['b', 'rotateY(180deg)'], ['
 const range = (n) => Array.from({ length: n }, (_, i) => i + 1)
 const norm = (d) => ((d % 360) + 360) % 360
 
-function Tiles({ sceneId, face, level }) {
+function Tiles({ scene, face, level }) {
   const { size, tiles } = FACE_LEVELS[level]
   return (
     <div className={s.tiles} style={{ width: size, height: size, transform: `scale(${S / size})` }}>
       {range(tiles).flatMap((row) => range(tiles).map((col) => (
-        <img key={`${row}-${col}`} alt="" draggable={false} src={tileUrl(sceneId, face, level, row, col)} style={{ left: (col - 1) * 512, top: (row - 1) * 512 }} />
+        <img key={`${row}-${col}`} alt="" draggable={false} src={tileUrl(scene, face, level, row, col)} style={{ left: (col - 1) * 512, top: (row - 1) * 512 }} />
       )))}
     </div>
   )
 }
 // The six faces of one scene; the sharp level is added once the viewer has rested on the scene
-const Cube = memo(function Cube({ sceneId, sharp }) {
+const Cube = memo(function Cube({ scene, sharp }) {
   return FACES.map(([face, turn]) => (
     <div key={face} className={s.face} style={{ width: S, height: S, left: -S / 2, top: -S / 2, transform: `${turn} translateZ(${-(S / 2 - 0.5)}px)` }}>
-      <Tiles sceneId={sceneId} face={face} level="l2" />
-      {sharp && <Tiles sceneId={sceneId} face={face} level="l3" />}
+      <Tiles scene={scene} face={face} level="l2" />
+      {sharp && <Tiles scene={scene} face={face} level="l3" />}
     </div>
   ))
 })
@@ -86,17 +85,39 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
 
   useEffect(() => {
     let live = true
-    loadScenes().then((list) => {
+    // The photo's own tour first (the view opens on it), then the other tours around it
+    const id = normPhotoId(start)
+    loadTour(tourNoOf(id)).then((list) => {
       if (!live) return
-      setScenes(list)
-      const i = list.findIndex((x) => x.id === Number(start))
-      setIdx(i >= 0 ? i : list.length >> 1)
+      const i = list.findIndex((x) => x.id === id)
+      setScenes(list); setIdx(i >= 0 ? i : list.length >> 1)
     }).catch(() => { if (live) setError('The Immersive Shoreline View photos did not load.') })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const scene = scenes?.[idx]
+  // Other tours near this photo (the next outing along the shore, another year's photos of the same shore) are loaded
+  // as the view moves: checked again once it is 200 m from where they were last gathered.
+  const toursAt = useRef(null)
+  useEffect(() => {
+    if (!scene || (toursAt.current && Math.hypot(...toLocal(toursAt.current, scene.lng, scene.lat)) < 200)) return undefined
+    toursAt.current = scene
+    let live = true
+    const dy = 400 / 110574, dx = 400 / (111320 * Math.cos(scene.lat * Math.PI / 180))
+    loadManifest().then((m) => {
+      const nos = [scene.no, ...toursIn(m, [scene.lng - dx, scene.lat - dy, scene.lng + dx, scene.lat + dy], 8).map((t) => t.no)]
+      return loadTours(nos)
+    }).then((list) => {
+      if (!live || !list.length) return
+      setScenes((was) => {
+        if (was && was.length === list.length && was[0]?.id === list[0]?.id) return was
+        setIdx((i) => { const at = list.findIndex((x) => x.id === (was?.[i] || scene).id); return at >= 0 ? at : i })
+        return list
+      })
+    }).catch(() => {})
+    return () => { live = false }
+  }, [scene?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // Shoreline data is gathered around an anchor photo, far enough out to cover the longest data range from any photo
   // within 200 m of it; the anchor moves on once the view is more than 200 m away.
   const anchorRef = useRef(null)
@@ -132,7 +153,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   useLayoutEffect(() => {
     const from = last.current
     last.current = scene || null
-    if (!scene || !from || from.id === scene.id || from.stretch !== scene.stretch) return undefined
+    if (!scene || !from || from.id === scene.id || from.year !== scene.year) return undefined
     const [e, n] = toLocal(from, scene.lng, scene.lat), dist = Math.hypot(e, n)
     if (dist > 400) return undefined
     setGhost({ scene: from, bearing: Math.atan2(e, n) * 180 / Math.PI, dist, key: `${from.id}>${scene.id}` })
@@ -151,11 +172,36 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   }, [scenes])
 
   // Stepping stays inside the stretch; the view's compass direction and zoom carry over
-  const canStep = (d) => !!scenes?.[idx + d] && scenes[idx + d].stretch === scenes[idx].stretch
+  // The photo one step along (d = 1 forward, -1 back) as an index: the next in this run, or, at the run's end, the
+  // nearest photo of another run of the same year within 45 m (the next outing along the shore).
+  const neighbor = (d) => {
+    const here = scenes?.[idx]
+    if (!here) return -1
+    if (scenes[idx + d]?.stretch === here.stretch) return idx + d
+    let best = -1, bd = 45
+    scenes.forEach((x, i) => {
+      if (x.stretch === here.stretch || x.year !== here.year) return
+      const m = Math.hypot(...toLocal(here, x.lng, x.lat))
+      if (m < bd) { bd = m; best = i }
+    })
+    return best
+  }
+  // The same spot in another survey year: per other year, the nearest photo within 40 m, newest first
+  const otherYears = useMemo(() => {
+    const here = scenes?.[idx], near = new Map()
+    if (!here) return []
+    scenes.forEach((x, i) => {
+      if (x.year === here.year || Math.abs(x.lat - here.lat) > 0.0005) return
+      const m = Math.hypot(...toLocal(here, x.lng, x.lat))
+      if (m <= 40 && (!near.has(x.year) || m < near.get(x.year).m)) near.set(x.year, { year: x.year, i, m })
+    })
+    return [...near.values()].sort((a, b) => b.year - a.year)
+  }, [scenes, idx])
+  const canStep = (d) => neighbor(d) >= 0
   const turn = (d) => setLook((l) => norm((l ?? scenes?.[idx]?.heading ?? 0) + d * hfov / 4))
   const zoom = (d) => setHfov((f) => Math.max(FOV_MIN, Math.min(FOV_MAX, f * d)))
   const reach = (d) => setFar((f) => RANGES[Math.max(0, Math.min(RANGES.length - 1, RANGES.indexOf(f) + d))])
-  const step = (d) => canStep(d) && setIdx((i) => Math.max(0, Math.min((scenes?.length || 1) - 1, i + d)))
+  const step = (d) => { const to = neighbor(d); if (to >= 0) setIdx(to) }
   useEffect(() => {
     const onKey = (e) => {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
@@ -389,8 +435,8 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   const moves = useMemo(() => {
     if (!scene || !size.w) return []
     return [[1, 'Next view'], [-1, 'Previous view']].map(([d, label]) => {
-      const to = scenes[idx + d]
-      if (!to || to.stretch !== scene.stretch) return null
+      const to = scenes[neighbor(d)]
+      if (!to) return null
       const [e, n] = toLocal(scene, to.lng, to.lat), rel = Math.atan2(e, n) * 180 / Math.PI - lookNow, r = rel * Math.PI / 180
       return { d, label, rel, x: size.w / 2 + Math.sin(r) * 62, y: size.h - (narrow ? inset.h + 120 : Math.max(210, size.h * 0.28)) - Math.cos(r) * 24, dist: Math.hypot(e, n) }
     }).filter(Boolean)
@@ -406,7 +452,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
     if (!g || g.dist > 250) return null
     let best = null
     scenes.forEach((x, i) => {
-      if (x.stretch !== scene.stretch || i === idx) return
+      if (x.year !== scene.year || i === idx) return
       const [e, n] = toLocal(scene, x.lng, x.lat), m = Math.hypot(e - g.e, n - g.n)
       if (m < g.dist * 0.8 && (!best || m < best.m)) best = { i, m }
     })
@@ -425,14 +471,14 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   if (error) return <div className={s.panel}><div className={s.msg}>{error}</div></div>
   if (!scene) return <div className={s.panel}><div className={s.msg}>Loading the view from the water…</div></div>
   const yaw = lookNow - scene.heading - nudge   // the view's turn from the panorama's front
-  const run = scenes.stretches?.[scene.stretch] || { from: scene.id, n: 1 }
+  const run = scene.run
   const date = new Date(scene.ts).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
     <div className={`${s.panel} ${report || pickedHit ? s.hasCard : ''}`} ref={panelRef} style={{ '--iw': `${inset.w}px`, '--ih': `${inset.h}px` }}>
       <div className={s.stage} ref={stageRef} style={{ perspective: `${focal}px` }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => { setTip(null); setSpot(null) }}>
         <div className={s.cube} style={{ transform: `translateZ(${focal}px) rotateX(${pitch}deg) rotateY(${yaw}deg)${scene.tilt ? ' ' + levelCss(scene.tilt[0], scene.tilt[1]) : ''}` }}>
-          <Cube sceneId={scene.id} sharp={sharp} />
+          <Cube scene={scene} sharp={sharp} />
         </div>
         {ghost && (() => {
           // Where the place we moved to sat in the old view: the ghost grows toward it; behind the view, it shrinks away
@@ -442,7 +488,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
           return (
             <div key={ghost.key} className={s.ghost} style={{ perspective: `${focal}px`, transformOrigin: `${ox}% 55%`, '--to': to, animationDuration: `${GLIDE_MS}ms` }}>
               <div className={s.cube} style={{ transform: `translateZ(${focal}px) rotateX(${pitch}deg) rotateY(${lookNow - ghost.scene.heading - nudge}deg)${ghost.scene.tilt ? ' ' + levelCss(ghost.scene.tilt[0], ghost.scene.tilt[1]) : ''}` }}>
-                <Cube sceneId={ghost.scene.id} sharp={false} />
+                <Cube scene={ghost.scene} sharp={false} />
               </div>
             </div>
           )
@@ -539,10 +585,10 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
       <div className={s.head} onPointerDown={(e) => e.stopPropagation()}>
         <b>Immersive Shoreline View</b>
         <span>looking {compassOf(lookNow)} ({Math.round(lookNow)}°)</span>
-        <a href={sceneLink(scene.id)} target="_blank" rel="noopener noreferrer">Imagery: {EV.credit} (scene {scene.id})</a>
+        <a href={sceneLink(scene)} target="_blank" rel="noopener noreferrer">Imagery: {EV.credit} (scene {scene.n})</a>
         <span className={s.grow} />
         <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label="Previous photo">‹</button>
-        <span className={s.count} title="Photos in this unbroken run along the shore. Use the map to go to another one.">Photo {(scene.id - run.from + 1).toLocaleString('en-US')} of {run.n.toLocaleString('en-US')}</span>
+        <span className={s.count} title="Photos in this unbroken run along the shore. Use the map to go to another one.">Photo {(scene.n - run.from + 1).toLocaleString('en-US')} of {run.n.toLocaleString('en-US')}</span>
         <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label="Next photo">›</button>
         <button type="button" onClick={onClose} aria-label="Close">✕</button>
       </div>
@@ -570,8 +616,11 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
           </label>
         </>}
       </div>
-      <div className={s.taken} title={`This photo was taken on ${date}`}>
-        <small>Photo taken</small><b>{new Date(scene.ts).getUTCFullYear()}</b><span>{new Date(scene.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+      <div className={s.taken} title={`This photo was taken on ${date}`} onPointerDown={(e) => e.stopPropagation()}>
+        <small>Photo taken</small><b>{scene.year}</b><span>{new Date(scene.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+        {otherYears.map((o) => (
+          <button key={o.year} type="button" className={s.yearBtn} onClick={() => { setPicked(null); setIdx(o.i) }} title={`The same spot as photographed in ${o.year}`}>See {o.year}</button>
+        ))}
       </div>
       <div className={s.insetFrame} style={{ width: inset.w, height: inset.h }} />
     </div>

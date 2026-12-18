@@ -77,6 +77,8 @@
 .taken small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #cbd5e1; }
 .taken b { font-size: 26px; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
 .taken span { font-size: 13px; }
+.yearBtn { margin-left: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(125, 211, 252, 0.7); background: rgba(56, 189, 248, 0.18); color: #e0f2fe; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; align-self: center; }
+.yearBtn:hover { background: rgba(56, 189, 248, 0.38); color: #fff; }
 
 /* The glide between photos: the photo just left, over the new one, growing toward where we went as it fades */
 .ghost { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #0b1220; animation: wvGlide 480ms cubic-bezier(0.3, 0, 0.3, 1) forwards; will-change: transform, opacity; }

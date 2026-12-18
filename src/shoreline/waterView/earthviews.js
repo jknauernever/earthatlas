@@ -13,8 +13,8 @@
  *           picture with the tilt (level.js) before anything is drawn over it. A photo whose sun could not be placed
  *           falls back to the track: the bearing across the photos ~12 m either side, which is 5–10° off on straight
  *           runs and 30–40° off where the boat turns.
- * Localhost reads a sample index from public/dev-data/shoreline-immersive (git-ignored). Production reads the one the
- * shoreline-immersive-bake workflow publishes to Blob. Without an index the view and its map row do not appear.
+ * Localhost reads sample tours from public/dev-data/shoreline-immersive/v2 (git-ignored). Production reads what the
+ * shoreline-immersive-tours workflow publishes to Blob. With no published tour the view and its map row do not appear.
  */
 import { SHOREFORM_GROUPS, SHOREFORM_GROUP_OF, PIN_SPECS, MODIFICATIONS, FISH_TIERS, FORAGE, DEFAULT_FISH_MODE } from '../shorelineLayers.js'
 
@@ -27,9 +27,10 @@ export const EV = {
   credit: 'EarthViews Conservation Society and Washington Department of Ecology',
 }
 export const FACE_LEVELS = { l2: { size: 1024, tiles: 2 }, l3: { size: 1834, tiles: 4 } }
-export const tileUrl = (sceneid, face, level, row, col) =>
-  `${EV.cdn}${EV.tour}/panos/${String(sceneid).padStart(5, '0')}.tiles/${face}/${level}/${row}/${level}_${face}_${row}_${col}.jpg`
-export const sceneLink = (sceneid) => `${EV.page}${EV.tour}#${sceneid}`
+/** A photo's image tile; `scene` carries its tour's name and its number within the tour (n). */
+export const tileUrl = (scene, face, level, row, col) =>
+  `${EV.cdn}${scene.tour}/panos/${String(scene.n).padStart(5, '0')}.tiles/${face}/${level}/${row}/${level}_${face}_${row}_${col}.jpg`
+export const sceneLink = (scene) => `${EV.page}${scene.tour}#${scene.n}`
 
 const RAD = Math.PI / 180
 const M_LAT = 110574
@@ -41,31 +42,77 @@ const bearing = (a, b) => { const [e, n] = toLocal(a, b.lng, b.lat); return (Mat
 /** [lng, lat] `m` meters from a scene on compass bearing `deg`. */
 export const offset = (s, deg, m) => [s.lng + (Math.sin(deg * RAD) * m) / mLng(s.lat), s.lat + (Math.cos(deg * RAD) * m) / M_LAT]
 
-const PROD_INDEX = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/shoreline/immersive/index.json'
-const INDEX_URL = import.meta.env.DEV ? '/dev-data/shoreline-immersive/index.json' : PROD_INDEX
+// ─── Tours ───
+// EarthViews publishes the survey as many tours (one per outing; the survey is re-flown every two years). The site
+// reads a manifest of the published tours and then only the tours near the view (scripts/shoreline/earthviews-publish.mjs
+// writes both), so a newly published tour or year shows up with no code change.
+//   A photo's id on the site = its tour's number × 100,000 + its number within the tour (tour 1014, photo 14578 →
+//   101414578). It is what ?wv= carries. A bare photo number (under 100,000) is the first tour published, 1014.
+const PROD = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/shoreline/immersive/'
+const BASE = import.meta.env.DEV ? '/dev-data/shoreline-immersive/v2/' : `${PROD}v2/`
+const FIRST_TOUR = 1014
+export const photoId = (no, n) => no * 100000 + n
+export const normPhotoId = (id) => { const x = Number(id); return Number.isFinite(x) ? (x < 100000 ? photoId(FIRST_TOUR, x) : x) : null }
+export const tourNoOf = (id) => Math.floor(normPhotoId(id) / 100000)
+
+let manifestOnce = null
+/** The published tours: { tours: [{ no, tour, year, from, to, photos, stretches, good, bbox: [w, s, e, n], file }], byNo: Map }. */
+export function loadManifest() {
+  return (manifestOnce ||= (async () => {
+    const r = await fetch(`${BASE}manifest.json`)
+    let m
+    if (r.ok) m = await r.json()
+    // Before the first many-tour publish, production has only the first tour's index
+    else if (r.status === 404 && !import.meta.env.DEV) m = { tours: [{ no: FIRST_TOUR, tour: EV.tour, year: 2024, from: '2024-08-21', to: '2024-08-31', photos: 18530, bbox: [-123.1771, 48.4495, -122.9565, 48.6245], file: '../index.json' }] }
+    else throw new Error(`Immersive Shoreline View manifest: ${r.status}`)
+    m.byNo = new Map(m.tours.map((t) => [t.no, t]))
+    return m
+  })().catch((e) => { manifestOnce = null; throw e }))
+}
+export const loadOverview = () => fetch(`${BASE}overview.json`).then((r) => (r.ok ? r.json() : { type: 'FeatureCollection', features: [] }))
+
+const tourCache = new Map()   // tour number → Promise of its photos
 /**
- * Every prepared photo, in id order: [{ id, lng, lat, ts, stretch, heading, sunHeading, trackHeading, tilt, q }].
- * The array also carries `stretches`: [{ from, to, n, day, good }], which a photo's `stretch` indexes.
+ * One tour's photos, in order: [{ id, n, no, tour, year, lng, lat, ts, stretch, run, heading, sunHeading, trackHeading, tilt, q }].
+ * `stretch` is unique across tours ("1014:9"); `run` is its unbroken run along the shore, { from, n } in tour numbers.
  */
-export async function fetchScenes(signal) {
-  const r = await fetch(INDEX_URL, { signal })
-  if (!r.ok) throw new Error(`Immersive Shoreline View index: ${r.status}`)
-  const x = await r.json()
-  const scenes = []
-  x.id.forEach((id, i) => {
-    if (x.q[i] === 4) return   // its tiles did not load when the index was made
-    scenes.push({ id, lng: x.lng[i], lat: x.lat[i], ts: x.t[i] * 1000, stretch: x.st[i], q: x.q[i], sunHeading: x.h[i] ?? null, tilt: x.a[i] != null ? [x.a[i], x.b[i]] : null })
-  })
-  // Course over ground at each photo: the bearing across the photos at least 12 m behind and ahead
-  scenes.forEach((s, i) => {
-    let a = i, b = i
-    while (a > 0 && scenes[a - 1].stretch === s.stretch && distM(scenes[a], s) < 12) a--
-    while (b < scenes.length - 1 && scenes[b + 1].stretch === s.stretch && distM(scenes[b], s) < 12) b++
-    s.trackHeading = a === b ? 0 : bearing(scenes[a], scenes[b])
-    s.heading = s.sunHeading ?? s.trackHeading
-  })
-  scenes.stretches = x.stretches
-  return scenes
+export function loadTour(no) {
+  if (!tourCache.has(no)) tourCache.set(no, (async () => {
+    const t = (await loadManifest()).byNo.get(no)
+    if (!t) throw new Error(`Immersive Shoreline View: no tour ${no}`)
+    const r = await fetch(`${BASE}${t.file}`)
+    if (!r.ok) throw new Error(`Immersive Shoreline View tour ${t.tour}: ${r.status}`)
+    const x = await r.json()
+    const scenes = []
+    x.id.forEach((n, i) => {
+      if (x.q[i] === 4) return   // its tiles did not load when the index was made
+      scenes.push({ id: photoId(no, n), n, no, tour: t.tour, year: t.year, lng: x.lng[i], lat: x.lat[i], ts: x.t[i] * 1000, stretch: `${no}:${x.st[i]}`, run: x.stretches[x.st[i]] || { from: n, n: 1 },
+        q: x.q[i], sunHeading: x.h[i] ?? null, tilt: x.a[i] != null ? [x.a[i], x.b[i]] : null })
+    })
+    // Course over ground at each photo: the bearing across the photos at least 12 m behind and ahead
+    scenes.forEach((s, i) => {
+      let a = i, b = i
+      while (a > 0 && scenes[a - 1].stretch === s.stretch && distM(scenes[a], s) < 12) a--
+      while (b < scenes.length - 1 && scenes[b + 1].stretch === s.stretch && distM(scenes[b], s) < 12) b++
+      s.trackHeading = a === b ? 0 : bearing(scenes[a], scenes[b])
+      s.heading = s.sunHeading ?? s.trackHeading
+    })
+    return scenes
+  })().catch((e) => { tourCache.delete(no); throw e }))
+  return tourCache.get(no)
+}
+const PAD = 0.004   // degrees, about 300–450 m: a tour this close to a box counts as in it
+/** The published tours whose extent touches a box [w, s, e, n], nearest its middle first, at most `max`. */
+export function toursIn(manifest, [w, s, e, n], max = 16) {
+  const cx = (w + e) / 2, cy = (s + n) / 2
+  return manifest.tours.filter((t) => t.bbox[0] - PAD < e && t.bbox[2] + PAD > w && t.bbox[1] - PAD < n && t.bbox[3] + PAD > s)
+    .map((t) => ({ t, d: Math.hypot(Math.max(t.bbox[0] - cx, 0, cx - t.bbox[2]), Math.max(t.bbox[1] - cy, 0, cy - t.bbox[3])) }))
+    .sort((a, b) => a.d - b.d || b.t.year - a.t.year).slice(0, max).map((x) => x.t)
+}
+/** Photos of several tours as one list, tours in number order (photos keep their order within a tour). */
+export async function loadTours(nos) {
+  const lists = await Promise.all([...new Set(nos)].sort((a, b) => a - b).map((no) => loadTour(no).catch(() => [])))
+  return lists.flat()
 }
 /** One entry per stretch that has photos: { k, own: its photos in order }. */
 export function byStretch(scenes) {

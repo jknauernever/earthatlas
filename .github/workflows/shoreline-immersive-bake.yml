@@ -1,0 +1,74 @@
+# Photo index for /shoreline's Immersive Shoreline View (src/shoreline/waterView): every EarthViews 360° photo's
+# position, time, stretch, and its orientation measured from the picture (scripts/shoreline/earthviews-orient.mjs),
+# published to Blob `shoreline/immersive/` (scripts/shoreline/earthviews-upload.mjs). No commit or Vercel build. A run
+# that fails or is refused by the uploader's gates leaves the previous index serving.
+#
+# The whole tour is 18,530 photos: about 111,000 small image fetches (~3 GB) from EarthViews' public bucket.
+#
+# Run by hand only: Actions → shoreline-immersive-bake → Run workflow. Not scheduled: the survey is re-flown every two
+# years (Washington SB 5104). "only" prepares just those photos as a check; such a run is a sample and is never uploaded.
+# No keys or quotas at the source. Secrets: CRON_SECRET (one-file upload passes from
+# api/cron/shoreline-immersive-upload-token.js).
+name: shoreline-immersive-bake
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Only these photos, comma-separated ids or from-to ranges (a check; never uploaded). Empty = the whole tour'
+        type: string
+        default: ''
+      concurrency:
+        description: 'Photos fetched at once'
+        type: string
+        default: '8'
+      dry_run:
+        description: 'Prepare and run the gates; upload nothing'
+        type: boolean
+        default: true
+
+concurrency:
+  group: shoreline-immersive-bake
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      IMMERSIVE_TOKEN_URL: https://earthatlas.org/api/cron/shoreline-immersive-upload-token
+      ONLY: ${{ inputs.only }}
+      POOL: ${{ inputs.concurrency }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Prepare the photos
+        run: |
+          if [ -n "$ONLY" ]; then set -- --only "$ONLY"; else set -- --all; fi
+          node scripts/shoreline/earthviews-orient.mjs "$@" --out bake-out --no-cache --concurrency "$POOL"
+          ls -la bake-out
+
+      - name: Keep the index and the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: shoreline-immersive
+          path: bake-out
+          retention-days: 30
+
+      # With "only", the gates still run (as a dry run) so the refusal of a sample is seen in the log.
+      - name: Check the gates
+        if: ${{ inputs.only != '' || inputs.dry_run }}
+        continue-on-error: ${{ inputs.only != '' }}
+        run: node scripts/shoreline/earthviews-upload.mjs --dir bake-out --dry-run
+      - name: Publish
+        if: ${{ inputs.only == '' && !inputs.dry_run }}
+        run: node scripts/shoreline/earthviews-upload.mjs --dir bake-out

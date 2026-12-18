@@ -59,7 +59,7 @@ export const SHOREFORM_GROUPS = {
 }
 export const SHOREFORM_GROUP_ORDER = ['feeder', 'transport', 'barrier', 'pocket', 'embayment', 'rocky', 'artificial']
 // PIAT_shoreforms code → group (labels and descriptions for popups live with the popups)
-const SHOREFORM_GROUP_OF = {
+export const SHOREFORM_GROUP_OF = {
   FBE: 'feeder', FB: 'feeder', HFBE: 'feeder', HFB: 'feeder', PFB: 'feeder', TZ: 'transport', BAB: 'barrier',
   'Embayments - Estuary': 'embayment', 'Embayments - Lagoon': 'embayment', 'Pocket Beach': 'pocket', 'Rocky Shoreline': 'rocky', ART: 'artificial',
 }

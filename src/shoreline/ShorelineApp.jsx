@@ -53,12 +53,19 @@ import { CollectionRow } from '../collections/CollectionRows.jsx'
 import EditMapBar from '../collections/EditMapBar.jsx'
 // All editing lives in one dialog (collections, entries, the importer, the panel's datasets); loaded when opened
 const EditDialog = lazy(() => import('../collections/EditDialog.jsx'))
+// PROTOTYPE (localhost, ?wv=<sceneid>): EarthViews' boat-level 360° scenes with Friends' layers drawn in (src/shoreline/waterView)
+const WaterView = lazy(() => import('./waterView/WaterView.jsx'))
+import { useScenes, useImmersiveTrack, bestScene, ivLinkHtml, withIvLink, trackHit, IV_HUE, IV_HIT_LAYER, IV_STRETCH_LAYER } from './waterView/track.js'
+import { EV } from './waterView/earthviews.js'
+import { useEcologySurvey, EcologySurveyRow, readEcoUrl, writeEcoUrl, ecoHit, ecoPick, ecoTipHtml, ecoCardHtml, ECO_LAYER, ECO_OVERVIEW_LAYER, ECO_SOURCES_SECTION } from './ecologySurvey.jsx'
+const WV_HIT_LAYER = 'wv-pts'
+const IV_ICON = <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke={IV_HUE} strokeWidth="2" /><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke={IV_HUE} strokeWidth="1.6" /><path d="M3 12h18" stroke={IV_HUE} strokeWidth="1.6" /></svg>
 import { useCollectionEditing } from '../collections/useCollectionEditing.js'
 import {
   useCollections, addCollectionLayers, raiseCollectionLayers, collectionHit, expandCluster, collectionTipHtml, openEntryPopup,
   readCollectionUrl, writeCollectionUrl, COLLECTION_LAYERS, mixPanelRows,
 } from '../collections/collections.js'
-import { fetchParcelDetail, loadFriendsProjects, buildPropertyPopupHtml, mountPropertyPopup, parcelBbox } from './propertyPopup.js'
+import { fetchParcelDetail, loadFriendsProjects, buildPropertyPopupHtml, mountPropertyPopup, parcelBbox, parcelAddress } from './propertyPopup.js'
 import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
 import styles from './ShorelineApp.module.css'
@@ -89,7 +96,7 @@ function readUrlState() {
     bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'),
     off: new Set((sp.get('off') || '').split(',').filter((id) => ALL_IDS.includes(id))),
     fc: FISH_MODES.has(sp.get('fc')) ? sp.get('fc') : DEFAULT_FISH_MODE,
-    col: readCollectionUrl(sp),
+    col: readCollectionUrl(sp), wv: sp.get('wv'), iv: sp.get('iv') === '1', eco: readEcoUrl(sp),
   }
 }
 function writeUrlQuery(qs) {
@@ -203,15 +210,54 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   const [colOff, setColOff] = useState(initial.col.off)
   const [openEntry, setOpenEntry] = useState(initial.col.entry)
   const entryLinkRef = useRef(null)
+  // The Immersive Shoreline View and the WA Ecology layer are on /friends-staging only (Josh 2026-12-18): on /shoreline
+  // their rows, popup link and URL flags (wv, iv, eco) do nothing and none of their data is fetched.
+  const preview = staging
+  const [wvScene, setWvScene] = useState(preview ? initial.wv ?? null : null)   // the immersive view's open scene; null = closed
+  // ─── Immersive Shoreline View on the map: its track layer (a panel row, off to start) and the link on popups ───
+  const [ivOn, setIvOn] = useState(preview && initial.iv)
+  // ─── WA Ecology Shoreline Modifications (prototype; Ecology's survey, apart from Friends' layers) ───
+  const [ecoOn, setEcoOn] = useState(preview && initial.eco.on)
+  const [ecoOff, setEcoOff] = useState(initial.eco.off)
+  useEcologySurvey(mapRef, { on: ecoOn && mapReady, off: ecoOff, styleLoads })
+  const ivScenes = useScenes(preview)
+  const ivStart = useRef({ scene: preview ? initial.wv : null, target: null })   // where the view opens: the photo, and the spot to face
+  const ivBack = useRef(null)   // the map's framing before the view opened, put back when it closes
+  const openImmersive = (scene, target = null) => {
+    const map = mapRef.current
+    popupRef.current?.remove()
+    if (map) ivBack.current = { center: map.getCenter(), zoom: map.getZoom() }
+    ivStart.current = { scene, target }; setWvScene(scene)
+  }
+  const closeImmersive = () => { setWvScene(null); const b = ivBack.current; ivBack.current = null; if (b) setTimeout(() => mapRef.current?.jumpTo({ ...b, padding: { top: 0, right: 0, bottom: 0, left: 0 } }), 0) }
+  useImmersiveTrack(mapRef, { on: ivOn && wvScene == null && mapReady, scenes: ivScenes, styleLoads })
+  // The link for a spot, or '' when no photo shows it
+  const ivLinkAt = (lngLat) => ivLinkHtml(bestScene(ivScenes, (data?.geology?.features || []).flatMap((f) => (f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiLineString' ? f.geometry.coordinates : [])), lngLat.lng, lngLat.lat))
+  useEffect(() => {
+    const onClick = (e) => {
+      const a = e.target.closest?.('[data-iv]')
+      if (!a) return
+      e.preventDefault()
+      const [scene, lng, lat] = a.dataset.iv.split('|').map(Number)
+      openImmersive(scene, { lng, lat })
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // ─── Popups (SSE FeaturePopup): a pin opens its card; a line or area with others within reach offers "What's here" ───
+  // A feature's card (also shown inside the water-view prototype's panel). hit: { row, props }
+  const featureCardHtml = (hit) => {
+    const n = nodeOfLeaf(treeRef.current, hit.row)
+    return buildFriendsPopup(hit.sse || sseLayerId(hit.row), hit.props, { fishMode: fishModeRef.current, related: false, detailsExpanded: true,
+      layerName: renamed(n), photos: n?.media || [], autoPhotos: n?.style.autoPhotos !== false })  // /shoreline (Josh 2026-11-09): no "Related content from Friends"; "All details" starts open
+  }
   const openFeature = (hit, lngLat) => {
     const map = mapRef.current
     if (!map) return
     if (hit.row === 'parcels') return openParcel(hit.fid, lngLat)
-    const n = nodeOfLeaf(treeRef.current, hit.row)
-    const html = () => buildFriendsPopup(hit.sse, hit.props, { fishMode: fishModeRef.current, related: false, detailsExpanded: true,
-      layerName: renamed(n), photos: n?.media || [], autoPhotos: n?.style.autoPhotos !== false })  // /shoreline (Josh 2026-11-09): no "Related content from Friends"; "All details" starts open
+    const link = ivLinkAt(lngLat), html = () => withIvLink(featureCardHtml(hit), link)
     popupRef.current?.remove()
     const popup = new mapboxgl.Popup({ maxWidth: '360px', offset: 10 }).setLngLat(lngLat).setHTML(html()).addTo(map)
     preloadFriendsContent().then(() => { if (popup.isOpen()) popup.setHTML(html()) })
@@ -248,9 +294,19 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     Promise.all([fetchParcelDetail(fid), loadFriendsProjects(), preloadFriendsContent()]).then(([rec, projects]) => {
       if (!popup.isOpen()) return
       if (!rec) { popup.setHTML('<div class="fp"><div class="fp-body"><div class="fp-sub">This property’s report did not load. Click it again to retry.</div></div></div>'); return }
-      popup.setHTML(buildPropertyPopupHtml(fid, rec, [lngLat.lng, lngLat.lat], projects))
+      popup.setHTML(withIvLink(buildPropertyPopupHtml(fid, rec, [lngLat.lng, lngLat.lat], projects), ivLinkAt(lngLat)))
       unmount = mountPropertyPopup(popup.getElement(), { at: [lngLat.lng, lngLat.lat], bbox, fid })
     })
+  }
+  // The same report for the immersive view's own card (the map popup would sit under the photo): { html, mount }
+  const parcelReport = async (fid, at) => {
+    const map = mapRef.current
+    popupRef.current?.remove()
+    ctlRef.current?.setSelected(fid)
+    const bbox = parcelBbox(map.querySourceFeatures('sl-parcels', { sourceLayer: 'parcels', filter: ['==', ['get', 'fid'], Number(fid)] }))
+    const [rec, projects] = await Promise.all([fetchParcelDetail(fid), loadFriendsProjects(), preloadFriendsContent()])
+    if (!rec) return { html: '<div class="fp"><div class="fp-body"><div class="fp-sub">This property’s report did not load. Click it again to retry.</div></div></div>' }
+    return { html: buildPropertyPopupHtml(fid, rec, [at.lng, at.lat], projects), mount: (root) => mountPropertyPopup(root, { at: [at.lng, at.lat], bbox, fid }) }
   }
   // Search: an address inside a parcel opens that parcel's report once the map has flown there (decision 5)
   const onSearch = (r) => {
@@ -266,11 +322,42 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   clickRef.current = (e) => {
     const map = mapRef.current
     // Collections sit on top: a pin opens its entry, a cluster zooms in
+    // Inside the immersive view, a dot on its inset track is WaterView's own; a stretch marker zooms in (track.js)
+    for (const id of [WV_HIT_LAYER, IV_STRETCH_LAYER]) if (map.getLayer(id) && map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: [id] }).length) return
     const ch = collectionHit(map, e.point)
     if (ch?.cluster) { popupRef.current?.remove(); return expandCluster(map, ch.cluster) }
     if (ch?.entryId) return openCollectionEntry(ch.entryId)
     const hits = hitsAt(map, e.point, fishModeRef.current)
     popupRef.current?.remove()
+    // The immersive track's photo dot and Ecology's survey line are things at this spot too. Alone, each opens directly;
+    // with anything else there (a dock pin beside the track, Friends' shoreline under Ecology's), the "things at this
+    // spot" card lists them all so the choice is the user's (Josh 2026-12-18).
+    const dot = trackHit(map, e.point), eco = ecoHit(map, e.point)
+    if (dot || eco) {
+      const openExtra = (x) => {
+        if (x.kind === 'iv') return openImmersive(x.id)
+        const popup = new mapboxgl.Popup({ maxWidth: '360px', offset: 10 }).setLngLat(e.lngLat).setHTML(withIvLink(ecoCardHtml(x.feat), ivLinkAt(e.lngLat))).addTo(map)
+        popupRef.current = keepPopupOnMap(popup)
+      }
+      const t = treeRef.current, pinHits = hits.filter((h) => h.pin).sort((a, b) => a.dist - b.dist)
+      // A photo dot is a deliberate target, so the property that happens to lie under it is left out of the list
+      const others = pinHits.length ? pinHits : hits.filter((h) => !(dot && h.row === 'parcels'))
+      const picks = [
+        ...(dot ? [{ kind: 'iv', id: dot.id, swatch: swatchHtml('line', IV_HUE, IV_HUE), layerName: 'Immersive Shoreline View', title: `360° photo from the water, ${dot.year}` }] : []),
+        ...(eco ? [{ kind: 'eco', feat: eco, swatch: swatchHtml('line', ecoPick(eco).color, ecoPick(eco).color), layerName: ecoPick(eco).layerName, title: ecoPick(eco).title }] : []),
+        ...others.map((h) => ({ kind: 'hit', h, swatch: rowSwatch(h.row, nodeOfLeaf(t, h.row)), layerName: h.row === 'parcels' ? nodeOfLeaf(t, 'parcels').name : renamed(nodeOfLeaf(t, h.row)) || POPUP_LAYERS[h.sse].name, title: h.title,
+          titleHtml: h.row === 'fish' ? fishUseLinesHtml(fishUseEntries(h.props, fishCodesForMode(fishModeRef.current))) : undefined })),
+      ]
+      const pick = (x) => (x.kind === 'hit' ? openFeature(x.h, e.lngLat) : openExtra(x))
+      if (picks.length === 1) return pick(picks[0])
+      const popup = new mapboxgl.Popup({ maxWidth: '320px', offset: 10 }).setLngLat(e.lngLat).setHTML(buildChooserCard(picks)).addTo(map)
+      popup.getElement().addEventListener('click', (ev) => {
+        const b = ev.target.closest?.('[data-fp-pick]')
+        if (b) pick(picks[Number(b.dataset.fpPick)])
+      })
+      popupRef.current = keepPopupOnMap(popup)
+      return
+    }
     if (!hits.length) return
     // Pins open directly: the one nearest the cursor, so stacked pins (a dock beside a shoreform pin) are each reachable
     const pins = hits.filter((h) => h.pin).sort((a, b) => a.dist - b.dist)
@@ -320,15 +407,27 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     map.on('click', (e) => clickRef.current?.(e))
     // Hover card (SSE's hover label): "Layer · title", or the fish line's species and levels
     const offTip = installHoverTip(map, {
-      layers: [...COLLECTION_LAYERS, ...CLICK_LAYERS, 'sl-parcels-fill'],
+      layers: [IV_HIT_LAYER, IV_STRETCH_LAYER, ECO_LAYER, ECO_OVERVIEW_LAYER, ...COLLECTION_LAYERS, ...CLICK_LAYERS, 'sl-parcels-fill'],
       html: (feats) => {
+        const st = feats.find((x) => x.layer.id === IV_STRETCH_LAYER)
+        if (st) return `<div class="${styles.tip}"><b>Immersive Shoreline View</b><div>${escapeHtml(st.properties.label)} taken ${escapeHtml(st.properties.day)}</div><div>Click to zoom in</div></div>`
+        const iv = feats.find((x) => x.layer.id === IV_HIT_LAYER)
+        if (iv) return `<div class="${styles.tip}"><b>Immersive Shoreline View</b><div>360° photo taken in ${escapeHtml(String(iv.properties.year))}</div><div>Click to look around from here</div></div>`
         const cf = feats.find((x) => COLLECTION_LAYERS.includes(x.layer.id))
         if (cf) return collectionTipHtml(colTreeRef.current, cf, styles.tip)
         const f = feats.find((x) => rowOfLayer(x.layer.id))
+        const ef = feats.find((x) => x.layer.id === ECO_LAYER || x.layer.id === ECO_OVERVIEW_LAYER)
+        if (ef && !(f && feats.indexOf(f) < feats.indexOf(ef))) return ecoTipHtml(ef, styles.tip)
         if (!f) {
           // Nothing else here: the property under the pointer (its report opens on click)
           const pc = feats.find((x) => x.layer.id === 'sl-parcels-fill')
-          return pc ? `<div class="${styles.tip}"><b>${escapeHtml(nodeOfLeaf(treeRef.current, 'parcels').name)}</b> · Parcel ${escapeHtml(pc.properties.PIN)}<div>Click for its property report</div></div>` : null
+          if (!pc) return null
+          // The street address leads (Josh 2026-12-17); the parcel number leads only where the county has no address.
+          // The address comes from the parcel's detail shard, so the first hover fills in when it arrives.
+          const fid = pc.properties.fid, layer = escapeHtml(nodeOfLeaf(treeRef.current, 'parcels').name), pin = escapeHtml(pc.properties.PIN)
+          const inner = (addr) => (addr ? `<b>${escapeHtml(addr)}</b><div>${layer} · Parcel ${pin}</div>` : `<b>${layer}</b> · Parcel ${pin}`) + '<div>Click for its property report</div>'
+          const addr = parcelAddress(fid, (id, a) => { document.querySelectorAll(`[data-parcel-tip="${id}"]`).forEach((el) => { el.innerHTML = inner(a) }) })
+          return `<div class="${styles.tip}" data-parcel-tip="${fid}">${inner(addr)}</div>`
         }
         const row = rowOfLayer(f.layer.id), sse = sseLayerId(row)
         if (row === 'fish') return `<div class="${styles.tip}">${fishUseLinesHtml(fishUseEntries(f.properties), fishCodesForMode(fishModeRef.current))}</div>`
@@ -395,10 +494,13 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     if (off.size) sp.set('off', ALL_IDS.filter((id) => off.has(id)).join(','))
     if (fishMode !== DEFAULT_FISH_MODE) sp.set('fc', fishMode)
     writeCollectionUrl(sp, { off: colOff, entry: openEntry })
+    if (wvScene != null) sp.set('wv', String(wvScene))
+    if (ivOn) sp.set('iv', '1')
+    writeEcoUrl(sp, ecoOn, ecoOff)
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, off, fishMode, mapReady, colOff, openEntry])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, off, fishMode, mapReady, colOff, openEntry, wvScene, ivOn, ecoOn, ecoOff])
 
   useEffect(() => {
     const prev = document.title
@@ -489,8 +591,15 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
             onClose={() => setEditOpen(null)} />
         </Suspense>
       )}
-      <WelcomeBox defaultDismissed={!!initialCamera || !!initial.col.entry} />
+      <WelcomeBox defaultDismissed={!!initialCamera || !!initial.col.entry || (preview && initial.wv != null)} />
+      {wvScene != null && mapReady && (
+        <Suspense fallback={null}>
+          <WaterView mapRef={mapRef} styleLoads={styleLoads} data={data} start={ivStart.current.scene} target={ivStart.current.target} cardHtml={featureCardHtml} parcelColor={cfg.parcels} fishMode={fishMode} parcelReport={parcelReport} onScene={setWvScene} onClose={closeImmersive} />
+        </Suspense>
+      )}
 
+      {/* The immersive view covers the page; the left panel is put away (not unmounted) while it is open */}
+      <div style={{ display: wvScene != null ? 'none' : 'contents' }}>
       <MapSheet title="On the map" summary="San Juan County shorelines" className={`${p.panel} ${styles.panel}`} desktopCollapse="side">
         <div className={p.panelBody}>
           <div className={p.title}>On the map</div>
@@ -515,14 +624,21 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
                   legend={legendOf(n)} info={info(n)} />
               )
             })}
+            {preview && <EcologySurveyRow on={ecoOn} onToggle={() => setEcoOn((v) => !v)} off={ecoOff} zoom={zoom} link={ext}
+              onToggleType={(c) => setEcoOff((s) => { const x = new Set(s); x.has(c) ? x.delete(c) : x.add(c); return x })} />}
+            {preview && ivScenes && <DatasetRow look="list" storageKey="shoreline.immersive" name="Immersive Shoreline View" hue={IV_HUE} icon={IV_ICON}
+              sub={zoom < 14 ? 'zoom in to pick a photo' : null} on={ivOn} onToggle={() => setIvOn((v) => !v)}
+              legend={<LegendSwatchRow swatch={<span style={{ width: 10, height: 10, borderRadius: 5, background: '#fff', border: `2px solid ${IV_HUE}`, display: 'inline-block' }} />}>A 360° photo from the water. Click one to look around.</LegendSwatchRow>}
+              info={<>360° photos taken along the shore in 2024, with this map's shoreline data drawn into the picture. Click a point on the track to open the view there. Photos: {ext(EV.page + EV.tour, EV.credit)}, from the public shoreline survey Washington State law requires ({ext(EV.law, 'Senate Bill 5104, 2023')}).</>} />}
             <SeafloorRow site="shoreline" seafloor={seafloor} />
             {loadError && <div className={p.error}>{loadError}</div>}
           </div>
 
-          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={seafloor.available ? [...SHORELINE_SOURCES, seafloorSourcesSection(seafloor.index)] : SHORELINE_SOURCES} poweredBy
+          <SourcesFooter intro={SHORELINE_SOURCES_INTRO} sections={[...SHORELINE_SOURCES, ...(ecoOn ? [ECO_SOURCES_SECTION] : []), ...(seafloor.available ? [seafloorSourcesSection(seafloor.index)] : [])]} poweredBy
             reports={[{ href: '/shoreline/reports', label: 'Shoreline data by island' }]} />
         </div>
       </MapSheet>
+      </div>
     </div>
   )
 }

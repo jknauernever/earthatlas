@@ -59,6 +59,21 @@ export function fetchParcelDetail(fid) {
   return shards.get(n).then((s) => s?.[String(fid)] ?? null)
 }
 
+const addresses = new Map()   // fid → street address, or null when the county has no address point for the parcel
+const asked = new Set()
+/**
+ * A parcel's street address for labels (the map's hover card): the address when known, null when the county has none,
+ * undefined while its detail shard is still loading (onLoad(fid, address) is then called once it arrives).
+ */
+export function parcelAddress(fid, onLoad) {
+  if (addresses.has(fid)) return addresses.get(fid)
+  if (!asked.has(fid)) {
+    asked.add(fid)
+    fetchParcelDetail(fid).then((rec) => { const a = rec?.ad?.[0]?.FULLADDR || null; addresses.set(fid, a); onLoad?.(fid, a) })
+  }
+  return undefined
+}
+
 let projects = null
 /** Friends' projects (public/shoreline-data/friends-projects.geojson): data for the inland card only, not on the map. */
 export function loadFriendsProjects() {

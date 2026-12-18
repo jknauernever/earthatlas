@@ -1,0 +1,44 @@
+# Catalog of EarthViews' Puget Sound photo tours for the Immersive Shoreline View (src/shoreline/waterView): one row per
+# tour with its name, dates, extent and photo count (scripts/shoreline/earthviews-catalog.mjs). About 350 tours, three
+# small requests each. The result is kept as a run artifact (catalog.json); nothing is uploaded or committed.
+#
+# Run by hand only: Actions → shoreline-immersive-catalog → Run workflow. Not scheduled: tours are added as the survey is
+# re-flown every two years (Washington SB 5104). No keys, quotas or secrets.
+name: shoreline-immersive-catalog
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Only the first N tours (a check). Empty = every tour'
+        type: string
+        default: ''
+
+concurrency:
+  group: shoreline-immersive-catalog
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: List the tours
+        run: |
+          if [ -n "$LIMIT" ]; then set -- --limit "$LIMIT"; else set -- --all; fi
+          node scripts/shoreline/earthviews-catalog.mjs "$@" --check-tiles --out catalog-out
+      - name: Keep the catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: shoreline-immersive-catalog
+          path: catalog-out
+          retention-days: 90

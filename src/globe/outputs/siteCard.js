@@ -20,7 +20,7 @@ export function createSiteCard(onChange) {
   /** The laid-out popup for a reading card, or null when the card has no website HTML. `ready` once it can paint. */
   function of(f) {
     const sec = f?.reading ? f.sections?.[0] : null
-    const WIDTH = f?.popup ? NARROW : WIDE
+    const WIDTH = f?.popup ? (f.popupWide ? 460 : NARROW) : WIDE      // 460: the website's width for a facility card
     const html = f?.reading ? f.popup || sec?.html : null      // a whole popup (/inmotion) or the item's own (/shoreline)
     if (!html) { drop(); return null }
     if (site?.id === f.id) return site
@@ -34,7 +34,7 @@ export function createSiteCard(onChange) {
     root.innerHTML = html
     host.appendChild(root); document.body.appendChild(host)
     let off = null
-    try { off = sec?.mount?.(root) } catch { /* the card still shows without its tabs wired */ }
+    try { off = (f.mount || sec?.mount)?.(root, () => onChange?.()) } catch { /* the card still shows without its tabs wired */ }
     const mine = site = { id: f.id, k: PICTURE / WIDTH, host, root, off, layer: null, els: [], get ready() { return !!this.layer } }
     import('../../lib/clipDomLayer.js')
       .then((m) => { if (site === mine) { mine.layer = m.createDomLayer(host, '.ea-vr-card'); onChange?.() } })

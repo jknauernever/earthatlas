@@ -38,7 +38,7 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
     const L = await lib()
     if (!L) return []
     const out = []
-    const push = (def, sec, links) => { if (sec) out.push({ layer: curName, head: sec.head, big: sec.big, alt: sec.alt, meta: sec.meta, links: links || (sec.link ? [sec.link] : [src(def)]) }) }
+    const push = (def, sec, links) => { if (sec) out.push({ layer: curName, head: sec.head, big: sec.big, alt: sec.alt, meta: sec.meta, ai: sec.ai, cardHtml: sec.cardHtml, fill: sec.fill, links: links || (sec.link ? [sec.link] : [src(def)]) }) }
     const hit = riders?.near(lon, lat, reachDeg) || null
     let curName = ''
     for (const layer of catalog) {
@@ -81,12 +81,21 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
           continue
         }
         if (layer.id === 'emissions') {
-          const f = mapbox.traceNear?.(lon, lat, reachDeg)
-          if (f) {
-            const tonnes = f.value >= 1e6 ? `${(f.value / 1e6).toFixed(2)} million tonnes` : `${Math.round(f.value).toLocaleString()} tonnes`
-            push(def, { head: f.name || L.trace.subsectorWord(f.sub || ''), big: `${tonnes} CO₂e`, alt: `in ${L.trace.monthWord(f.month)}`,
-              meta: `${L.trace.sectorStyle(f.sec).label}${f.sub ? `: ${L.trace.subsectorWord(f.sub)}` : ''}. Climate TRACE's estimate for this site for the month, all greenhouse gases combined.` },
-            [{ href: 'https://climatetrace.org/', label: 'Source: Climate TRACE ↗' }])
+          // /inmotion's own facility card (traceCard.js): header and chart at once, the rest once its record loads
+          const ev = await mapbox.traceEvent?.(lon, lat, reachDeg)
+          if (ev) {
+            const p = def.popupEvent(ev)
+            const card = await import('../../systems/traceCard.js')
+            const bodyId = (p.cardHtml.match(/id="(trace-card-[^"]+)"/) || [])[1]
+            push(def, { ...p, fill: (root, changed) => card.traceCardBody(ev).then((res) => {
+              const el = bodyId && root.querySelector(`[id="${bodyId}"]`)
+              if (!el) return
+              if (!res) { el.innerHTML = ''; changed(); return }
+              el.innerHTML = res.body
+              const rest = el.closest('[data-trace-card]')?.querySelector('[data-trace-rest]'); if (rest) rest.innerHTML = res.rest
+              const ident = el.closest('[data-trace-card]')?.querySelector('[data-trace-ident]'); if (ident) ident.innerHTML = res.ident
+              changed()
+            }).catch(() => {}) }, [{ href: 'https://climatetrace.org/', label: 'Source: Climate TRACE ↗' }])
           }
           continue
         }
@@ -156,7 +165,9 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
     const first = sections[0].links?.[0]
     return {
       id: `reading:${lon.toFixed(3)},${lat.toFixed(3)}`, reading: true, sections,
-      popup: popupHtml(sections, where),          // /inmotion's popup, for the headset's card and the dome's tag
+      // /inmotion's popup itself, for the page's card, the headset's card and the dome's tag
+      popup: popupHtml(sections, where), popupWide: sections.some((x) => x.cardHtml),
+      mount: (root, changed = () => {}) => { let live = true; fillPopup(root, sections, lon, lat, () => { if (live) changed() }); return () => { live = false } },
       geometry: { type: 'Point', coordinates: [lon, lat] },
       properties: {
         label: sections[0].head, value: null, color: '#93c5fd',
@@ -174,12 +185,41 @@ export function createReadout({ catalog, isOn, player, flow, points, riders, gro
 // same few lines are repeated here with the website's stylesheet. Keep the two alike.
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 function popupHtml(sections, where) {
-  const one = (p) => `<div class="${popupCss.popupSection}">` +
+  const wide = sections.some((p) => p.cardHtml)
+  const one = (p) => p.cardHtml ? `<div class="${popupCss.popupSection}">${p.cardHtml}</div>` : `<div class="${popupCss.popupSection}">` +
     `<div class="${popupCss.popupHead}">${esc(p.head)}</div>` +
     `<div class="${popupCss.popupSpeed}">${esc(p.big)}${p.alt ? ` <span>(${esc(p.alt)})</span>` : ''}</div>` +
     (p.meta ? `<div class="${popupCss.popupMeta}">${esc(p.meta)}</div>` : '') +
-    (p.links?.length ? `<div class="${popupCss.popupMeta}">${p.links.map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join(' · ')}</div>` : '') +
+    (p.links?.length ? `<div class="${popupCss.popupMeta}">${p.links.map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join(' · ')}</div>` : '') +
     '</div>'
+  // as on the website: a facility card carries its own sourced context, every other popup gets the AI paragraph
   return `<div class="${popupCss.popup}" style="max-height:none;overflow:visible">${sections.map(one).join('')}` +
+    (wide ? '' : `<div class="${popupCss.popupAnalysis}" data-sys-ai>Adding context…</div>`) +
     `<div class="${popupCss.popupSection}"><div class="${popupCss.popupMeta}">${esc(where)}</div></div></div>`
+}
+
+const b64url = (t) => btoa(unescape(encodeURIComponent(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const explained = new Map()          // the facts asked → the answer, so one popup shown on two screens asks once
+/** What arrives after the popup is on screen: a facility card's body, and the AI context paragraph (/api/systems-explain). */
+function fillPopup(root, sections, lon, lat, changed) {
+  for (const p of sections) p.fill?.(root, changed)
+  const el = root.querySelector('[data-sys-ai]')
+  if (!el) return
+  const lat2 = Math.round(lat * 100) / 100, lng2 = Math.round(lon * 100) / 100
+  const ask = async () => {
+    const mask = await import('../../systems/landMask.js')
+    const bits = mask.getLandMaskSync() || await mask.loadLandMask().then(() => mask.getLandMaskSync()).catch(() => null)
+    const facts = {
+      v: 1, mode: 'popup', time_utc: `${new Date(Math.floor(Date.now() / 3.6e6) * 3.6e6).toISOString().slice(0, 13)}:00Z`,
+      point: { label: `${Math.abs(lat2)}°${lat2 < 0 ? 'S' : 'N'}, ${Math.abs(lng2)}°${lng2 < 0 ? 'W' : 'E'}`, lat: lat2, lng: lng2,
+        surface: bits && !mask.isLand(bits, lon, lat) ? 'open water (from basemap water polygons)' : 'land or nearshore' },
+      layers: sections.map((p) => ({ what: p.head, value: `${p.big} (${p.alt})`, detail: p.ai || p.meta })),
+    }
+    const key = b64url(JSON.stringify(facts))
+    if (!explained.has(key)) explained.set(key, fetch(`/api/systems-explain?v=3&f=${key}`).then(async (r) => { const j = await r.json().catch(() => ({})); return r.ok && j.text ? j.text : null }).catch(() => null))
+    const [text, fmt] = await Promise.all([explained.get(key), import('../../systems/aiFormat.js')])
+    if (text) { el.innerHTML = fmt.formatAiText(text, { headers: false }); el.classList.add(popupCss.popupAnalysisDone) } else el.remove()
+    changed()
+  }
+  ask().catch(() => { el.remove(); changed() })
 }

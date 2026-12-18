@@ -374,6 +374,45 @@ function mapboxPainter(styleId) {
         }
         return best
       }
+      /** The same facility as /inmotion's click hands its card (traceFacilitiesOverlay.eventFor): series, twins, neighbors. */
+      paint.traceEvent = async (lon, lat, reachDeg) => {
+        if (gone || shownMonth < 0 || !map.getLayer('ea-trace') || map.getLayoutProperty('ea-trace', 'visibility') === 'none') return null
+        const { nearbyOf } = await import('../../systems/traceCard.js')
+        // the map holds only the sources of the place it last drew: draw the clicked place before asking
+        if (!whole) {
+          busy = true
+          try {
+            map.jumpTo({ center: [lon, lat], zoom: Math.min(8, Math.max(3, Math.log2(4 / Math.max(0.02, reachDeg)))), bearing: 0, pitch: 0 })
+            const t0 = performance.now()
+            await new Promise((res) => { const look = setInterval(() => { const now = performance.now(); if ((now - t0 > 200 && map.isSourceLoaded('ea-trace')) || now - t0 > 3000) { clearInterval(look); res() } }, 80) })
+          } finally { busy = false }
+        }
+        const n = months.length, items = new Map(), cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180))
+        for (const f of map.querySourceFeatures('ea-trace', { sourceLayer: 'facilities' })) {
+          const p = f.properties
+          if (items.has(p.id)) continue
+          const vals = new Float32Array(n).fill(NaN), m = p.m ? String(p.m) : ''
+          for (let i = 0; i * 3 < m.length; i++) { const mi = (p.m0 || 0) + i; if (mi < n) vals[mi] = decodeMonth(m.slice(i * 3, i * 3 + 3)) }
+          const [lng, la] = f.geometry.coordinates
+          items.set(p.id, { id: p.id, n: p.n, sec: p.sec, sub: p.sub, c: p.c, at: p.at || null, b: !!p.b, y: p.y || 0, r: p.r, o: p.o || null, q: p.q || null, k: p.k || null, vals, lng, lat: la })
+        }
+        let it = null, bestD = reachDeg
+        for (const o of items.values()) {
+          const d = Math.hypot((((o.lng - lon + 540) % 360) - 180) * cos, o.lat - lat)
+          if (d <= bestD && o.vals[shownMonth] > 0) { bestD = d; it = o }
+        }
+        if (!it) return null
+        const { twins, nearby } = nearbyOf(it, [...items.values()])
+        const series = []
+        for (let i = 0; i < n; i++) {
+          let v = Number.isNaN(it.vals[i]) ? null : it.vals[i]
+          for (const tw of twins) { const x = tw.vals[i]; if (!Number.isNaN(x)) v = (v || 0) + x }
+          series.push(v)
+        }
+        return { ...it, vals: undefined, twins: twins.map(({ id, sub }) => ({ id, sub })), nearby, series, month: months[shownMonth], months, monthIdx: shownMonth,
+          value: series[shownMonth], clamped: false, latest: shownMonth === n - 1, fullYear: index.fullYear, measure: 'co2e_100yr',
+          measureTotal: index.measures?.co2e_100yr?.count ?? index.count, total: index.count, shards: index.shards, country: index.countries?.[it.c] || it.c }
+      }
       const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
       map.addLayer({ id: 'ea-trace', type: 'circle', source: 'ea-trace', 'source-layer': 'facilities', filter: ['>', yearly, 0],
         layout: { 'circle-sort-key': ['-', 0, yearly] },

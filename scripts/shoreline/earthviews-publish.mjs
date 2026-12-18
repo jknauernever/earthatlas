@@ -5,7 +5,8 @@
  *   tours/<tour>.json   one tour's photo index, as earthviews-orient.mjs wrote it
  *   overview.json       every published tour's track as simplified lines (the map layer when zoomed out)
  *   manifest.json       the list of published tours: number, name, dates, extent, photo count, share with a measured
- *                       heading, and `listed`, the photo count the catalog gave when it was prepared (the weekly
+ *                       heading, `filled`, the share whose heading is the direction of travel plus the camera's
+ *                       mount angle, and `listed`, the photo count the catalog gave when it was prepared (the weekly
  *                       check prepares a tour again when that changes). The site reads this first and then only the tours near the view, so a tour published
  *                       here shows up on the site with no code change. Also `held`: tours a gate refused.
  * Tours go up first and the manifest last, so a run that dies part-way leaves the previous manifest serving.
@@ -24,6 +25,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fillHeadings } from './earthviews-fill.mjs'
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : process.argv[i + 1] }
 const has = (name) => process.argv.includes(`--${name}`)
@@ -64,7 +66,7 @@ function simplify(pts, tol) {
 
 const ready = [], held = []
 for (const d of found) {
-  const text = fs.readFileSync(path.join(d, 'index.json'), 'utf8'), x = JSON.parse(text), report = JSON.parse(fs.readFileSync(path.join(d, 'report.json'), 'utf8'))
+  const x = JSON.parse(fs.readFileSync(path.join(d, 'index.json'), 'utf8')), report = JSON.parse(fs.readFileSync(path.join(d, 'report.json'), 'utf8'))
   const tour = x.tour, cat = catalog.get(tour), n = x.id?.length || 0
   const hold = (why) => { held.push({ tour, photos: cat?.photos ?? null, why }); console.log(`HELD ${tour}: ${why}`) }
   if (!tour || !SAFE.test(tour)) { hold('its name cannot be used as a file name'); continue }
@@ -84,10 +86,13 @@ for (const d of found) {
   const ts = x.t.filter((_, i) => x.q[i] !== 4).sort((a, b) => a - b), mid = ts[ts.length >> 1], day = (sec) => new Date(sec * 1000).toISOString().slice(0, 10)
   const no = Number(cat.service.replace(/^.*_/, ''))
   if (!Number.isInteger(no) || no < 1 || no > 20000) { hold(`no tour number in its layer name (${cat.service})`); continue }
+  // Photos with no sun heading take the direction of travel plus the camera's mount angle (earthviews-fill.mjs)
+  const fill = fillHeadings(x), kept = n - failed
+  const filled = kept ? Math.round((fill.filled / kept) * 100) / 100 : 0
   ready.push({
-    text, lines,
+    text: JSON.stringify(x), lines,
     // year: the middle photo's (a few tours carry a stray date at one end)
-    entry: { no, tour, listed: cat.photos, year: new Date(mid * 1000).getUTCFullYear(), from: day(ts[0]), to: day(ts[ts.length - 1]), photos: n - failed, stretches: x.stretches.length, good: report.total.good,
+    entry: { no, tour, listed: cat.photos, year: new Date(mid * 1000).getUTCFullYear(), from: day(ts[0]), to: day(ts[ts.length - 1]), photos: n - failed, stretches: x.stretches.length, good: report.total.good, filled,
       bbox: [w, s, e, nn].map((v) => Math.round(v * 1e5) / 1e5), sample: x.sample || undefined, file: `tours/${tour}.json` },
   })
 }

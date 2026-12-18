@@ -46,6 +46,7 @@ photo 14578). A bare number under 100,000 means tour 1014, the first one publish
 ## Heading quality
 
 Each photo carries `q`: 0 sun and its own horizon, 1 sun with a borrowed tilt, 2 taken from its two neighbors, 3 none
-(the viewer uses the direction of travel), 4 its images did not load. A white patch counts as the sun only when it sits
+(the viewer uses the direction of travel), 4 its images did not load, 5 the direction of travel plus the camera's
+mount angle, filled in at publish time from the measured photos near it (`scripts/shoreline/earthviews-fill.mjs`). A white patch counts as the sun only when it sits
 within 5° of the sun's true height for that time and place (1.5° with a horizon fit) and no second patch also fits.
 Overcast days, winter, and a sun under 10° give few measured headings. `report.json` has the counts per day and stretch.

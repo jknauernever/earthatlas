@@ -312,7 +312,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
     const t = e.target?.dataset?.tip
     const box = stageRef.current.getBoundingClientRect()
     const xy = [e.clientX - box.left, e.clientY - box.top], j = t || e.target?.dataset?.k != null || e.target?.dataset?.p != null ? null : jumpAt(xy)
-    setSpot(j ? { x: xy[0], y: xy[1], r: Math.max(9, Math.min(44, 1500 / j.g.dist)), to: j.to } : null)
+    setSpot(j ? (j.at ? { x: j.at.xy[0], y: j.at.xy[1], r: Math.max(9, Math.min(44, 1500 / j.at.dist)), to: j.to } : { x: xy[0], y: xy[1], r: Math.max(9, Math.min(44, 1500 / j.g.dist)), to: j.to }) : null)
     setTip(t ? { text: t, x: e.clientX - box.left, y: e.clientY - box.top } : null)
   }
   // A press that did not move is a click: on a shape it opens that feature's card, elsewhere it closes the card
@@ -449,14 +449,16 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   // The scene a click at this screen point would go to: the one in this stretch nearest the spot on the water
   const jumpAt = (xy) => {
     const g = scene && size.w ? groundAt(xy, view) : null
-    if (!g || g.dist > 250) return null
+    if (!g || g.dist > 600) return null
     let best = null
     scenes.forEach((x, i) => {
       if (x.year !== scene.year || i === idx) return
       const [e, n] = toLocal(scene, x.lng, x.lat), m = Math.hypot(e - g.e, n - g.n)
       if (m < g.dist * 0.8 && (!best || m < best.m)) best = { i, m }
     })
-    return { g, to: best ? best.i : null }
+    // Where that photo sits on screen: the ring is drawn there, so the view lands where the ring was
+    const at = best ? projectPoint(scene, scenes[best.i].lng, scenes[best.i].lat, 0, view) : null
+    return { g, to: best ? best.i : null, at: at && at.xy[0] > 0 && at.xy[0] < size.w && at.xy[1] > 0 && at.xy[1] < size.h ? at : null }
   }
 
   // Structure pins: the map's own pin on a short pole standing at the structure, nearest drawn last (on top)
@@ -617,10 +619,14 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
         </>}
       </div>
       <div className={s.taken} title={`This photo was taken on ${date}`} onPointerDown={(e) => e.stopPropagation()}>
-        <small>Photo taken</small><b>{scene.year}</b><span>{new Date(scene.ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
-        {otherYears.map((o) => (
-          <button key={o.year} type="button" className={s.yearBtn} onClick={() => { setPicked(null); setIdx(o.i) }} title={`The same spot as photographed in ${o.year}`}>See {o.year}</button>
-        ))}
+        <div className={s.years}>
+          <small>Photo taken</small>
+          {[{ year: scene.year, here: true }, ...otherYears].sort((p, q) => p.year - q.year).map((o) => (
+            <button key={o.year} type="button" className={`${s.yearBtn} ${o.here ? s.yearOn : ''}`} aria-pressed={!!o.here}
+              onClick={() => { if (!o.here) { setPicked(null); setIdx(o.i) } }} title={o.here ? `This photo was taken on ${date}` : `The same spot as photographed in ${o.year}`}>{o.year}</button>
+          ))}
+        </div>
+        <span>{new Date(scene.ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</span>
       </div>
       <div className={s.insetFrame} style={{ width: inset.w, height: inset.h }} />
     </div>

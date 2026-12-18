@@ -370,7 +370,7 @@ export function groundAt([x, y], v) {
   const cx = (x - v.w / 2) / v.focal, cy = -(y - v.h / 2) / v.focal
   const c = Math.cos(v.pitch * RAD), s = Math.sin(v.pitch * RAD)
   const up = cy * c + s, fwd = -cy * s + c
-  if (up > -0.01) return null
+  if (up > -0.004) return null   // within a quarter degree of the horizon: no usable distance
   const t = v.camH / -up, th = Math.atan2(cx * t, fwd * t) + v.look * RAD, dist = Math.hypot(cx * t, fwd * t)
   return { e: Math.sin(th) * dist, n: Math.cos(th) * dist, dist }
 }

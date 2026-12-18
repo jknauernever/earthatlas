@@ -7,8 +7,9 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { EV, FACE_LEVELS, WV_LAYERS, tileUrl, sceneLink, byStretch, nearbyShapes, nearbyStructures, projectShapes, projectPoint, groundAt, toLocal, shoreSegments, behindLand, visibleShapes, groundDisc, fadeAt, offset, compassOf } from './earthviews.js'
 import { waterfrontParcels } from './parcels.js'
 import { loadScenes } from './track.js'
-import { pinDataUri } from '../../friends/habitatOverlay.js'
+import { pinDataUri, HABITAT_PINS } from '../../friends/habitatOverlay.js'
 import { fetchParcelDetail } from '../propertyPopup.js'
+import { PIN_SPECS } from '../shorelineLayers.js'
 import { levelCss } from './level.js'
 import s from './WaterView.module.css'
 
@@ -40,6 +41,15 @@ const Cube = memo(function Cube({ sceneId, sharp }) {
 
 const FOV_MIN = 28, FOV_MAX = 110   // degrees across the view; 28° is about as far as the sharpest tiles hold up
 const RANGES = [100, 150, 200, 300, 450, 600, 800]   // meters of shoreline data drawn; 300 to start
+// A line's outline in the photo: dark around a bright color, light around a dark one (rocky shoreline's slate gray
+// vanished into its dark outline over dark water).
+const casing = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 'rgba(15,23,42,0.75)'
+  const n = parseInt(m[1], 16), lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum < 0.45 ? 'rgba(255,255,255,0.9)' : 'rgba(15,23,42,0.75)'
+}
+// The map marks these lines with a pin along them (shorelineLayers.js LINE_PINS); in the photo the same pin sits on the line's label.
+const LINE_PIN = { geology: 'shoreform', armor: 'armor', fish: 'fish' }
 const SPIN = <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M12.5 11 A5.5 5.5 0 1 1 12.5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><path d="M13.5 8.5 L12.6 11.6 L9.6 10.6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 const INSET = { w: 300, h: 210 }   // the map window at the bottom left of the photo, CSS px
 const INSET_PHONE = { w: 132, h: 110 }, NARROW = 640   // below this width the layout is the phone one
@@ -341,10 +351,11 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
     const kept = []
     for (const sh of [...drawn].reverse()) {
       if (!sh.at || kept.length >= 8 || fadeAt(sh.dist, far) < 0.35) continue
-      const text = `${sh.title} · ${Math.round(sh.dist)} m`, w = text.length * 6.4 + 14
+      const pin = PIN_SPECS[LINE_PIN[sh.layer]] || HABITAT_PINS[sh.layer] || null
+      const text = `${sh.title} · ${Math.round(sh.dist)} m`, w = text.length * 6.4 + 14 + (pin ? 20 : 0)
       const box = { x: sh.at[0] - w / 2, y: sh.at[1] - 30, w, h: 20 }
       if (kept.some((k) => box.x < k.x + k.w && box.x + box.w > k.x && box.y < k.y + k.h && box.y + box.h > k.y)) continue
-      kept.push({ ...box, text, color: sh.color, key: sh.key, at: sh.at, fade: fadeAt(sh.dist, far) })
+      kept.push({ ...box, text, pin, color: sh.color, key: sh.key, at: sh.at, fade: fadeAt(sh.dist, far) })
     }
     return kept
   }, [drawn, far])
@@ -381,7 +392,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
       const to = scenes[idx + d]
       if (!to || to.stretch !== scene.stretch) return null
       const [e, n] = toLocal(scene, to.lng, to.lat), rel = Math.atan2(e, n) * 180 / Math.PI - lookNow, r = rel * Math.PI / 180
-      return { d, label, rel, x: size.w / 2 + Math.sin(r) * 62, y: size.h - (narrow ? inset.h + 96 : 112) - Math.cos(r) * 24, dist: Math.hypot(e, n) }
+      return { d, label, rel, x: size.w / 2 + Math.sin(r) * 62, y: size.h - (narrow ? inset.h + 120 : Math.max(210, size.h * 0.28)) - Math.cos(r) * 24, dist: Math.hypot(e, n) }
     }).filter(Boolean)
   }, [scenes, idx, scene, lookNow, size, narrow])
   // Up and Down go forward and back the way the view faces: forward is whichever neighbor lies ahead of the view
@@ -450,7 +461,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
               <path className={s.hit} d={sh.d} fill="none" stroke="transparent" strokeWidth="14" data-k={sh.key} data-tip={`${sh.title} · ${Math.round(sh.dist)} m away · click for details`} />
             </g>
             : <g key={sh.key}>
-              <path d={sh.d} fill="none" stroke={picked === String(sh.key) ? '#fff' : 'rgba(15,23,42,0.75)'} strokeWidth={picked === String(sh.key) ? 8 : 6} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={sh.d} fill="none" stroke={picked === String(sh.key) ? '#fff' : casing(sh.color)} strokeWidth={picked === String(sh.key) ? 8 : 6} strokeLinecap="round" strokeLinejoin="round" />
               <path d={sh.d} fill="none" stroke={sh.color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" data-k={sh.key} data-tip={`${sh.title} · ${Math.round(sh.dist)} m away · click for details`} />
               <path className={s.hit} d={sh.d} fill="none" stroke="transparent" strokeWidth="16" data-k={sh.key} data-tip={`${sh.title} · ${Math.round(sh.dist)} m away · click for details`} />
             </g>))}
@@ -459,7 +470,8 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
             <g key={l.key} className={s.label} data-k={l.key} opacity={l.fade}>
               <line x1={l.at[0]} y1={l.at[1]} x2={l.at[0]} y2={l.y + l.h} stroke="#fff" strokeWidth="1" />
               <rect x={l.x} y={l.y} width={l.w} height={l.h} rx="4" fill="rgba(15,23,42,0.85)" stroke={l.color} data-k={l.key} />
-              <text x={l.x + l.w / 2} y={l.y + 14} textAnchor="middle" data-k={l.key}>{l.text}</text>
+              {l.pin && <image href={pinDataUri(l.pin)} x={l.x + 3} y={l.y - 3} width="22" height="24" data-k={l.key} />}
+              <text x={l.x + (l.pin ? 20 : 0) + (l.w - (l.pin ? 20 : 0)) / 2} y={l.y + 14} textAnchor="middle" data-k={l.key}>{l.text}</text>
             </g>
           ))}
           {pins.map(({ st, j, foot, top }) => {
@@ -495,8 +507,8 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
           )}
           {moves.map((m) => (
             <g key={m.d} className={s.go} transform={`translate(${m.x} ${m.y}) scale(1 0.5) rotate(${m.rel})`}>
-              <path d="M-20 12 L0 -12 L20 12" fill="none" stroke="rgba(15,23,42,0.55)" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" />
-              <path className={s.goMark} d="M-20 12 L0 -12 L20 12" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+              <path className={s.goShade} d="M-20 12 L0 -12 L20 12" fill="none" stroke="rgba(15,23,42,0.55)" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+              <path className={s.goMark} d="M-20 12 L0 -12 L20 12" fill="none" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
               <circle r="30" fill="transparent" data-go={m.d} data-tip={`${m.label} · ${Math.round(m.dist)} m ${m.d > 0 ? 'ahead' : 'back'} along the boat's track`} />
             </g>
           ))}

@@ -172,27 +172,76 @@ function clipRing(cam) {
   }
   return out.length > 2 ? [out] : []
 }
+const LABEL_ALONG = { fdoc: 0.14, fish: 0.32, armor: 0.5, geology: 0.68, fpot: 0.86 }
 const path = (pts, close) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('') + (close ? 'Z' : '')
 
 /**
  * What to draw for one scene and view: [{ key, layer, title, color, area, d, dist, at }] nearest last.
- * d: SVG path; dist: meters to the shape's nearest point; at: that point on screen (null when out of view).
+ * d: SVG path; dist: meters to the shape's nearest point; at: where its label goes, on the part of it in view (or null).
  */
 export function projectShapes(shapes, scene, v, maxDist = 400) {
   const out = []
   shapes.forEach((sh, k) => {
     let d = '', dist = Infinity, nearest = null
+    const drawnRuns = []
     for (const part of sh.parts) {
       const local = part.map(([x, y]) => toLocal(scene, x, y))
       let any = false
       for (const [e, n] of local) { const m = Math.hypot(e, n); if (m <= maxDist) any = true; if (m < dist) { dist = m; nearest = [e, n] } }
       if (!any) continue
       const cam = local.map(([e, n]) => camSpace(e, n, v, sh.up || 0))
-      for (const run of sh.area ? clipRing(cam) : clipLine(cam)) d += path(run.map((p) => screen(p, v)), sh.area)
+      for (const run of sh.area ? clipRing(cam) : clipLine(cam)) { const pts = run.map((p) => screen(p, v)); d += path(pts, sh.area); drawnRuns.push(pts) }
     }
     if (!d) return
-    const c = camSpace(nearest[0], nearest[1], v, sh.up || 0), s = c[2] >= NEAR ? screen(c, v) : null
-    const at = s && s[0] > 8 && s[0] < v.w - 8 && s[1] > 8 && s[1] < v.h - 8 ? s : null
+    let at = null
+    // The label follows the view: it sits on the part of the shape that is on screen, not at the shape's nearest point
+    // (which is under the camera, out of view, whenever the boat is inside a kelp bed).
+    // Lines that share a shoreline (geology, armoring, fish, forage fish) would all be labeled at the same spot, so,
+    // like the map's pins (fish a third along, geology two thirds), each layer takes its own share of the way across.
+    const L = 60, T = 70, Rt = v.w - 60, B = v.h - (v.labelFloor ?? 150)
+    if (sh.area) {
+      // Widest stretch of the area along a level a little below its top edge in view: always inside the shape
+      let top = Infinity, bot = -Infinity
+      for (const r of drawnRuns) for (const [, y] of r) { top = Math.min(top, y); bot = Math.max(bot, y) }
+      top = Math.max(top, T); bot = Math.min(bot, B)
+      let best = null
+      if (bot - top > 6) for (const f of [0.3, 0.5, 0.7, 0.12]) {
+        const y = top + f * (bot - top), xs = []
+        for (const r of drawnRuns) for (let i = 0; i < r.length; i++) {
+          const [x0, y0] = r[i], [x1, y1] = r[(i + 1) % r.length]
+          if ((y0 > y) !== (y1 > y)) xs.push(x0 + (x1 - x0) * (y - y0) / (y1 - y0))
+        }
+        xs.sort((p, q) => p - q)
+        for (let i = 0; i + 1 < xs.length; i += 2) {
+          const x0 = Math.max(xs[i], L), x1 = Math.min(xs[i + 1], Rt)
+          if (x1 - x0 > 40 && (!best || x1 - x0 > best.w)) best = { w: x1 - x0, at: [(x0 + x1) / 2, y] }
+        }
+        if (best) break
+      }
+      at = best ? best.at : null
+    } else if (drawnRuns.length) {
+      const share = LABEL_ALONG[sh.layer] ?? 0.5
+      let lo = Infinity, hi = -Infinity
+      const span = (x, y) => { if (x >= L && x <= Rt && y > 8 && y < B) { lo = Math.min(lo, x); hi = Math.max(hi, x) } }
+      for (const r of drawnRuns) for (let i = 0; i < r.length; i++) {
+        span(r[i][0], r[i][1])
+        if (i) for (const ex of [L, Rt]) {   // where the line crosses the edges of the label area
+          const [x0, y0] = r[i - 1], [x1, y1] = r[i]
+          if ((x0 - ex) * (x1 - ex) < 0) span(ex, y0 + (y1 - y0) * (ex - x0) / (x1 - x0))
+        }
+      }
+      at = null
+      if (hi >= lo) {
+        const tx = hi - lo > 120 ? lo + share * (hi - lo) : (lo + hi) / 2; let best = null
+        for (const r of drawnRuns) for (let i = 1; i < r.length; i++) {
+          const [x0, y0] = r[i - 1], [x1, y1] = r[i]
+          if ((x0 - tx) * (x1 - tx) > 0 || x0 === x1) continue
+          const y = y0 + (y1 - y0) * (tx - x0) / (x1 - x0)
+          if (y > 8 && y < B && (!best || y > best[1])) best = [tx, y]   // the lowest crossing is the nearest stretch
+        }
+        at = best
+      }
+    }
     out.push({ key: sh.i ?? k, layer: sh.layer, title: sh.title, color: sh.color, area: sh.area, d, dist, at })
   })
   return out.sort((a, b) => b.dist - a.dist)

@@ -62,8 +62,12 @@
 .range b { color: #fff; }
 .tools button:hover:not(:disabled), .range button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
 .tools button:disabled, .range button:disabled { opacity: 0.4; cursor: default; }
+/* The move arrows rest faint on the water and come up to full strength under the pointer */
 .go { cursor: pointer; }
-.go:hover .goMark { stroke: #7dd3fc; }
+.goMark { stroke-opacity: 0.55; transition: stroke-opacity 120ms; }
+.goShade { stroke-opacity: 0.45; transition: stroke-opacity 120ms; }
+.go:hover .goMark { stroke: #7dd3fc; stroke-opacity: 1; }
+.go:hover .goShade { stroke-opacity: 1; }
 .stage { cursor: grab; }
 .stage:active { cursor: grabbing; }
 /* The shared card scrolls itself inside a map popup; here the panel card does the scrolling */

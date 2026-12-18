@@ -114,6 +114,7 @@ const row = (p) => [Math.cos(p.yaw * R), Math.sin(p.yaw * R), 1]
 const model = (m, p) => m[0] * Math.cos(p.yaw * R) + m[1] * Math.sin(p.yaw * R) + m[2]
 /** Robust fit of el = a·cos(yaw) + b·sin(yaw) + c: treelines and waterlines are outliers. */
 function fitHorizon(pts) {
+  if (pts.length < 3) return null   // no sea horizon found at all (fog, or land all round): nothing to fit
   let seed = 12345
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   let best = null
@@ -209,9 +210,13 @@ async function measure(s) {
   const id = s.sceneid, truth = sunAt(s.timestamp + 7 * 3600000, s.latitude, s.longitude)
   let faces
   try { faces = await loadFaces(id) } catch (e) { return { id, s, truth, failed: String(e.message || e) } }
-  let sun = sunInPano(faces)
-  if (sun && sun.px < 300) sun = null   // the sun is behind trees or a hill: too few pixels to place it
-  let fit = fitHorizon(horizonCandidates(faces))
+  // One unreadable photo must not end a run of thousands: it is recorded as failed and counted by the uploader's gate
+  let sun, fit
+  try {
+    sun = sunInPano(faces)
+    if (sun && sun.px < 300) sun = null   // the sun is behind trees or a hill: too few pixels to place it
+    fit = fitHorizon(horizonCandidates(faces))
+  } catch (e) { return { id, s, truth, failed: String(e.message || e) } }
   if (fit && (fit.inliers < 60 || (sun && Math.abs(elOf(mul(levelMatrix(fit.a, fit.b), sun.dir)) - truth.el) > 1.5))) fit = null
   return { id, s, truth, sun: sun && { dir: sun.dir }, fit }
 }

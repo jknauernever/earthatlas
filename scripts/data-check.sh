@@ -142,7 +142,6 @@ except Exception as e:
 for name, base, part in (
         ('Vercel', 'https://www.vercel-status.com', 'site hosting, API functions, Blob data files'),
         ('GitHub', 'https://www.githubstatus.com', 'Actions data imports'),
-        ('Neon', 'https://neonstatus.com', 'ships / whales / accounts databases'),
         ('Mapbox', 'https://status.mapbox.com', 'every map'),
         ('Fly.io', 'https://status.flyio.net', 'live AIS recorder')):
     try:
@@ -165,6 +164,31 @@ for name, base, part in (
             services.append(f'{name}: no open incidents')
     except Exception as e:
         services.append(f'{name}: status feed could not be read ({str(e)[:120]}) — see {base}')
+
+# Neon moved its status page to Status.io (Statuspage's summary.json now 404s); this is its public status API
+NEON_PART = 'ships / whales / accounts databases'
+NEON_STATUSIO_PAGE = '6878fc85709daa75be6c7e3c'  # page id from neonstatus.com's page source
+try:
+    r = json.loads(get(f'https://api.status.io/1.0/status/{NEON_STATUSIO_PAGE}')[1])['result']
+    found = []
+    for i in r.get('incidents', []):
+        parts = ', '.join(c.get('name', '?') for c in i.get('components_affected', [])) or 'parts not listed'
+        found.append(f'incident "{i.get("name", "?")}" (since {(i.get("datetime_open") or "?")[:16]}; {parts}) https://neonstatus.com')
+    for m in (r.get('maintenance') or {}).get('active', []):
+        found.append(f'maintenance under way "{m.get("name", "?")}" (since {(m.get("datetime_planned_start") or "?")[:16]}) https://neonstatus.com')
+    # status_code: 100 operational, 200 planned maintenance, 300 degraded, 400 partial disruption, 500 disruption, 600 security event
+    bad = [f'{s["name"]} / {c["name"]} ({c.get("status", c["status_code"])})'
+           for s in r.get('status', []) for c in s.get('containers', []) if c.get('status_code', 100) > 100]
+    if bad:
+        found.append('degraded parts: ' + ', '.join(bad[:10]) + (f' and {len(bad) - 10} more' if len(bad) > 10 else ''))
+    if found:
+        for f in found:
+            services.append(f'Neon ({NEON_PART}): {f}')
+            problems.append(f'SERVICE: Neon ({NEON_PART}): {f}')
+    else:
+        services.append('Neon: no open incidents')
+except Exception as e:
+    services.append(f'Neon: status feed could not be read ({str(e)[:120]}) — see https://neonstatus.com')
 
 # Google Cloud publishes its own format: a list of incidents, open ones have no "end"
 try:

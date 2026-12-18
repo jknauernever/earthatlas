@@ -1,0 +1,144 @@
+# Prepares EarthViews' Puget Sound photo tours for the Immersive Shoreline View (src/shoreline/waterView): for every
+# photo, the camera's tilt and compass heading, measured from the picture (scripts/shoreline/earthviews-orient.mjs).
+# A BULK JOB: every tour is about 420,000 photos and 2.5 million small image fetches from EarthViews' public bucket.
+#
+# One run does it all, in order, with nothing depending on a Mac:
+#   plan  lists the tours (earthviews-catalog.mjs) and splits them into jobs of about 50,000 photos
+#   sjc   the tours touching San Juan County (2024 and 2026), its jobs side by side
+#   rest  every other tour, started only when every sjc job has succeeded
+# Each job keeps its results as a run artifact (per tour: index.json, report.json, raw.json; plus summary.json), 90 days.
+# Nothing is uploaded to Blob and nothing on the site changes: publishing is a separate, later step.
+#
+# Run by hand only: Actions → shoreline-immersive-tours → Run workflow. No keys, quotas or secrets.
+name: shoreline-immersive-tours
+
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: 'Which tours: all (San Juan County first, then the rest), sjc, or rest'
+        type: choice
+        options: [all, sjc, rest]
+        default: all
+      tours:
+        description: 'Only these tours (comma-separated names from the catalog). Empty = every tour in the group'
+        type: string
+        default: ''
+      limit_photos:
+        description: 'A check: only the first N photos of each tour. Empty = every photo'
+        type: string
+        default: ''
+      concurrency:
+        description: 'Photos fetched at once, per job'
+        type: string
+        default: '8'
+
+concurrency:
+  group: shoreline-immersive-tours
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sjc: ${{ steps.plan.outputs.sjc }}
+      rest: ${{ steps.plan.outputs.rest }}
+    env:
+      TOURS: ${{ inputs.tours }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: List the tours
+        run: node scripts/shoreline/earthviews-catalog.mjs --all --check-tiles --out plan-out
+      - name: Split them into jobs
+        id: plan
+        run: |
+          if [ -n "$TOURS" ]; then set -- --tours "$TOURS"; else set --; fi
+          node scripts/shoreline/earthviews-tours.mjs --plan --catalog plan-out/catalog.json --out plan-out/plan.json "$@"
+      - name: Keep the plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: immersive-plan
+          path: plan-out
+          retention-days: 90
+
+  sjc:
+    needs: plan
+    if: ${{ inputs.group != 'rest' && needs.plan.outputs.sjc != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.sjc) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GROUP: sjc
+      JOB: ${{ matrix.job }}
+      LIMIT: ${{ inputs.limit_photos }}
+      POOL: ${{ inputs.concurrency }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: immersive-plan
+          path: plan-out
+      - name: Prepare the photos
+        run: |
+          if [ -n "$LIMIT" ]; then set -- --limit-photos "$LIMIT"; else set --; fi
+          node scripts/shoreline/earthviews-tours.mjs --run --plan-file plan-out/plan.json --group "$GROUP" --job "$JOB" --out tours-out --concurrency "$POOL" "$@"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immersive-sjc-${{ matrix.job }}
+          path: tours-out
+          retention-days: 90
+
+  rest:
+    needs: [plan, sjc]
+    # Only after San Juan County has gone through cleanly (or was not asked for)
+    if: ${{ always() && needs.plan.result == 'success' && inputs.group != 'sjc' && needs.plan.outputs.rest != '[]' && (needs.sjc.result == 'success' || needs.sjc.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.rest) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GROUP: rest
+      JOB: ${{ matrix.job }}
+      LIMIT: ${{ inputs.limit_photos }}
+      POOL: ${{ inputs.concurrency }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: immersive-plan
+          path: plan-out
+      - name: Prepare the photos
+        run: |
+          if [ -n "$LIMIT" ]; then set -- --limit-photos "$LIMIT"; else set --; fi
+          node scripts/shoreline/earthviews-tours.mjs --run --plan-file plan-out/plan.json --group "$GROUP" --job "$JOB" --out tours-out --concurrency "$POOL" "$@"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: immersive-rest-${{ matrix.job }}
+          path: tours-out
+          retention-days: 90

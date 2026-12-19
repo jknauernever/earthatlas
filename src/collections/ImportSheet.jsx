@@ -145,6 +145,15 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
     setOpened(o)
     if (ok.length === 1) await readLayers(o, ok)
   })
+  // Dropping a file on the box does the same as choosing it (same rule as the photo box in EntryEditor)
+  const [drag, setDrag] = useState(false)
+  const dropFile = (e) => {
+    e.preventDefault(); setDrag(false)
+    const f = e.dataTransfer.files?.[0]
+    if (!f || busy) return
+    if (!ACCEPT.split(',').some((x) => f.name.toLowerCase().endsWith(x))) return run(async () => { throw new Error(`${f.name} is not a file type the importer reads.`) })
+    pickFile(f)
+  }
   const ticked = usable.filter((l) => picks[l.id]?.on)
   const namesOk = !own || ticked.every((l) => collName(l.id))
   const setPick = (id, patch) => setPicks((p) => ({ ...p, [id]: { ...p[id], ...patch } }))
@@ -188,9 +197,12 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
         </>
       ) : step === 1 ? (
         <>
-          <label className={s.dropZone}>
+          <label className={`${s.dropZone} ${drag ? s.dropOn : ''}`}
+            onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false) }}
+            onDrop={dropFile}>
             <input type="file" accept={ACCEPT} onChange={(e) => e.target.files[0] && pickFile(e.target.files[0])} disabled={busy} />
-            <strong>{file ? file.name : 'Choose a file'}</strong>
+            <strong>{file ? file.name : 'Choose a file, or drop it here'}</strong>
             <span className={n.note}>A zipped ArcGIS geodatabase or shapefile, KML/KMZ, GeoPackage, GeoJSON, or a CSV with latitude and longitude columns. The file is read here in your browser; only the entries you import are saved.</span>
           </label>
           {status && <div className={n.note} role="status">{status}</div>}

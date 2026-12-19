@@ -74,6 +74,7 @@
 .steps .stepOn { border-color: #38bdf8; color: #f1f5f9; font-weight: 600; }
 .dropZone { display: flex; flex-direction: column; gap: 6px; border: 1.5px dashed #475569; border-radius: 10px; padding: 16px; cursor: pointer; }
 .dropZone input { font-size: 12.5px; color: #cbd5e1; }
+.dropZone.dropOn { border-color: #38bdf8; background: rgba(56, 189, 248, 0.12); }
 .layerPick { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: #e2e8f0; cursor: pointer; }
 .layerPick input { margin-top: 3px; }
 .fileLine { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
@@ -124,6 +125,7 @@
 .light .steps .stepOn { border-color: #0284c7; color: #111827; }
 .light .dropZone { border-color: #94a3b8; color: #111827; }
 .light .dropZone input { color: #374151; font-size: 13.5px; }
+.light .dropZone.dropOn { border-color: #0284c7; background: #e0f2fe; }
 .light .fileLine { background: #f8fafc; border-color: #e5e7eb; color: #111827; }
 .light .mapTable { font-size: 13.5px; }
 .light .mapHead { color: #6b7280; border-bottom-color: #e5e7eb; }

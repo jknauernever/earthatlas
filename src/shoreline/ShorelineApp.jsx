@@ -238,6 +238,18 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   const closeSolo = () => { const b = solo?.back; setSolo(null); if (b) mapRef.current?.jumpTo(b) }
   const ivScenesRef = useRef(ivScenes)
   ivScenesRef.current = ivScenes
+  // The dot or pin just clicked pulses for the length of the flight, so it is clear what the map is flying to
+  const pingRef = useRef(null)
+  const ping = (lngLat) => {
+    pingRef.current?.remove()
+    const el = document.createElement('div'); el.className = styles.flyPing
+    pingRef.current = lngLat ? new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(mapRef.current) : null
+  }
+  // The first leg of a flight. From far out it is a drop; from close in (already at street scale) the map only tilts
+  // and turns where it is: a flight there would climb away from the spot and come back
+  const firstLeg = (map, back, o) => (back.zoom >= 15.5
+    ? map.easeTo({ ...o, zoom: Math.max(o.zoom, Math.min(back.zoom, 18.1)), duration: Math.min(o.duration, 2000), curve: undefined })
+    : map.flyTo(o))
   const startDive = async (entryId, at = 0) => {
     const map = mapRef.current, site = films.find((f) => f.id === entryId)
     if (!map || !site) return false
@@ -249,15 +261,16 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     // On the dev server every dive is the full one, so the flight can be watched again without opening a new tab
     const quick = calm || (seen && !import.meta.env.DEV)
     const back = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }
+    ping([site.lng, site.lat])
     const found = await sceneNear(site).catch(() => null)
     if (run !== diveRun.current) return true
     const smooth = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
     const box = map.getContainer()
     box.classList.add('ea-diving')   // hover labels and cards stay out of the flight (ShorelineApp.module.css)
-    const landed = () => box.classList.remove('ea-diving')
+    const landed = () => { box.classList.remove('ea-diving'); ping(null) }
     if (!found) {
       // No shoreline photo reaches this site (inland): fly down over the aerial and go under from the map itself
-      map.flyTo({ center: [site.lng, site.lat], zoom: 16.5, pitch: 60, bearing: quick ? 0 : 40, duration: quick ? 900 : 3200, curve: quick ? 1.25 : 1.5, easing: smooth, essential: !calm })
+      firstLeg(map, back, { center: [site.lng, site.lat], zoom: 16.5, pitch: 60, bearing: quick ? 0 : 40, duration: quick ? 900 : 3200, curve: quick ? 1.25 : 1.5, easing: smooth, essential: !calm })
       map.once('moveend', () => { landed(); if (run === diveRun.current) setSolo({ site, at, back, rise: quick ? 550 : 1500 }) })
       return true
     }
@@ -278,10 +291,10 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
       setTimeout(() => { if (run === diveRun.current) map.jumpTo({ pitch: 0, bearing: 0 }) }, quick ? 450 : 1500)
     }
     if (quick) {
-      map.flyTo({ center: [site.lng, site.lat], zoom: 17.8, pitch: 74, bearing: found.bearing, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
+      firstLeg(map, back, { center: [site.lng, site.lat], zoom: 17.8, pitch: 74, bearing: found.bearing, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
       map.once('moveend', arrive)
     } else {
-      map.flyTo({ center: [site.lng, site.lat], zoom: 16.6, pitch: 62, bearing: back.bearing + dir * DROP, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
+      firstLeg(map, back, { center: [site.lng, site.lat], zoom: 16.6, pitch: 62, bearing: back.bearing + dir * DROP, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
       map.once('moveend', () => {
         if (run !== diveRun.current) return landed()
         map.easeTo({ center: [site.lng, site.lat], zoom: 18.1, pitch: 80, bearing: back.bearing + dir * (DROP + SWIRL), duration: 2600, easing: (t) => t, essential: true })
@@ -309,9 +322,10 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     const back = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }
     const smooth = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
     const box = map.getContainer(), center = [sc.lng, sc.lat]
-    box.classList.add('ea-diving')
-    const arrive = (bearing) => {
-      box.classList.remove('ea-diving')
+    box.classList.add('ea-diving'); ping(center)
+    const landed = () => { box.classList.remove('ea-diving'); ping(null) }
+    const arrive = () => {
+      landed()
       if (run !== diveRun.current) return
       ivBack.current = back
       open(quick ? { film: null, quick: true } : { film: null, quick: false, half: true })
@@ -320,12 +334,12 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     // The way the photo will first face, as near as the map can tell: at the thing it was opened for, else along its travel
     const b = target ? Math.atan2((target.lng - sc.lng) * Math.cos(sc.lat * Math.PI / 180), target.lat - sc.lat) * 180 / Math.PI : sc.heading || 0
     if (quick) {
-      map.flyTo({ center, zoom: 17.8, pitch: 74, bearing: b, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
+      firstLeg(map, back, { center, zoom: 17.8, pitch: 74, bearing: b, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
       map.once('moveend', () => arrive(b))
     } else {
-      map.flyTo({ center, zoom: 16.6, pitch: 62, bearing: b - 250, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
+      firstLeg(map, back, { center, zoom: 16.6, pitch: 62, bearing: b - 250, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
       map.once('moveend', () => {
-        if (run !== diveRun.current) return box.classList.remove('ea-diving')
+        if (run !== diveRun.current) return landed()
         map.easeTo({ center, zoom: 18.1, pitch: 80, bearing: b - 180, duration: 2600, easing: (t) => t, essential: true })
         map.once('moveend', () => arrive(b - 180))
       })

@@ -140,7 +140,7 @@ export function bestScene(scenes, shoreLines, lng, lat) {
 /** The link's markup for a popup card; the page's click handler reads data-iv ("sceneId|lng|lat"). */
 export function ivLinkHtml(best) {
   if (!best) return ''
-  return `<div><a class="fp-btn" href="#" data-iv="${best.scene.id}|${best.lng.toFixed(6)}|${best.lat.toFixed(6)}">See it in Immersive Shoreline View (${yearOf(best.scene.ts)} photo)</a></div>`
+  return `<div><a class="fp-btn" href="#" data-iv="${best.scene.id}|${best.lng.toFixed(6)}|${best.lat.toFixed(6)}">See it in Immersive Shoreline View (${best.scene.year} photo)</a></div>`
 }
 /** Puts the link under a card's title (and subtitle); cards without that markup get it unchanged. */
 export const withIvLink = (html, link) => (link ? html.replace(/(<div class="fp-title">[\s\S]*?<\/div>\s*(?:<div class="fp-sub">[\s\S]*?<\/div>)?)/, `$1${link}`) : html)

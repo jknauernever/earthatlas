@@ -21,3 +21,6 @@
 /* Admin editing (src/components/panel/NavAdmin.jsx): each item / legend class inside a row */
 .adminChild { margin: 0 0 4px 28px; }
 .adminChildName { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e2e8f0; margin: 4px 0 2px; }
+
+/* Diving in to a film site (startDive): hover labels and cards stay out of the flight */
+:global(.ea-diving) :global(.mapboxgl-popup) { display: none; }

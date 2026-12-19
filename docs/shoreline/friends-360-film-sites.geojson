@@ -1,0 +1,159 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.02338,
+     48.4587
+    ]
+   },
+   "properties": {
+    "title": "South Beach, American Camp, San Juan Island",
+    "description": "- [Spirit of Water 360](https://www.youtube.com/watch?v=oI7pIEchms4) (3:56)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.83241,
+     48.64638
+    ]
+   },
+   "properties": {
+    "title": "Cascade Falls, Orcas Island",
+    "description": "- [Spirit of Water 360](https://www.youtube.com/watch?v=oI7pIEchms4) (3:56)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -121.42986,
+     48.52374
+    ]
+   },
+   "properties": {
+    "title": "Skagit River at Marblemount",
+    "description": "- [Spirit of Water 360](https://www.youtube.com/watch?v=oI7pIEchms4) (3:56)\n- [Salish Sea 360 Experience](https://www.youtube.com/watch?v=ntP50r7Oi9c) (4:08)\n- [Shorelines and Salmon](https://www.youtube.com/watch?v=vP6ZlXe9Jik) (6:12)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.09472,
+     48.48197
+    ]
+   },
+   "properties": {
+    "title": "Pile Point, San Juan Island",
+    "description": "- [Salish Sea 360 Experience](https://www.youtube.com/watch?v=ntP50r7Oi9c) (4:08)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.013,
+     48.546
+    ]
+   },
+   "properties": {
+    "title": "UW Friday Harbor Laboratories",
+    "description": "- [Growing Sunflower Stars: UW Friday Harbor Labs 360 tour](https://www.youtube.com/watch?v=EYQphem8KuE) (5:42)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.90825,
+     48.69215
+    ]
+   },
+   "properties": {
+    "title": "Eastsound, Orcas Island (near Indian Island)",
+    "description": "- [Mighty Herring, Part 1](https://www.youtube.com/watch?v=v4Dm3TSZMcQ) (3:09)\n- [Mighty Herring, Part 2](https://www.youtube.com/watch?v=ahr_vl61yLA) (3:57)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.23775,
+     48.68819
+    ]
+   },
+   "properties": {
+    "title": "Turn Point, Stuart Island",
+    "description": "- [Shorelines and Salmon](https://www.youtube.com/watch?v=vP6ZlXe9Jik) (6:12)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.14662,
+     48.5127
+    ]
+   },
+   "properties": {
+    "title": "Deadman Bay, San Juan Island",
+    "description": "- [Shorelines and Salmon](https://www.youtube.com/watch?v=vP6ZlXe9Jik) (6:12)\n- [Herring Swimming Through Bull Kelp](https://www.youtube.com/watch?v=dMNYQDeSHow) (3:37)\n- [Herring Swimming Through Bull Kelp (short version)](https://www.youtube.com/watch?v=kJLelPGzx54) (1:35)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -123.15204,
+     48.59881
+    ]
+   },
+   "properties": {
+    "title": "Westcott Bay, San Juan Island",
+    "description": "- [Shorelines and Salmon](https://www.youtube.com/watch?v=vP6ZlXe9Jik) (6:12)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.46639,
+     48.55893
+    ]
+   },
+   "properties": {
+    "title": "Samish River",
+    "description": "- [Chinook Salmon in the Samish River](https://www.youtube.com/watch?v=UTokwEM5ti4) (1:00)"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -121.42125,
+     48.52263
+    ]
+   },
+   "properties": {
+    "title": "Clark Creek",
+    "description": "- [Coho Salmon in Clark Creek](https://www.youtube.com/watch?v=_N6F_BVjEwc) (1:15)"
+   }
+  }
+ ]
+}

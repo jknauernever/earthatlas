@@ -6,6 +6,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EV, FACE_LEVELS, WV_LAYERS, tileUrl, sceneLink, loadManifest, loadTour, loadTours, toursIn, normPhotoId, tourNoOf, byStretch, nearbyShapes, nearbyStructures, projectShapes, projectPoint, groundAt, toLocal, shoreSegments, behindLand, visibleShapes, groundDisc, fadeAt, offset, compassOf } from './earthviews.js'
 import { waterfrontParcels } from './parcels.js'
+import FilmDive, { Dome } from './FilmDive.jsx'
+import { FILM_REACH } from './films.js'
 import { pinDataUri, HABITAT_PINS } from '../../friends/habitatOverlay.js'
 import { fetchParcelDetail } from '../propertyPopup.js'
 import { PIN_SPECS } from '../shorelineLayers.js'
@@ -54,8 +56,16 @@ const INSET = { w: 300, h: 210 }   // the map window at the bottom left of the p
 const INSET_PHONE = { w: 132, h: 110 }, NARROW = 640   // below this width the layout is the phone one
 const GLIDE_MS = 480
 const TRACK = 'wv-track', CONE = 'wv-cone'
+// Arriving from the map at a film site (ShorelineApp's startDive; design: option A, with C as the repeat version):
+// the photo fades up out of the tilted map, the view settles on the dome, then tips down as the water closes over it
+// The turn toward the dome (intro.swing, degrees, signed) carries on from the map's own turn; its time grows with its size
+const INTRO = { full: { arrive: 1100, plunge: 1500 }, quick: { arrive: 400, plunge: 550 } }
+const sweepMs = (deg) => (deg ? 2000 + Math.abs(deg) * 20 : 0)
+const easeOut = (t) => t * (1.5 - 0.5 * t)
+const DIVE_MS = 800   // the plunge from a click on a dome inside the view
+const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
 const WV_HIT_LAYER = 'wv-pts'
-export default function WaterView({ mapRef, styleLoads, data, start, target, cardHtml, parcelColor = '#F97316', fishMode, parcelReport, onScene, onClose }) {
+export default function WaterView({ mapRef, styleLoads, data, start, target, cardHtml, parcelColor = '#F97316', fishMode, parcelReport, films = [], film = null, onFilm, intro = null, onScene, onClose }) {
   const [scenes, setScenes] = useState(null)
   const [error, setError] = useState(null)
   const [idx, setIdx] = useState(0)
@@ -75,6 +85,12 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   const [spot, setSpot] = useState(null)        // the click-to-move marker under the cursor: { x, y, r, to }
   const [picked, setPicked] = useState(null)    // the feature whose card is open: a shape's index, or 's' + a structure's index
   const [parcels, setParcels] = useState(() => new Map())   // fid → { fid, pin, lng, lat, address? }: waterfront parcels found so far
+  // The arrival from the map: { film, at, quick } as the view opened, and where it has got to
+  const introRef = useRef(intro)
+  const [introOn, setIntroOn] = useState(!!intro)
+  const [rise, setRise] = useState(DIVE_MS)   // how long the water takes to close over the view, ms
+  const [startAt, setStartAt] = useState(intro?.at || 0)
+  const tween = useRef(null)
   const stageRef = useRef(null)
   const panelRef = useRef(null)
   const drag = useRef(null)
@@ -135,7 +151,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   useEffect(() => {
     if (look != null || !scene) return
     // Opened from a popup: face the item it was opened for
-    if (target) { const [e, n] = toLocal(scene, target.lng, target.lat); setLook(norm(Math.atan2(e, n) * 180 / Math.PI)); return }
+    if (target) { const [e, n] = toLocal(scene, target.lng, target.lat); setLook(norm(Math.atan2(e, n) * 180 / Math.PI - (introRef.current?.swing || 0))); return }
     if (!shapes.length) { if (data) setLook(scene.heading); return }
     let best = null
     for (const sh of shapes) for (const part of sh.parts) for (const [x, y] of part) {
@@ -299,10 +315,11 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   const perPx = size.w ? hfov / size.w : 0.1
   const spread = () => { const [a, b] = [...touches.current.values()]; return Math.hypot(a.x - b.x, a.y - b.y) }
   const onDown = (e) => {
+    if (introOn) { skipIntro(); return }   // any press skips the arrival and goes straight to the film
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     // A second finger: pinch to zoom, and the first finger's look-around or tap is called off
     if (touches.current.size === 2) { pinch.current = { d: spread(), hfov }; drag.current = null; e.currentTarget.setPointerCapture(e.pointerId); return }
-    drag.current = { touch: e.pointerType === 'touch',  x: e.clientX, y: e.clientY, look: lookNow, pitch, key: e.target?.dataset?.k, parcel: e.target?.dataset?.p, go: e.target?.dataset?.go, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); setTip(null); setSpot(null) }
+    drag.current = { touch: e.pointerType === 'touch',  x: e.clientX, y: e.clientY, look: lookNow, pitch, key: e.target?.dataset?.k, parcel: e.target?.dataset?.p, film: e.target?.dataset?.f, go: e.target?.dataset?.go, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); setTip(null); setSpot(null) }
   const onMove = (e) => {
     if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pinch.current) { if (touches.current.size === 2) setHfov(Math.max(FOV_MIN, Math.min(FOV_MAX, pinch.current.hfov * pinch.current.d / Math.max(1, spread())))); return }
@@ -311,7 +328,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
     if (d) { d.moved = true; setLook(norm(d.look - (e.clientX - d.x) * perPx)); setPitch(Math.max(-75, Math.min(75, d.pitch + (e.clientY - d.y) * perPx))); return }
     const t = e.target?.dataset?.tip
     const box = stageRef.current.getBoundingClientRect()
-    const xy = [e.clientX - box.left, e.clientY - box.top], j = t || e.target?.dataset?.k != null || e.target?.dataset?.p != null ? null : jumpAt(xy)
+    const xy = [e.clientX - box.left, e.clientY - box.top], j = t || e.target?.dataset?.f != null || e.target?.dataset?.k != null || e.target?.dataset?.p != null ? null : jumpAt(xy)
     setSpot(j ? (j.at ? { x: j.at.xy[0], y: j.at.xy[1], r: Math.max(9, Math.min(44, 1500 / j.at.dist)), to: j.to } : { x: xy[0], y: xy[1], r: Math.max(9, Math.min(44, 1500 / j.g.dist)), to: j.to }) : null)
     setTip(t ? { text: t, x: e.clientX - box.left, y: e.clientY - box.top } : null)
   }
@@ -319,6 +336,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   const onUp = (e) => { touches.current.delete(e.pointerId); if (pinch.current) { if (!touches.current.size) pinch.current = null; drag.current = null; return }
     const d = drag.current; drag.current = null; if (!d || d.moved) return
     if (d.go) { setPicked(null); step(Number(d.go)); return }
+    if (d.film != null) { setPicked(null); setReport(null); plunge(Number(d.film), DIVE_MS); return }
     const p = d.parcel != null ? parcels.get(Number(d.parcel)) : null
     if (p) { setPicked(null); openReport(p); return }
     if (report) { setReport(null); if (d.key == null) return }
@@ -470,13 +488,56 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
       .sort((a, b) => b.foot.dist - a.foot.dist)
   }, [structures, off, scene, lookNow, pitch, camH, focal, size, far, shore, onLand, lots])
 
+  // 360° film sites (films.js): a dome floating on the water where each film was shot, seen from up to 1.5 km and
+  // larger as you near it; the nearest is drawn last (on top). A click dives under and plays the film.
+  const domes = useMemo(() => {
+    if (!scene || !size.w || !films.length) return []
+    const v = { look: lookNow, pitch, camH, focal, w: size.w, h: size.h }
+    return films.map((f) => ({ f, at: projectPoint(scene, f.lng, f.lat, 0, v) }))
+      .filter((m) => m.at && m.at.dist < FILM_REACH && m.at.xy[0] > -80 && m.at.xy[0] < size.w + 80)
+      .map((m) => ({ ...m, r: Math.max(18, Math.min(58, 4500 / Math.max(m.at.dist, 20))), y: Math.min(m.at.xy[1], size.h - 150) }))
+      .sort((a, b) => b.at.dist - a.at.dist)
+  }, [films, scene, lookNow, pitch, camH, focal, size])
+  const diving = film != null ? films.find((f) => f.id === film) : null
+  // ─── Going under: the view tips down toward the water and closes in while the film's water rises over it ───
+  const animate = (ms, step, done, ease = easeInOut) => {
+    cancelAnimationFrame(tween.current)
+    if (ms <= 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { step(1); done?.(); return }
+    const t0 = performance.now()
+    const tick = (now) => { const t = Math.min(1, (now - t0) / ms); step(ease(t)); if (t < 1) tween.current = requestAnimationFrame(tick); else done?.() }
+    tween.current = requestAnimationFrame(tick)
+  }
+  const plunge = (id, ms, at = 0) => {
+    const p0 = pitch, f0 = hfov
+    setRise(ms); setStartAt(at); onFilm?.(id)
+    animate(ms, (t) => { setPitch(p0 + (-44 - p0) * t); setHfov(f0 + (60 - f0) * t) }, () => { setPitch(-4); setHfov(95); setIntroOn(false) })
+  }
+  const skipIntro = () => {
+    const it = introRef.current
+    cancelAnimationFrame(tween.current); clearTimeout(tween.wait)
+    setIntroOn(false); setPitch(-4); setHfov(95); setRise(300); setStartAt(it?.at || 0); onFilm?.(it.film)
+  }
+  // The arrival's steps, once the photo and the first look direction are there
+  const introReady = introOn && !!scene && look != null && size.w > 0
+  useEffect(() => {
+    if (!introReady) return undefined
+    const it = introRef.current, T = INTRO[it.quick ? 'quick' : 'full'], from = look, swing = it.swing || 0
+    // The full arrival starts turning at once (the map was already turning); the quick one waits for the photo, then goes under
+    tween.wait = setTimeout(() => {
+      animate(sweepMs(swing), (t) => setLook(norm(from + swing * t)), () => plunge(it.film, T.plunge, it.at || 0), easeOut)
+    }, it.quick ? T.arrive : 0)
+    return () => { clearTimeout(tween.wait) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [introReady])
+  useEffect(() => () => { cancelAnimationFrame(tween.current); clearTimeout(tween.wait) }, [])
+
   if (error) return <div className={s.panel}><div className={s.msg}>{error}</div></div>
-  if (!scene) return <div className={s.panel}><div className={s.msg}>Loading the view from the water…</div></div>
+  if (!scene) return introRef.current ? null : <div className={s.panel}><div className={s.msg}>Loading the view from the water…</div></div>
   const yaw = lookNow - scene.heading - nudge   // the view's turn from the panorama's front
   const run = scene.run
   const date = new Date(scene.ts).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
   return (
-    <div className={`${s.panel} ${report || pickedHit ? s.hasCard : ''}`} ref={panelRef} style={{ '--iw': `${inset.w}px`, '--ih': `${inset.h}px` }}>
+    <div className={`${s.panel} ${report || pickedHit ? s.hasCard : ''} ${diving ? s.diving : ''} ${introRef.current ? (introRef.current.quick ? s.arriveQuick : s.arrive) : ''} ${introOn ? s.intro : ''}`} ref={panelRef} style={{ '--iw': `${inset.w}px`, '--ih': `${inset.h}px` }}>
       <div className={s.stage} ref={stageRef} style={{ perspective: `${focal}px` }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel} onPointerLeave={() => { setTip(null); setSpot(null) }}>
         <div className={s.cube} style={{ transform: `translateZ(${focal}px) rotateX(${pitch}deg) rotateY(${yaw}deg)${scene.tilt ? ' ' + levelCss(scene.tilt[0], scene.tilt[1]) : ''}` }}>
@@ -560,6 +621,19 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
               <circle r="30" fill="transparent" data-go={m.d} data-tip={`${m.label} · ${Math.round(m.dist)} m ${m.d > 0 ? 'ahead' : 'back'} along the boat's track`} />
             </g>
           ))}
+          {/* 360° film domes: drawn last, on top of every other layer */}
+          {domes.map(({ f, at, r, y }) => {
+            const n = f.films.length, tipText = `360° underwater film${n > 1 ? 's' : ''} · ${f.title} · ${Math.round(at.dist)} m away · click to dive in`
+            const text = n > 1 ? `${n} films in 360°` : 'Film in 360°', w = text.length * 6.8 + 16
+            return (
+              <g key={`f${f.id}`} className={s.dome} transform={`translate(${at.xy[0]} ${y})`} opacity={at.dist > FILM_REACH * 0.7 ? 0.75 : 1}>
+                <g className={introOn ? s.domePulse : undefined}><Dome r={r} color={f.color} /></g>
+                <rect x={-w / 2} y={-r - 26} width={w} height="20" rx="10" fill="rgba(8,47,73,0.9)" stroke="#fff" strokeWidth="1.2" />
+                <text x="0" y={-r - 12} textAnchor="middle">{text}</text>
+                <rect x={-Math.max(r * 1.5, w / 2)} y={-r - 28} width={Math.max(r * 3, w)} height={r * 1.5 + 30} fill="transparent" data-f={f.id} data-tip={tipText} />
+              </g>
+            )
+          })}
         </svg>
         {(report || (pickedHit && cardHtml)) && (
           <div className={s.card} ref={cardRef} onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
@@ -582,6 +656,7 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
             <button type="button" className={s.spin} onClick={() => turn(1)} aria-label="Turn right" title="Turn right (→)"><span style={{ transform: 'scaleX(-1)', display: 'grid' }}>{SPIN}</span></button>
           </div>
         </div>
+        {diving && <FilmDive site={diving} rise={rise} startAt={startAt} onClose={() => onFilm?.(null)} />}
         {tip && <div className={s.tip} style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
       </div>
       <div className={s.head} onPointerDown={(e) => e.stopPropagation()}>

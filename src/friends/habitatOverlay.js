@@ -400,6 +400,8 @@ function overlayLayer(id, style, features) {
     onRemove() { setAnim(false); gl?.deleteTexture(tex); gl?.deleteBuffer(buf); gl?.deleteProgram(prog); map = null },
     render(g) {
       if (map.getZoom() < (this.hostMinZoom || 0)) return setAnim(false)
+      // The painting is laid out for a flat, north-up map; while the map is tilted or turned it cannot sit on the ground, so it waits
+      if (map.getPitch() > 0.5 || Math.abs(map.getBearing()) > 0.5) return setAnim(false)
       // Repaint the 2D canvas only when the view moved or an animation tick asked for it; otherwise redraw the texture.
       layout()
       g.useProgram(prog)

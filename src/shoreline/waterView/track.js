@@ -5,6 +5,7 @@
  * Only published tours are here (earthviews.js: the manifest, and the tours near the view).
  */
 import { useEffect, useState } from 'react'
+import { raiseCollectionLayers } from '../../collections/collections.js'
 import { loadManifest, loadOverview, loadTours, toursIn, toLocal, shoreSegments, behindLand } from './earthviews.js'
 
 const LOAD_FROM_ZOOM = 12   // photos are loaded for the tours in view from here in (their dots show from 14)
@@ -70,6 +71,7 @@ export function useImmersiveTrack(mapRef, { on, overview, scenes, styleLoads }) 
       map.addLayer({ id: IV_STRETCH_LAYER, type: 'circle', source: SRC, filter: ['==', ['get', 'kind'], 'tour'], maxzoom: 11,
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3, 11, 6], 'circle-color': IV_HUE, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } })
     }
+    raiseCollectionLayers(map)   // collection pins stay on top of the layers just added
     const zoomTo = (e) => { const f = e.features?.[0]; if (f) map.easeTo({ center: f.geometry.coordinates, zoom: 14.5 }) }
     const enter = () => { map.getCanvas().style.cursor = 'pointer' }
     const leave = () => { map.getCanvas().style.cursor = '' }

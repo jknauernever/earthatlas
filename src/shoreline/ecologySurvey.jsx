@@ -11,6 +11,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { DatasetRow, LegendTurndown, LegendToggleRow } from '../components/panel/index.js'
+import { raiseCollectionLayers } from '../collections/collections.js'
 import { buildPopupCard, escapeHtml } from '../friends/popupCard.js'
 
 const SERVICE = 'https://gis.ecology.wa.gov/hosting/rest/services/Hosted/Condition_Survey___Modification_Type3/FeatureServer/0'
@@ -113,6 +114,7 @@ export function useEcologySurvey(mapRef, { on, off, styleLoads }) {
       map.addLayer({ ...far, id: 'eco-overview-halo', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 11, 5], 'line-opacity': 0.9 } }, 'eco-line-halo')
       map.addLayer({ ...far, id: ECO_OVERVIEW_LAYER, paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 11, 3] } }, 'eco-line-halo')
     }
+    raiseCollectionLayers(map)   // collection pins stay on top of the layers just added
     for (const id of ['eco-line-halo', ECO_LAYER, 'eco-overview-halo', ECO_OVERVIEW_LAYER]) map.setFilter(id, filter)
     let live = true
     const far = () => { if (map.getZoom() < ECO.minZoom) loadOverview((feats) => { if (live) map.getSource(SRC_ALL)?.setData({ type: 'FeatureCollection', features: feats }) }) }

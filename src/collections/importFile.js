@@ -150,6 +150,8 @@ export function guessColumns(features) {
  */
 export function buildRows(features, cols, { tidyText = true } = {}) {
   const t = (v) => tidyText ? tidy(v) : (v == null ? '' : String(v))
+  // A description keeps its line breaks (a bulleted list of links survives the tidy-up); spaces within a line are squeezed
+  const para = (v) => tidyText ? (v == null ? '' : String(v)).split(/\r?\n/).map(tidy).join('\n').replace(/\n{3,}/g, '\n\n').trim() : (v == null ? '' : String(v))
   const rows = [], skipped = []
   features.forEach((f, i) => {
     const p = f.properties || {}, pt = pointOf(f.geometry)
@@ -165,7 +167,7 @@ export function buildRows(features, cols, { tidyText = true } = {}) {
     }
     let group = get('group').join(' · ') || null
     if (group && tidyText) group = sentenceCase(group)
-    rows.push({ row: i + 1, title: title.slice(0, 120), lon: +pt[0].toFixed(6), lat: +pt[1].toFixed(6), descriptionMd: get('description').join('\n\n') || null,
+    rows.push({ row: i + 1, title: title.slice(0, 120), lon: +pt[0].toFixed(6), lat: +pt[1].toFixed(6), descriptionMd: cols.filter((c) => c.to === 'description').map((c) => para(p[c.key])).filter(Boolean).join('\n\n') || null,
       details: details.slice(0, 20).map((d) => ({ label: d.label.slice(0, 60), value: d.value.slice(0, 500) })), group: group && group.slice(0, 120) })
   })
   return { rows, skipped }

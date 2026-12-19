@@ -55,12 +55,14 @@ import EditMapBar from '../collections/EditMapBar.jsx'
 const EditDialog = lazy(() => import('../collections/EditDialog.jsx'))
 // PROTOTYPE (localhost, ?wv=<sceneid>): EarthViews' boat-level 360° scenes with Friends' layers drawn in (src/shoreline/waterView)
 const WaterView = lazy(() => import('./waterView/WaterView.jsx'))
+const FilmDive = lazy(() => import('./waterView/FilmDive.jsx'))
 import { useImmersive, useImmersiveTrack, bestScene, ivLinkHtml, withIvLink, trackHit, IV_HUE, IV_HIT_LAYER, IV_STRETCH_LAYER } from './waterView/track.js'
 import { EV } from './waterView/earthviews.js'
 import { useEcologySurvey, EcologySurveyRow, readEcoUrl, writeEcoUrl, ecoHit, ecoPick, ecoTipHtml, ecoCardHtml, ECO_LAYER, ECO_OVERVIEW_LAYER, ECO_SOURCES_SECTION } from './ecologySurvey.jsx'
 const WV_HIT_LAYER = 'wv-pts'
 const IV_ICON = <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke={IV_HUE} strokeWidth="2" /><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke={IV_HUE} strokeWidth="1.6" /><path d="M3 12h18" stroke={IV_HUE} strokeWidth="1.6" /></svg>
 import { useCollectionEditing } from '../collections/useCollectionEditing.js'
+import { filmSites, sceneNear, preloadScene } from './waterView/films.js'
 import {
   useCollections, addCollectionLayers, raiseCollectionLayers, collectionHit, expandCluster, collectionTipHtml, openEntryPopup,
   readCollectionUrl, writeCollectionUrl, COLLECTION_LAYERS, mixPanelRows,
@@ -96,7 +98,7 @@ function readUrlState() {
     bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'),
     off: new Set((sp.get('off') || '').split(',').filter((id) => ALL_IDS.includes(id))),
     fc: FISH_MODES.has(sp.get('fc')) ? sp.get('fc') : DEFAULT_FISH_MODE,
-    col: readCollectionUrl(sp), wv: sp.get('wv'), iv: sp.get('iv') === '1', eco: readEcoUrl(sp),
+    col: readCollectionUrl(sp), wv: sp.get('wv'), film: num('film'), iv: sp.get('iv') === '1', eco: readEcoUrl(sp),
   }
 }
 function writeUrlQuery(qs) {
@@ -222,15 +224,80 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   useEcologySurvey(mapRef, { on: ecoOn && mapReady, off: ecoOff, styleLoads })
   const iv = useImmersive(preview, mapRef, mapView), ivScenes = iv.scenes
   const ivYears = iv.manifest ? [...new Set(iv.manifest.tours.map((t) => t.year))].sort() : []
+  // 360° film sites: collection entries that link to a film (src/shoreline/waterView/films.js); `film` = the one playing
+  const films = useMemo(() => (preview ? filmSites(col.tree, colOff) : []), [preview, col.tree, colOff])
+  const [film, setFilm] = useState(preview && initial.wv != null ? initial.film : null)
   const ivStart = useRef({ scene: preview ? initial.wv : null, target: null })   // where the view opens: the photo, and the spot to face
   const ivBack = useRef(null)   // the map's framing before the view opened, put back when it closes
+  // ─── Diving in from the map (a click on a film site's pin): the map flies down to the site, tilting to face the way
+  // the nearest shoreline photo faces it; the photo comes up out of the map; the view settles on the dome and goes
+  // under (WaterView's arrival). The whole flight the first time in a visit, a short one after that. ───
+  const [intro, setIntro] = useState(null)   // { film, at, quick }: handed to the view as it opens
+  const diveRun = useRef(0)
+  const [solo, setSolo] = useState(null)   // a film playing straight over the map, at a site no shoreline photo reaches
+  const closeSolo = () => { const b = solo?.back; setSolo(null); if (b) mapRef.current?.jumpTo(b) }
+  const startDive = async (entryId, at = 0) => {
+    const map = mapRef.current, site = films.find((f) => f.id === entryId)
+    if (!map || !site) return false
+    popupRef.current?.remove()
+    const run = ++diveRun.current
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    let seen = false
+    try { seen = sessionStorage.getItem('ea.dive.seen') === '1'; sessionStorage.setItem('ea.dive.seen', '1') } catch { /* private mode */ }
+    // On the dev server every dive is the full one, so the flight can be watched again without opening a new tab
+    const quick = calm || (seen && !import.meta.env.DEV)
+    const back = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }
+    const found = await sceneNear(site).catch(() => null)
+    if (run !== diveRun.current) return true
+    const smooth = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+    const box = map.getContainer()
+    box.classList.add('ea-diving')   // hover labels and cards stay out of the flight (ShorelineApp.module.css)
+    const landed = () => box.classList.remove('ea-diving')
+    if (!found) {
+      // No shoreline photo reaches this site (inland): fly down over the aerial and go under from the map itself
+      map.flyTo({ center: [site.lng, site.lat], zoom: 16.5, pitch: 60, bearing: quick ? 0 : 40, duration: quick ? 900 : 3200, curve: quick ? 1.25 : 1.5, easing: smooth, essential: !calm })
+      map.once('moveend', () => { landed(); if (run === diveRun.current) setSolo({ site, at, back, rise: quick ? 550 : 1500 }) })
+      return true
+    }
+    preloadScene(found.scene)
+    // The first time it is one turn, carried through three steps without stopping: a quick drop toward the site, a low
+    // swirl in over the water, then the photo itself keeps turning the same way until it faces the dome. The turn goes
+    // whichever way round makes it at least half a circle. Repeat visits get one short move.
+    const cw = (((found.bearing - back.bearing) % 360) + 360) % 360
+    const dir = cw >= 180 ? 1 : -1, total = dir > 0 ? cw : 360 - cw
+    const DROP = 30, SWIRL = 70, swing = dir * (total - DROP - SWIRL)   // degrees left for the photo: 80 to 260
+    const arrive = () => {
+      landed()
+      if (run !== diveRun.current) return
+      ivBack.current = back
+      setIntro({ film: site.id, at, quick, swing: quick ? 0 : swing })
+      ivStart.current = { scene: found.scene.id, target: { lng: site.lng, lat: site.lat } }; setWvScene(found.scene.id)
+      // Once the photo covers the map, lay the map flat and north-up again for the view's inset map
+      setTimeout(() => { if (run === diveRun.current) map.jumpTo({ pitch: 0, bearing: 0 }) }, quick ? 450 : 1500)
+    }
+    if (quick) {
+      map.flyTo({ center: [site.lng, site.lat], zoom: 17.8, pitch: 74, bearing: found.bearing, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
+      map.once('moveend', arrive)
+    } else {
+      map.flyTo({ center: [site.lng, site.lat], zoom: 16.6, pitch: 62, bearing: back.bearing + dir * DROP, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
+      map.once('moveend', () => {
+        if (run !== diveRun.current) return landed()
+        map.easeTo({ center: [site.lng, site.lat], zoom: 18.1, pitch: 80, bearing: back.bearing + dir * (DROP + SWIRL), duration: 2600, easing: (t) => t, essential: true })
+        map.once('moveend', arrive)
+      })
+    }
+    return true
+  }
+  const startDiveRef = useRef(startDive)
+  startDiveRef.current = startDive
   const openImmersive = (scene, target = null) => {
     const map = mapRef.current
     popupRef.current?.remove()
+    diveRun.current++; setIntro(null)
     if (map) ivBack.current = { center: map.getCenter(), zoom: map.getZoom() }
     ivStart.current = { scene, target }; setWvScene(scene)
   }
-  const closeImmersive = () => { setWvScene(null); const b = ivBack.current; ivBack.current = null; if (b) setTimeout(() => mapRef.current?.jumpTo({ ...b, padding: { top: 0, right: 0, bottom: 0, left: 0 } }), 0) }
+  const closeImmersive = () => { diveRun.current++; setIntro(null); setWvScene(null); setFilm(null); const b = ivBack.current; ivBack.current = null; if (b) setTimeout(() => mapRef.current?.jumpTo({ ...b, padding: { top: 0, right: 0, bottom: 0, left: 0 } }), 0) }
   useImmersiveTrack(mapRef, { on: ivOn && wvScene == null && mapReady, overview: iv.overview, scenes: ivScenes, styleLoads })
   // The link for a spot, or '' when no photo shows it
   const ivLinkAt = (lngLat) => ivLinkHtml(bestScene(ivScenes, (data?.geology?.features || []).flatMap((f) => (f.geometry?.type === 'LineString' ? [f.geometry.coordinates] : f.geometry?.type === 'MultiLineString' ? f.geometry.coordinates : [])), lngLat.lng, lngLat.lat))
@@ -278,6 +345,14 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
       onEdit: canEdit ? () => { popup.remove(); setEditOpen({ entryId }) } : undefined })
     popupRef.current = popup
     setOpenEntry(entryId)
+    // A film site's card: choosing a film dives in to it (the link itself still opens YouTube in a new tab on ⌘-click)
+    const site = !colEditing && films.find((f) => f.id === entryId)
+    if (site) popup.getElement()?.addEventListener('click', (ev) => {
+      const a = ev.target.closest?.('a[href]'); if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey) return
+      const k = site.films.findIndex((f) => a.href.includes(f.id))
+      if (k < 0) return
+      ev.preventDefault(); popup.remove(); startDiveRef.current(entryId, k)
+    })
     return true
   }
   // The property report (SSE handleParcelClick): one detail shard, the parcel outlined on the map
@@ -327,7 +402,12 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     for (const id of [WV_HIT_LAYER, IV_STRETCH_LAYER]) if (map.getLayer(id) && map.queryRenderedFeatures([[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]], { layers: [id] }).length) return
     const ch = collectionHit(map, e.point)
     if (ch?.cluster) { popupRef.current?.remove(); return expandCluster(map, ch.cluster) }
-    if (ch?.entryId) return openCollectionEntry(ch.entryId)
+    if (ch?.entryId) {
+      // A film site with one film dives straight in; with several its card opens and the film chosen there dives in
+      const site = !colEditing && films.find((f) => f.id === ch.entryId)
+      if (site && site.films.length === 1) return startDive(site.id)
+      return openCollectionEntry(ch.entryId)
+    }
     const hits = hitsAt(map, e.point, fishModeRef.current)
     popupRef.current?.remove()
     // The immersive track's photo dot and Ecology's survey line are things at this spot too. Alone, each opens directly;
@@ -496,12 +576,13 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     if (fishMode !== DEFAULT_FISH_MODE) sp.set('fc', fishMode)
     writeCollectionUrl(sp, { off: colOff, entry: openEntry })
     if (wvScene != null) sp.set('wv', String(wvScene))
+    if (wvScene != null && film != null) sp.set('film', String(film))
     if (ivOn) sp.set('iv', '1')
     writeEcoUrl(sp, ecoOn, ecoOff)
     writeUrlQuery(sp.toString())
     if (mapReady) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, off, fishMode, mapReady, colOff, openEntry, wvScene, ivOn, ecoOn, ecoOff])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, off, fishMode, mapReady, colOff, openEntry, wvScene, film, ivOn, ecoOn, ecoOff])
 
   useEffect(() => {
     const prev = document.title
@@ -593,9 +674,16 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
         </Suspense>
       )}
       <WelcomeBox defaultDismissed={!!initialCamera || !!initial.col.entry || (preview && initial.wv != null)} />
+      {solo && (
+        <Suspense fallback={null}>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 40, overflow: 'hidden', '--iw': '250px', '--ih': '0px' }}>
+            <FilmDive site={solo.site} startAt={solo.at} rise={solo.rise} onClose={closeSolo} />
+          </div>
+        </Suspense>
+      )}
       {wvScene != null && mapReady && (
         <Suspense fallback={null}>
-          <WaterView mapRef={mapRef} styleLoads={styleLoads} data={data} start={ivStart.current.scene} target={ivStart.current.target} cardHtml={featureCardHtml} parcelColor={cfg.parcels} fishMode={fishMode} parcelReport={parcelReport} onScene={setWvScene} onClose={closeImmersive} />
+          <WaterView mapRef={mapRef} styleLoads={styleLoads} data={data} start={ivStart.current.scene} target={ivStart.current.target} cardHtml={featureCardHtml} parcelColor={cfg.parcels} fishMode={fishMode} parcelReport={parcelReport} films={films} film={film} onFilm={setFilm} intro={intro} onScene={setWvScene} onClose={closeImmersive} />
         </Suspense>
       )}
 

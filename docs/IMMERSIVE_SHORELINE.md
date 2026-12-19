@@ -50,3 +50,25 @@ Each photo carries `q`: 0 sun and its own horizon, 1 sun with a borrowed tilt, 2
 mount angle, filled in at publish time from the measured photos near it (`scripts/shoreline/earthviews-fill.mjs`). A white patch counts as the sun only when it sits
 within 5° of the sun's true height for that time and place (1.5° with a horizon fit) and no second patch also fits.
 Overcast days, winter, and a sun under 10° give few measured headings. `report.json` has the counts per day and stretch.
+
+## 360° film sites (built 2026-12-19)
+
+- A film site is any collection entry (docs/COLLECTIONS_PLAN.md) whose description or detail lines link to a YouTube
+  video. No list in code: editors add a site by adding an entry, and a film by adding its link (`src/shoreline/waterView/films.js`).
+- On the map it is an ordinary collection pin with the films as links. In the Immersive Shoreline View each site within
+  1.5 km is a dome on the water; a click dives under and plays the film in YouTube's player (`FilmDive.jsx`).
+  URL: `film=<entry id>` beside `wv`.
+- First data: Friends of the San Juans' films, 11 places, `docs/shoreline/friends-360-film-sites.geojson` (from the sheet
+  "Friends of the San Juans VR and 360 video inventory", column D; one point per place, a film can be at several places).
+  Import it with Edit this map → Import into a collection with "show entries without a photo" on. On dev it is collection
+  "Underwater 360° Films" on friends-staging.
+- Places from the USGS names database, moved onto the nearest photo track where one is within 1 km. No photos reach
+  Cascade Falls, the Skagit River at Marblemount or Clark Creek, so those show on the map only.
+
+### Diving in from the map (built 2026-12-19)
+
+- A click on a film site's pin: one film dives straight in; several films open the site's card, and the film chosen there dives in (`startDive` in `ShorelineApp.jsx`).
+- The dive: the map flies down and tilts to face the way the nearest shoreline photo faces the site (`sceneNear` in `films.js`), the photo comes up out of the map, the view settles on the dome, tips down, and the water rises over it (`INTRO`, `plunge` in `WaterView.jsx`; waterline and bubbles in `FilmDive.jsx`).
+- Full version once per visit (`sessionStorage` key `ea.dive.seen`), a short one after that and under the reduced-motion setting. Any press during the arrival skips to the film.
+- A site no shoreline photo reaches (inland) flies down over the aerial and plays the film straight over the map.
+- The film plays here; YouTube is named as the source in small type only.

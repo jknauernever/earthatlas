@@ -41,8 +41,11 @@ if (has('plan')) {
   }
   const usable = [], left = []
   let same = 0
+  const named = new Set()   // a tour listed under two layers is prepared once
   for (const t of cat.tours) {
     if (keep && !keep.has(t.tour)) continue
+    if (t.tour && named.has(t.tour)) { left.push({ tour: t.tour, why: `listed twice; ${t.service} is a second copy` }); continue }
+    if (t.tour) named.add(t.tour)
     if (listed && !t.error && listed.get(t.tour) === t.photos) { same++; continue }
     if (t.error) left.push({ service: t.service, why: t.error })
     else if (t.tiles !== 200) left.push({ tour: t.tour, why: `no photos on the image bucket (${t.tiles})` })

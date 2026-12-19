@@ -35,7 +35,7 @@ if (!dir || !arg('catalog')) { console.error('usage: earthviews-publish.mjs --di
 if (has('allow-sample') && !local) { console.error('--allow-sample is for --local only'); process.exit(2) }
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 
-const catalog = new Map(JSON.parse(fs.readFileSync(arg('catalog'), 'utf8')).tours.filter((t) => t.tour).map((t) => [t.tour, t]))
+const catalog = new Map(JSON.parse(fs.readFileSync(arg('catalog'), 'utf8')).tours.filter((t) => t.tour).reverse().map((t) => [t.tour, t]))   // listed twice: the first layer's number
 // Every <something>/index.json under --dir that has a report.json beside it
 const found = []
 ;(function walk(d, depth) {
@@ -64,10 +64,13 @@ function simplify(pts, tol) {
   return pts.filter((_, i) => keep[i])
 }
 
-const ready = [], held = []
+const ready = [], held = [], seenTours = new Set()
 for (const d of found) {
   const x = JSON.parse(fs.readFileSync(path.join(d, 'index.json'), 'utf8')), report = JSON.parse(fs.readFileSync(path.join(d, 'report.json'), 'utf8'))
   const tour = x.tour, cat = catalog.get(tour), n = x.id?.length || 0
+  // EarthViews lists a few tours under two layers (the same photos twice): the first copy found is published
+  if (seenTours.has(tour)) { console.log(`skipped a second copy of ${tour}`); continue }
+  seenTours.add(tour)
   const hold = (why) => { held.push({ tour, photos: cat?.photos ?? null, why }); console.log(`HELD ${tour}: ${why}`) }
   if (!tour || !SAFE.test(tour)) { hold('its name cannot be used as a file name'); continue }
   if (!cat) { hold('not in the catalog'); continue }

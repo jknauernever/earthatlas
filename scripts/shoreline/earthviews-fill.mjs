@@ -48,3 +48,26 @@ export function fillHeadings(x, { window = 10 } = {}) {
   x.h = h; x.q = q
   return { filled, left }
 }
+
+/**
+ * A few tours carry a clock error: partway through, the camera's date jumps by whole years (one 2026 tour
+ * continues as 2029 ten seconds later). When a tour's photos fall in more than one year and the date in the
+ * tour's name (…-MM-DD-YY) is one of those years, photos dated 300+ days away from the named year's photos are
+ * moved to that year, keeping month, day and time. Returns how many photos were moved.
+ */
+export function fixYears(x, tour) {
+  const g = /-(\d{1,2})-(\d{1,2})-(\d{2}|\d{4})$/.exec(tour || '')
+  if (!g) return 0
+  const named = Number(g[3]) < 100 ? 2000 + Number(g[3]) : Number(g[3])
+  const yr = (sec) => new Date(sec * 1000).getUTCFullYear()
+  const own = x.t.filter((sec, i) => x.q[i] !== 4 && yr(sec) === named).sort((a, b) => a - b)
+  if (!own.length || own.length === x.t.length) return 0
+  const mid = own[own.length >> 1]
+  let moved = 0
+  x.t = x.t.map((sec) => {
+    if (yr(sec) === named || Math.abs(sec - mid) < 300 * 86400) return sec
+    const d = new Date(sec * 1000); d.setUTCFullYear(named); moved++
+    return Math.round(d.getTime() / 1000)
+  })
+  return moved
+}

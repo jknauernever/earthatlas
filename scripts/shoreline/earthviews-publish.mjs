@@ -25,7 +25,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { fillHeadings } from './earthviews-fill.mjs'
+import { fillHeadings, fixYears } from './earthviews-fill.mjs'
 
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? dflt : process.argv[i + 1] }
 const has = (name) => process.argv.includes(`--${name}`)
@@ -86,6 +86,8 @@ for (const d of found) {
   for (const pts of byStretch.values()) if (pts.length > 1) lines.push(simplify(pts, 8).map(([a, b]) => [Math.round(a * 1e5) / 1e5, Math.round(b * 1e5) / 1e5]))
   let w = Infinity, s = Infinity, e = -Infinity, nn = -Infinity
   x.lng.forEach((v, i) => { if (x.q[i] === 4) return; w = Math.min(w, v); e = Math.max(e, v); s = Math.min(s, x.lat[i]); nn = Math.max(nn, x.lat[i]) })
+  const redated = fixYears(x, tour)
+  if (redated) console.log(`${tour}: ${redated} photos carried a wrong year and were moved to the year in the tour's name`)
   const ts = x.t.filter((_, i) => x.q[i] !== 4).sort((a, b) => a - b), mid = ts[ts.length >> 1], day = (sec) => new Date(sec * 1000).toISOString().slice(0, 10)
   const no = Number(cat.service.replace(/^.*_/, ''))
   if (!Number.isInteger(no) || no < 1 || no > 20000) { hold(`no tour number in its layer name (${cat.service})`); continue }

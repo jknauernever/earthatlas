@@ -169,6 +169,8 @@
   .diveSide { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 8px 10px; }
   .diveSide p { display: none; }
   .diveScreen { padding: 0 10px calc(var(--ih) + 10px); }
+  /* The look arrows sit beside the small map, under the picture, so they cover none of the film */
+  .diveLook { top: auto; transform: none; right: 10px; bottom: calc((var(--ih) - 104px) / 2 + 4px); grid-template-columns: repeat(3, 32px); grid-template-rows: repeat(3, 32px); }
 }
 @media (prefers-reduced-motion: reduce) { .dive, .diveScreen iframe, .arrive, .arriveQuick, .domePulse, .diveWave { animation: none; } .diveBubbles { display: none; } }
 

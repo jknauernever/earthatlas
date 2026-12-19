@@ -151,14 +151,17 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   useEffect(() => {
     if (look != null || !scene) return
     // Opened from a popup: face the item it was opened for
-    if (target) { const [e, n] = toLocal(scene, target.lng, target.lat); setLook(norm(Math.atan2(e, n) * 180 / Math.PI - (introRef.current?.swing || 0))); return }
-    if (!shapes.length) { if (data) setLook(scene.heading); return }
+    // Arriving from the map's flight (a surface open): start facing the other way, and turn half a circle onto the first
+    // view. A film dive starts short of its dome by the turn it has left.
+    const first = (b) => { const it = introRef.current; if (it?.half) { it.end = norm(b); setLook(norm(b - 180)) } else setLook(norm(b - (it?.swing || 0))) }
+    if (target) { const [e, n] = toLocal(scene, target.lng, target.lat); first(Math.atan2(e, n) * 180 / Math.PI); return }
+    if (!shapes.length) { if (data) first(scene.heading); return }
     let best = null
     for (const sh of shapes) for (const part of sh.parts) for (const [x, y] of part) {
       const e = (x - scene.lng) * 111320 * Math.cos(scene.lat * Math.PI / 180), n = (y - scene.lat) * 110574, d = Math.hypot(e, n)
       if (!best || d < best.d) best = { d, b: Math.atan2(e, n) * 180 / Math.PI }
     }
-    setLook(norm(best ? best.b : scene.heading))
+    first(best ? best.b : scene.heading)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene, shapes, data])
 
@@ -515,16 +518,21 @@ export default function WaterView({ mapRef, styleLoads, data, start, target, car
   const skipIntro = () => {
     const it = introRef.current
     cancelAnimationFrame(tween.current); clearTimeout(tween.wait)
+    if (it?.film == null) { if (it?.end != null) setLook(it.end); setIntroOn(false); return }   // a surface open: straight to its first view
     setIntroOn(false); setPitch(-4); setHfov(95); setRise(300); setStartAt(it?.at || 0); onFilm?.(it.film)
   }
   // The arrival's steps, once the photo and the first look direction are there
   const introReady = introOn && !!scene && look != null && size.w > 0
   useEffect(() => {
     if (!introReady) return undefined
-    const it = introRef.current, T = INTRO[it.quick ? 'quick' : 'full'], from = look, swing = it.swing || 0
+    const it = introRef.current, T = INTRO[it.quick ? 'quick' : 'full'], from = look
+    // A surface open turns half a circle onto its first view; a film dive turns to its dome and goes under
+    const around = !!it.half
+    const swing = around ? 180 : it.swing || 0
+    const done = () => (it.film == null ? setIntroOn(false) : plunge(it.film, T.plunge, it.at || 0))
     // The full arrival starts turning at once (the map was already turning); the quick one waits for the photo, then goes under
     tween.wait = setTimeout(() => {
-      animate(sweepMs(swing), (t) => setLook(norm(from + swing * t)), () => plunge(it.film, T.plunge, it.at || 0), easeOut)
+      animate(around ? 3800 : sweepMs(swing), (t) => setLook(norm(from + swing * t)), done, easeOut)
     }, it.quick ? T.arrive : 0)
     return () => { clearTimeout(tween.wait) }
     // eslint-disable-next-line react-hooks/exhaustive-deps

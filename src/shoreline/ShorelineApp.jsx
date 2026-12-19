@@ -236,6 +236,8 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   const diveRun = useRef(0)
   const [solo, setSolo] = useState(null)   // a film playing straight over the map, at a site no shoreline photo reaches
   const closeSolo = () => { const b = solo?.back; setSolo(null); if (b) mapRef.current?.jumpTo(b) }
+  const ivScenesRef = useRef(ivScenes)
+  ivScenesRef.current = ivScenes
   const startDive = async (entryId, at = 0) => {
     const map = mapRef.current, site = films.find((f) => f.id === entryId)
     if (!map || !site) return false
@@ -290,13 +292,47 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   }
   const startDiveRef = useRef(startDive)
   startDiveRef.current = startDive
+  // Opening a surface photo from the map takes the same flight as a film dive: the drop, the low swirl, then the photo.
+  // The first time in a visit the photo then turns half a circle onto its first view (WaterView), so it reads as a
+  // 360; after that the flight is short and the photo simply opens.
   const openImmersive = (scene, target = null) => {
     const map = mapRef.current
     popupRef.current?.remove()
-    diveRun.current++; setIntro(null)
-    if (map) ivBack.current = { center: map.getCenter(), zoom: map.getZoom() }
-    ivStart.current = { scene, target }; setWvScene(scene)
+    const run = ++diveRun.current; setIntro(null)
+    const sc = ivScenesRef.current.find((s) => s.id === scene)
+    const open = (it) => { setIntro(it); ivStart.current = { scene, target }; setWvScene(scene) }
+    if (!map || !sc || wvScene != null) { if (map) ivBack.current = { center: map.getCenter(), zoom: map.getZoom() }; return open(null) }
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    let seen = false
+    try { seen = sessionStorage.getItem('ea.iv.seen') === '1'; sessionStorage.setItem('ea.iv.seen', '1') } catch { /* private mode */ }
+    const quick = calm || (seen && !import.meta.env.DEV)
+    const back = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }
+    const smooth = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+    const box = map.getContainer(), center = [sc.lng, sc.lat]
+    box.classList.add('ea-diving')
+    const arrive = (bearing) => {
+      box.classList.remove('ea-diving')
+      if (run !== diveRun.current) return
+      ivBack.current = back
+      open(quick ? { film: null, quick: true } : { film: null, quick: false, half: true })
+      setTimeout(() => { if (run === diveRun.current) map.jumpTo({ pitch: 0, bearing: 0 }) }, quick ? 450 : 1500)
+    }
+    // The way the photo will first face, as near as the map can tell: at the thing it was opened for, else along its travel
+    const b = target ? Math.atan2((target.lng - sc.lng) * Math.cos(sc.lat * Math.PI / 180), target.lat - sc.lat) * 180 / Math.PI : sc.heading || 0
+    if (quick) {
+      map.flyTo({ center, zoom: 17.8, pitch: 74, bearing: b, duration: 900, curve: 1.25, easing: smooth, essential: !calm })
+      map.once('moveend', () => arrive(b))
+    } else {
+      map.flyTo({ center, zoom: 16.6, pitch: 62, bearing: b - 250, duration: 2600, curve: 1.4, easing: (t) => t * t * (1.6 - 0.6 * t), essential: true })
+      map.once('moveend', () => {
+        if (run !== diveRun.current) return box.classList.remove('ea-diving')
+        map.easeTo({ center, zoom: 18.1, pitch: 80, bearing: b - 180, duration: 2600, easing: (t) => t, essential: true })
+        map.once('moveend', () => arrive(b - 180))
+      })
+    }
   }
+  const openImmersiveRef = useRef(openImmersive)
+  openImmersiveRef.current = openImmersive
   const closeImmersive = () => { diveRun.current++; setIntro(null); setWvScene(null); setFilm(null); const b = ivBack.current; ivBack.current = null; if (b) setTimeout(() => mapRef.current?.jumpTo({ ...b, padding: { top: 0, right: 0, bottom: 0, left: 0 } }), 0) }
   useImmersiveTrack(mapRef, { on: ivOn && wvScene == null && mapReady, overview: iv.overview, scenes: ivScenes, styleLoads })
   // The link for a spot, or '' when no photo shows it
@@ -307,7 +343,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
       if (!a) return
       e.preventDefault()
       const [scene, lng, lat] = a.dataset.iv.split('|').map(Number)
-      openImmersive(scene, { lng, lat })
+      openImmersiveRef.current(scene, { lng, lat })
     }
     document.addEventListener('click', onClick)
     return () => document.removeEventListener('click', onClick)
@@ -642,7 +678,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
   return (
     <div className={q.container}>
       <div className={q.mapWrap} ref={containerRef} />
-      {mapReady && <ZoomIndicator map={mapRef.current} />}
+      {mapReady && film == null && !solo && intro?.film == null && <ZoomIndicator map={mapRef.current} />}{/* not over a film: its small map has no room for it */}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
       {/* Record a clip of this view (components/clip). Friends' tool on every host, so every clip carries the Friends logo (Josh 2026-11-28). */}
       {mapReady && (

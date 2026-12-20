@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import s from './UnlockDialog.module.css'
+import { hostKind } from '../accounts/crossSite.js'
 
 /**
  * The authenticator-code step before editing, as a centered dialog (Josh 2026-11-17: the in-panel field "looks
@@ -17,6 +18,8 @@ export default function UnlockDialog({ onUnlock, onClose, title = 'Enter your co
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const input = useRef(null)
+  // The entry is named after the partner domain when two-step was set up from one (lib/accounts/handoff.js fromSite)
+  const site = hostKind() === 'partner' ? `${window.location.hostname} or EarthAtlas` : 'EarthAtlas'
 
   useEffect(() => {
     const key = (e) => { if (e.key === 'Escape') onClose() }
@@ -35,7 +38,7 @@ export default function UnlockDialog({ onUnlock, onClose, title = 'Enter your co
     <div className={s.scrim} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <form className={`${s.card} ph-no-capture`} role="dialog" aria-modal="true" aria-labelledby="ea-unlock-title" onSubmit={go} noValidate>
         <h2 id="ea-unlock-title" className={s.title}>{title}</h2>
-        <p className={s.text}>Open your authenticator app and type the 6-digit code for EarthAtlas. Editing stays open for 12 hours, then asks again.</p>
+        <p className={s.text}>Open your authenticator app and type the 6-digit code for {site}. Editing stays open for 12 hours, then asks again.</p>
         <label className={s.label} htmlFor="ea-unlock-code">6-digit code</label>
         <input id="ea-unlock-code" ref={input} className={`${s.input} ${err ? s.inputErr : ''}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
           aria-invalid={!!err} aria-describedby={err ? 'ea-unlock-err' : undefined}

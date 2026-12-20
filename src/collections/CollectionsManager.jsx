@@ -6,6 +6,7 @@
  */
 import { useState } from 'react'
 import MarkerPicker from './MarkerPicker.jsx'
+import ZoomField from '../components/panel/ZoomField.jsx'
 import { SOURCE_LOGOS } from './sourceLogos.js'
 import { renderLightMarkdown } from './lightMarkdown.js'
 import n from '../components/panel/NavAdmin.module.css'
@@ -27,13 +28,14 @@ function parentChoices(tree, c) {
   return [...tree.byId.values()].filter((x) => x.canManage && (!c || (!inside(x, c) && x.homeSite === c.homeSite)) && depth(x) + 1 + h <= 3)
 }
 
-export function CollectionForm({ c, tree, ed, glyphs }) {
+export function CollectionForm({ c, tree, ed, glyphs, mapZoom }) {
   const parent = c.parentId != null ? tree.byId.get(c.parentId) : null
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.descriptionMd || '')
-  const { photoFree: ownFree, ...ownMarker } = c.style || {}
+  const { photoFree: ownFree, minZoom: ownZoom, ...ownMarker } = c.style || {}
   const [style, setStyle] = useState(ownMarker)                 // the marker's own settings
   const [free, setFree] = useState(typeof ownFree === 'boolean' ? String(ownFree) : '')   // '' = as the collection it's inside
+  const [zoom, setZoom] = useState(ownZoom ?? '')               // '' = as the collection it's inside, else every zoom
   const [parentId, setParentId] = useState(c.parentId ?? '')
   // A sub-collection with no source of its own shows the one it gets from the collection it's inside, filled in
   // (Josh 2026-11-17: not empty boxes). It stays inherited until someone changes a value here.
@@ -52,7 +54,7 @@ export function CollectionForm({ c, tree, ed, glyphs }) {
     const body = { id: c.id }
     if (name.trim() !== c.name) body.name = name.trim()
     if ((desc.trim() || null) !== (c.descriptionMd || null)) body.descriptionMd = desc
-    const nextStyle = { ...style, ...(free === '' ? {} : { photoFree: free === 'true' }) }
+    const nextStyle = { ...style, ...(free === '' ? {} : { photoFree: free === 'true' }), ...(zoom === '' ? {} : { minZoom: Number(zoom) }) }
     const sorted = (x) => JSON.stringify(Object.entries(x).sort())
     if (sorted(nextStyle) !== sorted(c.style || {})) body.style = nextStyle
     const nextSrc = !inherited && (src.name.trim() || src.url.trim() || src.logo) ? { name: src.name.trim(), url: src.url.trim(), logo: src.logo || null } : null
@@ -68,7 +70,7 @@ export function CollectionForm({ c, tree, ed, glyphs }) {
   const own = inside.filter((k) => Object.keys(k.style || {}).length || k.source)
   const [applied, setApplied] = useState(null)
   const applyAll = () => {
-    if (!window.confirm(`Replace the marker, source and photo setting of ${own.length === 1 ? `“${own[0].name}”` : `${own.length} sub-collections`} with this collection’s? Their names, descriptions and entries stay as they are.`)) return
+    if (!window.confirm(`Replace the marker, source, zoom and photo setting of ${own.length === 1 ? `“${own[0].name}”` : `${own.length} sub-collections`} with this collection’s? Their names, descriptions and entries stay as they are.`)) return
     setApplied(null)
     save().then(async (ok) => { if (ok) b.run(async () => { const r = await ed.act('resetSubCollections', { id: c.id }); setApplied(r.changed) }) })
   }
@@ -115,6 +117,9 @@ export function CollectionForm({ c, tree, ed, glyphs }) {
         <span className={n.note}>For imported records that will never have photos, choose “Shown to visitors”. {parent ? '' : 'Collections inside this one follow it unless they set their own.'}</span>
       </label>
       <div className={n.field}>Marker<MarkerPicker value={style} onChange={setStyle} glyphs={glyphs} inherit={inherit} /></div>
+      <ZoomField value={zoom} onChange={setZoom} mapZoom={mapZoom} onClear={() => setZoom('')} clearLabel={parent ? `Same as “${parent.name}”` : 'Show at every zoom'}
+        note={zoom !== '' ? null : parent?.minZoom != null ? `same as “${parent.name}” (${parent.minZoom})` : 'every zoom'} />
+      <span className={n.note}>Leave it empty to show {parent ? `from the same zoom as “${parent.name}”` : 'at every zoom'}. A bigger number means people zoom in further before the entries appear. {parent ? '' : 'Collections inside this one follow it unless they set their own.'}</span>
       <div className={n.toolRow}>
         <button type="button" className={n.btn} disabled={b.busy || !name.trim()} onClick={save}>{b.busy ? 'Saving…' : 'Save settings'}</button>
         {saved && !b.busy && <span className={n.note} role="status" style={{ color: '#15803d' }}>Saved.</span>}
@@ -123,7 +128,7 @@ export function CollectionForm({ c, tree, ed, glyphs }) {
       {inside.length > 0 && (
         <fieldset className={s.sourceBox}>
           <legend>Sub-collections</legend>
-          <span className={n.note}>The {inside.length === 1 ? 'collection' : `${inside.length} collections`} inside this one use{inside.length === 1 ? 's' : ''} its marker, source and photo setting unless given {inside.length === 1 ? 'its' : 'their'} own.
+          <span className={n.note}>The {inside.length === 1 ? 'collection' : `${inside.length} collections`} inside this one use{inside.length === 1 ? 's' : ''} its marker, source, zoom and photo setting unless given {inside.length === 1 ? 'its' : 'their'} own.
             {own.length ? ` ${own.length === 1 ? 'One has' : `${own.length} have`} settings of ${own.length === 1 ? 'its' : 'their'} own: ${own.map((x) => x.name).join(', ')}.` : ' None has its own right now.'}</span>
           <div className={n.toolRow}>
             <button type="button" className={n.small} disabled={b.busy || !own.length || !name.trim()} onClick={applyAll}>Apply these settings to all sub-collections</button>
@@ -135,14 +140,14 @@ export function CollectionForm({ c, tree, ed, glyphs }) {
   )
 }
 
-export function NewCollection({ site, tree, ed, onCreated }) {
+export function NewCollection({ site, tree, ed, onCreated, mapZoom }) {
   const [open, setOpen] = useState(false)
-  const [name, setName] = useState(''), [parentId, setParentId] = useState('')
+  const [name, setName] = useState(''), [parentId, setParentId] = useState(''), [zoom, setZoom] = useState('')
   const b = useBusy()
   if (!open) return <button type="button" className={n.small} onClick={() => setOpen(true)}>+ New collection</button>
   const create = (e) => {
     e.preventDefault()
-    b.run(async () => { const r = await ed.act('createCollection', { site, name: name.trim(), parentId: parentId || null }); setName(''); setParentId(''); setOpen(false); onCreated?.(r?.id) })
+    b.run(async () => { const r = await ed.act('createCollection', { site, name: name.trim(), parentId: parentId || null, ...(zoom === '' ? {} : { style: { minZoom: Number(zoom) } }) }); setName(''); setParentId(''); setZoom(''); setOpen(false); onCreated?.(r?.id) })
   }
   return (
     <form className={`${n.form} ${s.coll}`} onSubmit={create}>
@@ -153,6 +158,7 @@ export function NewCollection({ site, tree, ed, onCreated }) {
           {parentChoices(tree, null).map((x) => <option key={x.id} value={x.id}>{x.path.join(' › ')}</option>)}
         </select>
       </label>
+      <ZoomField value={zoom} onChange={setZoom} mapZoom={mapZoom} onClear={() => setZoom('')} note={zoom === '' ? (parentId ? 'same as the collection it’s inside' : 'every zoom') : null} />
       <span className={n.note}>New collections start hidden: add entries, then publish.</span>
       <div className={n.toolRow}>
         <button className={n.btn} disabled={b.busy || !name.trim()}>Create</button>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import s from './NavAdmin.module.css'
+import ZoomField from './ZoomField.jsx'
 
 /**
  * Admin editing for a map page's left panel (docs/SITE_CONTENT_ADMIN.md; data: src/lib/siteContent.js).
@@ -111,10 +112,7 @@ function EditForm({ node, sc, kit, onDone }) {
         </div>
       )}
       {!isClass && (
-        <label className={s.inline}>Shows from zoom
-          <input className={`${s.input} ${s.num}`} type="number" min="0" max="22" step="0.5" value={zoom} onChange={(e) => setZoom(e.target.value)} />
-          {defZoom != null && <span className={s.note}>original {defZoom}</span>}
-        </label>
+        <ZoomField value={zoom} onChange={setZoom} note={defZoom != null ? `original ${defZoom}` : null} />
       )}
       {node.dataset && <Photos node={node} sc={sc} />}
       <div className={s.toolRow}>

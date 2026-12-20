@@ -746,7 +746,7 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
 
           <div className={p.section}>
             {mixPanelRows(tree.roots, col.tree.roots.filter((c) => !c.hidden)).map(({ id, node: n, collection }) => {
-              if (collection) return <CollectionRow key={id} c={collection} off={colOff} look="list" storagePrefix="shoreline.col"
+              if (collection) return <CollectionRow key={id} c={collection} off={colOff} look="list" storagePrefix="shoreline.col" zoom={zoom}
                 onToggle={(cid) => setColOff((s) => { const x = new Set(s); x.has(cid) ? x.delete(cid) : x.add(cid); return x })} />
               const ids = leafIds(n).filter(Boolean)
               const group = ids.length > 1

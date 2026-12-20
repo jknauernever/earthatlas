@@ -57,6 +57,8 @@ export function buildCollectionTree(data, glyphs = {}, library = null) {
     c.credit = c.source || (parent ? parent.credit : null)
     // Entries show to visitors without a photo: its own setting, else the one of the collection it's inside, else no
     c.photoFree = typeof c.style?.photoFree === 'boolean' ? c.style.photoFree : parent ? parent.photoFree : false
+    // The map zoom its entries show from: its own, else the one of the collection it's inside, else every zoom (null)
+    c.minZoom = Number.isFinite(c.style?.minZoom) ? c.style.minZoom : parent ? parent.minZoom : null
     c.rootId = parent ? parent.rootId : c.id
     sort(c.children).forEach((k) => visit(k, c, i))
     c.total = c.entries.length + c.children.reduce((n, k) => n + k.total, 0)
@@ -127,6 +129,11 @@ export function collectionShowing(tree, id, off) {
   return true
 }
 
+/** Is the map zoomed out past the zoom this collection shows from (style.minZoom, CollectionForm's "Shows from zoom")? */
+export const zoomHides = (c, zoom) => c?.minZoom != null && zoom < c.minZoom
+/** The panel's note for a collection the map is zoomed out past: the same words as a zoom-limited dataset row. */
+export const zoomGate = (c, zoom) => (zoomHides(c, zoom) ? `shows from zoom ${c.minZoom}` : null)
+
 // URL helpers: coff = ids off, entry = open entry
 export function readCollectionUrl(sp) {
   const n = (v) => { const x = Number(v); return Number.isSafeInteger(x) && x > 0 ? x : null }
@@ -145,12 +152,29 @@ const PIN_SIZE = ['coalesce', ['get', 'size'], 1]
 const iconName = (c) => `ea-col-${c.id}-${c.pin.shape}-${c.pin.color.slice(1)}-${(c.style?.glyph || 'dot')}`
 
 /** Add (or refresh) the collections source + layers on top of the map. Safe to call after every style load. */
+// Per map: what is drawn now ({ tree, off, gated }), so a zoom across a collection's "shows from zoom" redraws it.
+// The collections share one clustered source, so a layer minzoom can't hide one collection: its entries leave the
+// source instead, which also keeps them out of the cluster counts.
+const DRAWN = new WeakMap()
+const gatedKey = (tree, zoom) => [...tree.byId.values()].filter((c) => zoomHides(c, zoom)).map((c) => c.id).join(',')
+function watchZoom(map) {
+  if (DRAWN.has(map)) return
+  DRAWN.set(map, {})
+  map.on('zoom', () => {
+    const d = DRAWN.get(map)
+    if (d.tree && gatedKey(d.tree, map.getZoom()) !== d.gated) addCollectionLayers(map, d.tree, d.off)
+  })
+}
+
 export async function addCollectionLayers(map, tree, off) {
   const all = [...tree.byId.values()]
+  watchZoom(map)
   await Promise.all(all.filter((c) => !map.hasImage(iconName(c))).map((c) => addMarkerImage(map, iconName(c), c.pin)))
+  const zoom = map.getZoom()
+  Object.assign(DRAWN.get(map), { tree, off, gated: gatedKey(tree, zoom) })
   const features = []
   for (const c of all) {
-    if (!collectionShowing(tree, c.id, off)) continue
+    if (!collectionShowing(tree, c.id, off) || zoomHides(c, zoom)) continue
     for (const e of c.entries) features.push({ type: 'Feature', id: e.id, geometry: { type: 'Point', coordinates: [e.lon, e.lat] }, properties: { e: e.id, icon: iconName(c), anchor: markerAnchor(c.pin.shape), size: sizeScale(c.pin.size), title: e.title, c: c.id } })
   }
   const fc = { type: 'FeatureCollection', features }

@@ -99,7 +99,7 @@ function SortList({ rows, onOrder, small = false }) {
 
 const plural = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
 
-function CollectionList({ site, tree, ed, roots, selId, onSelect, canManage }) {
+function CollectionList({ site, tree, ed, roots, selId, onSelect, canManage, mapZoom }) {
   const row = (c, depth) => (
     <div key={c.id}>
       <button type="button" className={`${d.collRow} ${c.id === selId ? d.collRowOn : ''}`} style={{ paddingLeft: 10 + depth * 18 }} aria-current={c.id === selId ? 'true' : undefined} onClick={() => onSelect(c.id)}>
@@ -117,12 +117,12 @@ function CollectionList({ site, tree, ed, roots, selId, onSelect, canManage }) {
       <div className={d.listHead}>Collections</div>
       {!roots.length && <div className={d.empty} style={{ padding: '0 10px' }}>{canManage ? 'No collections yet.' : 'No collections you can edit here.'}</div>}
       {roots.map((c) => row(c, 0))}
-      {canManage && <div className={d.listFoot}><NewCollection site={site} tree={tree} ed={ed} onCreated={(id) => id && onSelect(id)} /></div>}
+      {canManage && <div className={d.listFoot}><NewCollection site={site} tree={tree} ed={ed} mapZoom={mapZoom} onCreated={(id) => id && onSelect(id)} /></div>}
     </div>
   )
 }
 
-function CollectionPane({ c, siblings, tree, ed, glyphs, onAddEntry, onOpenEntry, onImport }) {
+function CollectionPane({ c, siblings, tree, ed, glyphs, mapZoom, onAddEntry, onOpenEntry, onImport }) {
   const [sub, setSub] = useState('entries')
   const b = useBusy()
   const i = siblings.indexOf(c)
@@ -165,7 +165,7 @@ function CollectionPane({ c, siblings, tree, ed, glyphs, onAddEntry, onOpenEntry
           <button type="button" className={c.hidden ? d.primary : d.plain} disabled={b.busy} onClick={() => b.run(() => ed.act('updateCollection', { id: c.id, hidden: !c.hidden }))}>{c.hidden ? 'Add to the map' : 'Take off the map'}</button>
         </div>
       )}
-      {showSettings ? <CollectionForm key={c.id} c={c} tree={tree} ed={ed} glyphs={glyphs} /> : !c.canEditEntries ? <div className={d.empty}>You can’t edit this collection’s entries. Pick one of the collections inside it.</div> : (
+      {showSettings ? <CollectionForm key={c.id} c={c} tree={tree} ed={ed} glyphs={glyphs} mapZoom={mapZoom} /> : !c.canEditEntries ? <div className={d.empty}>You can’t edit this collection’s entries. Pick one of the collections inside it.</div> : (
         <>
           <div className={d.entriesHead}>
             <span>{c.canManage ? '' : `Entries (${entries.length})`}</span>
@@ -253,9 +253,9 @@ export default function EditDialog({ site, siteName, sc, ed, tree, glyphs, kit, 
     } else {
       body = (
         <>
-          <CollectionList site={site} tree={tree} ed={ed} roots={roots} selId={sel?.id} onSelect={setSelId} canManage={canManage} />
+          <CollectionList site={site} tree={tree} ed={ed} roots={roots} selId={sel?.id} onSelect={setSelId} canManage={canManage} mapZoom={start?.zoom} />
           <div className={d.pane}>
-            {sel ? <CollectionPane key={sel.id} c={sel} siblings={siblingsOf(sel)} tree={tree} ed={ed} glyphs={glyphs}
+            {sel ? <CollectionPane key={sel.id} c={sel} siblings={siblingsOf(sel)} tree={tree} ed={ed} glyphs={glyphs} mapZoom={start?.zoom}
               onAddEntry={(id) => setView({ newIn: id })} onOpenEntry={(id) => setView({ entryId: id })} onImport={(id) => setView({ importInto: id })} />
               : <div className={d.empty}>{roots.length ? 'Choose a collection.' : canManage ? 'Make your first collection with “New collection”.' : 'No collections you can edit here.'}</div>}
           </div>

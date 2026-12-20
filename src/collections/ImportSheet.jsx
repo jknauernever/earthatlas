@@ -8,12 +8,15 @@
  *   3 Check           what will happen, in words, plus anything that needs a look (same names, rows skipped); Import
  * After: everything is hidden until published, and "Undo this import" moves it all to the Trash in one step.
  * Reading happens in the browser (src/collections/importFile.js); only the finished rows are sent.
+ * Every wait shows the shared spinner with the step in words; a bar only where the count is known (layers read of
+ * layers ticked). The save is one request, so it gets the spinner alone, never a made-up percentage.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { mapboxToken } from '../lib/mapboxToken.js'
 import { ACCEPT, openFile, guessColumns, buildRows, meters } from './importFile.js'
+import Spinner from '../components/panel/Spinner.jsx'
 import n from '../components/panel/NavAdmin.module.css'
 import s from './Collections.module.css'
 import d from './EditDialog.module.css'
@@ -63,6 +66,9 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
   const [renames, setRenames] = useState({})          // row index → new title (from the "same name" check)
   const [leftOut, setLeftOut] = useState({})          // row index → its label, for rows the user chose to leave out
   const [done, setDone] = useState(null)              // the server's answer after importing
+  const [prog, setProg] = useState(null)              // reading several layers: { done, total, name }
+  const showBusy = (el) => el?.scrollIntoView({ block: 'nearest' })   // a long layer list must not hide the indicator below the fold
+  const busyRef = useRef(false)                       // one job at a time, even for a double click before the buttons gray out
   const canNest = c && c.path.length < 3
   const usable = useMemo(() => opened?.layers.filter((l) => l.kind && l.count > 0) || [], [opened])
   const several = usable.length > 1
@@ -119,17 +125,23 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
     map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: 40, maxZoom: 14, duration: 0 })
   }, [sets, map, active?.id, step]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = async (fn) => { setBusy(true); setErr(''); try { await fn() } catch (e) { setErr(e.message || 'Something went wrong.') } finally { setBusy(false); setStatus('') } }
+  const run = async (fn, label = '') => {
+    if (busyRef.current) return
+    busyRef.current = true; setBusy(true); setErr(''); setStatus(label)
+    try { await fn() } catch (e) { setErr(e.message || 'Something went wrong.') } finally { busyRef.current = false; setBusy(false); setStatus(''); setProg(null) }
+  }
   // Read the chosen layers (one already read keeps its field matches) and go on to matching
   const readLayers = async (o, list) => {
     const out = []
-    for (const l of list) {
+    for (const [k, l] of list.entries()) {
+      if (list.length > 1) setProg({ done: k, total: list.length, name: l.name })
       const had = sets.find((x) => x.id === l.id && o === opened)
       if (had) { out.push(had); continue }
       const f = await o.read(l.id)
       if (!f.length) throw new Error(`The layer ${l.name} is empty.`)
       out.push({ id: l.id, name: l.name, kind: l.kind, features: f, cols: guessColumns(f) })
     }
+    if (list.length > 1) setProg({ done: list.length, total: list.length, name: '' })
     setSets(out); setRenames({}); setLeftOut({})
     setActiveId((out.find((l) => !l.cols.some((x) => x.to === 'title')) || out[0]).id)
     setStep(2)
@@ -144,7 +156,7 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
     setMode(canNest ? 'own' : 'direct')
     setOpened(o)
     if (ok.length === 1) await readLayers(o, ok)
-  })
+  }, 'Reading the file…')
   // Dropping a file on the box does the same as choosing it (same rule as the photo box in EntryEditor)
   const [drag, setDrag] = useState(false)
   const dropFile = (e) => {
@@ -162,10 +174,13 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
   const titled = (l) => l.cols.some((x) => x.to === 'title')
   const untitled = sets.filter((l) => !titled(l))
   const doImport = () => run(async () => {
-    const r = await ed.act('importEntries', { collectionId, fileName: file.name, rows: rows.map(({ i, row, layer, layerName, orig, auto, sameAs, blank, ...x }) => x) })
+    // One request saves every row (all or nothing on the server), then the editing view is fetched again
+    const r = await ed.act('importEntries', { collectionId, fileName: file.name, rows: rows.map(({ i, row, layer, layerName, orig, auto, sameAs, blank, ...x }) => x) }, { reload: false })
+    setStatus('Saved. Updating the map…')
+    await ed.reload()
     setDone(r)
-  })
-  const undo = () => run(async () => { await ed.act('undoImport', { batch: done.batch }); onClose() })
+  }, `Saving ${entriesWord(rows.length)}…`)
+  const undo = () => run(async () => { await ed.act('undoImport', { batch: done.batch }); onClose() }, 'Moving the import to the Trash…')
 
   const cols = fit(active?.cols || [])
   const detailCount = Math.max(0, ...sets.map((l) => l.cols.filter((x) => x.to === 'detail').length))
@@ -205,7 +220,6 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
             <strong>{file ? file.name : 'Choose a file, or drop it here'}</strong>
             <span className={n.note}>A zipped ArcGIS geodatabase or shapefile, KML/KMZ, GeoPackage, GeoJSON, or a CSV with latitude and longitude columns. The file is read here in your browser; only the entries you import are saved.</span>
           </label>
-          {status && <div className={n.note} role="status">{status}</div>}
           {opened && several && (
             <>
               <div className={d.layerHead}><strong>Which layers?</strong>
@@ -237,7 +251,7 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
               </div>
               {own && ticked.length > 0 && !namesOk && <div className={n.err}>Give every ticked layer a collection name.</div>}
               <div className={s.importBtns}><span />
-                <button type="button" className={n.btn} disabled={busy || !ticked.length || !namesOk} onClick={() => run(() => readLayers(opened, ticked))}>
+                <button type="button" className={n.btn} disabled={busy || !ticked.length || !namesOk} onClick={() => run(() => readLayers(opened, ticked), 'Reading the layers…')}>
                   {busy ? 'Reading…' : ticked.length ? `Next: match fields for ${ticked.length} layer${ticked.length > 1 ? 's' : ''}` : 'Tick at least one layer'}</button>
               </div>
             </>
@@ -337,11 +351,20 @@ export default function ImportSheet({ ed, tree, collectionId, start, onClose }) 
           )}
           <div className={n.note}>{c.photoFree ? 'This collection shows entries without a photo, so visitors see these once the collection they land in is published.' : 'Entries need a photo before visitors see them; until then they show “needs a photo” in the Entries list. To show them without photos, change “Entries without a photo” in this collection’s settings.'}</div>
           <div className={s.importBtns}>
-            <button type="button" className={n.small} onClick={() => setStep(2)}>Back</button>
+            <button type="button" className={n.small} disabled={busy} onClick={() => setStep(2)}>Back</button>
             <span className={d.rowBtns}>{untitledRows.length > 0 && <span className={n.note}>{untitledRows.length === 1 ? '1 row still needs' : `${untitledRows.length} rows still need`} a title</span>}
               <button type="button" className={n.btn} disabled={busy || untitledRows.length > 0 || !rows.length} onClick={doImport}>{busy ? 'Importing…' : `Import ${entriesWord(rows.length)}`}</button></span>
           </div>
         </>
+      )}
+      {busy && (
+        <div ref={showBusy} className={s.importBusy} role="status" aria-live="polite">
+          <Spinner size={16} className={s.importSpin} />
+          <span className={s.importBusyText}>
+            {prog ? (prog.done < prog.total ? `Reading layer ${prog.done + 1} of ${prog.total}: ${prog.name}…` : 'Matching the fields…') : (status || 'Working…')}
+            {prog && <progress className={s.importBar} max={prog.total} value={prog.done} aria-label={`${prog.done} of ${prog.total} layers read`} />}
+          </span>
+        </div>
       )}
       {err && <div className={n.err} role="alert">{err}</div>}
       </div>

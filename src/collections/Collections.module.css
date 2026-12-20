@@ -93,6 +93,11 @@
 .checkList > div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid #1f2937; }
 .groupChip { font-size: 11px; border-radius: 999px; padding: 1px 8px; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; white-space: nowrap; }
 .importDone { background: rgba(134, 239, 172, .1); border: 1px solid rgba(134, 239, 172, .45); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+/* A job running in the importer: the shared spinner (components/panel/Spinner.jsx) + the step in words, and a bar when the count is known */
+.importBusy { display: flex; align-items: flex-start; gap: 10px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 9px 12px; font-size: 13px; color: #e2e8f0; }
+.importSpin { margin-top: 1px; }
+.importBusyText { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.importBar { width: 100%; height: 8px; accent-color: #38bdf8; }
 
 /* ─── The same pieces inside the light "Edit this map" dialog (src/collections/EditDialog.jsx puts .light on its card) ─── */
 .light .swatch { box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.25); }
@@ -138,4 +143,7 @@
 .light .checkList { font-size: 13.5px; }
 .light .checkList > div { border-bottom-color: #f1f5f9; }
 .light .groupChip { background: #f1f5f9; border-color: #e2e8f0; color: #374151; }
+.light .importBusy { background: #f0f9ff; border-color: #7dd3fc; color: #0c4a6e; font-size: 13.5px; }
+.light .importSpin { border-color: #bae6fd; border-top-color: #0284c7; border-right-color: #0284c7; }
+.light .importBar { accent-color: #0284c7; }
 .light .importDone { background: #f0fdf4; border-color: #86efac; color: #14532d; font-size: 14px; }

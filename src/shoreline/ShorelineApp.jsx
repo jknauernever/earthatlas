@@ -256,10 +256,8 @@ export default function ShorelineApp({ site = SITE, staging = false }) {
     popupRef.current?.remove()
     const run = ++diveRun.current
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    let seen = false
-    try { seen = sessionStorage.getItem('ea.dive.seen') === '1'; sessionStorage.setItem('ea.dive.seen', '1') } catch { /* private mode */ }
-    // On the dev server every dive is the full one, so the flight can be watched again without opening a new tab
-    const quick = calm || (seen && !import.meta.env.DEV)
+    // Every film dive is the full flight (Josh 2026-12-20); the short one is kept only for reduced motion
+    const quick = calm
     const back = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }
     ping([site.lng, site.lat])
     const found = await sceneNear(site).catch(() => null)

@@ -69,6 +69,6 @@ Overcast days, winter, and a sun under 10° give few measured headings. `report.
 
 - A click on a film site's pin: one film dives straight in; several films open the site's card, and the film chosen there dives in (`startDive` in `ShorelineApp.jsx`).
 - The dive: the map flies down and tilts to face the way the nearest shoreline photo faces the site (`sceneNear` in `films.js`), the photo comes up out of the map, the view settles on the dome, tips down, and the water rises over it (`INTRO`, `plunge` in `WaterView.jsx`; waterline and bubbles in `FilmDive.jsx`).
-- Full version once per visit (`sessionStorage` key `ea.dive.seen`), a short one after that and under the reduced-motion setting. Any press during the arrival skips to the film.
+- A film dive is the full version every time (Josh 2026-12-20); the short one plays only under the reduced-motion setting. Any press during the arrival skips to the film.
 - A site no shoreline photo reaches (inland) flies down over the aerial and plays the film straight over the map.
 - The film plays here; YouTube is named as the source in small type only.

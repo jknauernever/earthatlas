@@ -192,8 +192,10 @@ export function Trash({ ed }) {
       ))}
       {t.photos.map((x) => (
         <div key={x.photoId} className={n.removedRow}>
-          <img src={x.url} alt="" className={n.thumb} style={{ width: 48, height: 36 }} />
-          <span style={{ flex: 1 }}>{x.caption || 'Photo'}<span className={n.note}> · from “{x.entryTitle}” · removed {fmt(x.removedAt)}</span></span>
+          {x.kind === 'video'
+            ? (x.poster ? <img src={x.poster} alt="" referrerPolicy="no-referrer" className={n.thumb} style={{ width: 48, height: 36 }} /> : <span className={n.thumb} style={{ width: 48, height: 36 }} />)
+            : <img src={x.url} alt="" className={n.thumb} style={{ width: 48, height: 36 }} />}
+          <span style={{ flex: 1 }}>{x.caption || (x.kind === 'video' ? 'Video' : 'Photo')}<span className={n.note}> · from “{x.entryTitle}” · removed {fmt(x.removedAt)}</span></span>
           <button type="button" className={n.small} disabled={b.busy} onClick={() => restore({ photoId: x.photoId })}>Restore</button>
         </div>
       ))}

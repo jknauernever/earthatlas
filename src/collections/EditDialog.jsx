@@ -177,7 +177,7 @@ function CollectionPane({ c, siblings, tree, ed, glyphs, mapZoom, onAddEntry, on
               {entries.map((e) => (
                 <button key={e.id} type="button" className={d.entryRow} onClick={() => onOpenEntry(e.id)}>
                   <span className={d.entryRowTitle}>{e.title}</span>
-                  {e.photos.length ? <span className={d.entryRowMeta}>{plural(e.photos.length, 'photo')}</span> : <span className={c.photoFree ? d.entryRowMeta : d.entryRowWarn}>{c.photoFree ? 'no photo' : 'needs a photo'}</span>}
+                  {e.photos.length ? <span className={d.entryRowMeta}>{[['photo', e.photos.filter((p) => p.kind !== 'video').length], ['video', e.photos.filter((p) => p.kind === 'video').length]].filter(([, k]) => k).map(([w, k]) => plural(k, w)).join(', ')}</span> : <span className={c.photoFree ? d.entryRowMeta : d.entryRowWarn}>{c.photoFree ? 'no photo' : 'needs a photo'}</span>}
                   <span className={d.entryRowEdit}>Edit</span>
                 </button>
               ))}

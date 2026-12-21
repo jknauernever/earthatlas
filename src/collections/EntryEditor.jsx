@@ -1,7 +1,8 @@
 /**
  * Add or edit one collection entry (docs/COLLECTIONS_PLAN.md §2–3), inside the "Edit this map" dialog (EditDialog.jsx).
  *   title · collection · description (light formatting + preview) · details · photos (prepared in the browser by
- *   photoPrep.js: caption, credit, day taken, order, remove) · location (LocationPicker.jsx: search, click, or move
+ *   photoPrep.js: caption, credit, day taken, order, remove) · videos by web address (YouTube, Vimeo, .mp4 / .webm;
+ *   lib/content/videoUrl.js), in the same list as the photos with the same caption, credit, order and remove · location (LocationPicker.jsx: search, click, or move
  *   its own small map; latitude / longitude follow and can be typed) · history (every saved version, restorable) ·
  *   Remove (to the Trash).
  *
@@ -13,6 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { preparePhoto } from './photoPrep.js'
+import { parseVideoUrl } from '../../lib/content/videoUrl.js'
 import { renderLightMarkdown } from './lightMarkdown.js'
 import n from '../components/panel/NavAdmin.module.css'
 import s from './Collections.module.css'
@@ -26,7 +28,7 @@ const round = (v) => Math.round(v * 1e6) / 1e6
 let tmp = 0
 
 function photoFromServer(p) {
-  return { key: `p${p.id}`, id: p.id, url: p.url, caption: p.caption || '', credit: p.credit || '', takenOn: p.takenOn || '', orig: p }
+  return { key: `p${p.id}`, id: p.id, kind: p.kind || 'photo', poster: p.poster || '', url: p.url, caption: p.caption || '', credit: p.credit || '', creditHref: p.creditHref || '', takenOn: p.takenOn || '', orig: p }
 }
 
 /** Detail lines as saved: trimmed, empty ones dropped. */
@@ -49,6 +51,7 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
   const [hist, setHist] = useState(null)
   const [drag, setDrag] = useState(false)
   const [webUrl, setWebUrl] = useState('')
+  const [videoUrl, setVideoUrl] = useState('')
   const fileRef = useRef(null)
   const coll = tree.byId.get(Number(collId))
 
@@ -80,7 +83,7 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
         setStep(`Preparing ${f.name}…`)
         try {
           const prepared = await preparePhoto(f)
-          setPhotos((ps) => [...ps, { key: `n${++tmp}`, prepared, url: prepared.previewUrl, caption: '', credit, takenOn: prepared.takenOn || '' }])
+          setPhotos((ps) => [...ps, { key: `n${++tmp}`, prepared, url: prepared.previewUrl, caption: '', credit, creditHref: '', takenOn: prepared.takenOn || '' }])
           if (prepared.gps) setOffer((o) => o || prepared.gps)
         } catch (e) { setErr(e.message) }
       }
@@ -97,11 +100,28 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
     try { got = await ed.webPhoto(Number(collId), url) } catch (e) { setErr(e.message) } finally { setBusy(false); setStep('') }
     if (got) { await addFiles([got.file], { credit: got.host }); setWebUrl('') }
   }
+  // A video by web address: only the link is kept (nothing is uploaded). The link is read here first so a wrong one
+  // is refused at once, then the server checks it with the video's host (exists, may play on other sites).
+  const addVideo = async () => {
+    const raw = videoUrl.trim()
+    if (!raw) return
+    if (!collId) { setErr('Choose a collection first.'); return }
+    if (photos.length >= MAX_PHOTOS) { setErr(`An entry holds at most ${MAX_PHOTOS} photos and videos.`); return }
+    let v
+    try { v = parseVideoUrl(raw) } catch (e) { setErr(e.message); return }
+    if (photos.some((p) => p.kind === 'video' && p.url === v.url)) { setErr('That video is already on this entry.'); return }
+    setErr(null); setBusy(true); setStep('Checking the video…')
+    try {
+      const { video } = await ed.act('checkVideo', { collectionId: Number(collId), url: v.url }, { reload: false })
+      setPhotos((ps) => [...ps, { key: `n${++tmp}`, kind: 'video', url: video.url, poster: video.poster || '', caption: '', credit: video.author || video.label, creditHref: '', takenOn: '' }])
+      setVideoUrl('')
+    } catch (e) { setErr(e.message) } finally { setBusy(false); setStep('') }
+  }
   const setPhoto = (key, k, v) => setPhotos((ps) => ps.map((p) => (p.key === key ? { ...p, [k]: v } : p)))
   const movePhoto = (i, d) => setPhotos((ps) => { const a = ps.slice(); [a[i], a[i + d]] = [a[i + d], a[i]]; return a })
   const dropPhoto = (p) => {
     setPhotos((ps) => ps.filter((x) => x.key !== p.key))
-    if (p.id) setGone((g) => [...g, p.id]); else URL.revokeObjectURL(p.prepared.previewUrl)
+    if (p.id) setGone((g) => [...g, p.id]); else if (p.prepared) URL.revokeObjectURL(p.prepared.previewUrl)
   }
 
   // ---- save ----
@@ -110,6 +130,7 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
     if (!title.trim()) { setErr('Give the entry a title.'); return }
     if (!loc) { setErr('Choose the location: search for a place, click the map, or move the map under the pin.'); return }
     if (!collId) { setErr('Choose a collection.'); return }
+    if (photos.some((p) => p.creditHref.trim() && !/^https?:\/\/\S+$/i.test(p.creditHref.trim()))) { setErr('A credit link must be a full web address, starting with https://'); return }
     setBusy(true)
     let id = entry?.id, version = entry?.version
     try {
@@ -129,16 +150,19 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
           const o = p.orig, body2 = {}
           if (p.caption !== (o.caption || '')) body2.caption = p.caption
           if (p.credit !== (o.credit || '')) body2.credit = p.credit
+          if (p.creditHref.trim() !== (o.creditHref || '')) body2.creditHref = p.creditHref.trim()
           if (p.takenOn !== (o.takenOn || '')) body2.takenOn = p.takenOn || null
           if (Object.keys(body2).length) { setStep('Saving photo details…'); version = (await ed.act('updatePhoto', { id: p.id, version, ...body2 }, { reload: false })).version }
         }
       }
-      const fresh = photos.filter((x) => x.prepared)
+      const fresh = photos.filter((x) => !x.id)   // new photos and new videos, in the order shown
       const newIds = new Map()
       for (let i = 0; i < fresh.length; i++) {
         const p = fresh[i]
-        setStep(`Uploading photo ${i + 1} of ${fresh.length}…`)
-        const r = await ed.uploadPhoto(id, p.prepared, { caption: p.caption, credit: p.credit, takenOn: p.takenOn, version })
+        setStep(p.kind === 'video' ? 'Adding the video…' : `Uploading photo ${i + 1} of ${fresh.length}…`)
+        const r = p.kind === 'video'
+          ? await ed.act('addVideo', { entryId: id, url: p.url, caption: p.caption, credit: p.credit, creditHref: p.creditHref.trim(), version }, { reload: false })
+          : await ed.uploadPhoto(id, p.prepared, { caption: p.caption, credit: p.credit, creditHref: p.creditHref.trim(), takenOn: p.takenOn, version })
         newIds.set(p.key, r.photoId); version = r.version
       }
       for (const pid of gone) { setStep('Removing photos…'); version = (await ed.act('removePhoto', { id: pid, version }, { reload: false })).version }
@@ -185,21 +209,26 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
         {preview && <div className={s.mdPreview} dangerouslySetInnerHTML={{ __html: renderLightMarkdown(desc) || '<p><i>Nothing yet</i></p>' }} />}
       </label>
 
-      <div className={n.field}>Photos {photos.length > 0 && <span className={n.note}>(first one shows first)</span>}
+      <div className={n.field}>Photos and videos {photos.length > 0 && <span className={n.note}>(first one shows first)</span>}
         <div className={s.photoGrid}>
           {photos.map((p, i) => (
             <div key={p.key} className={s.photoRow}>
-              <img src={p.url} alt="" />
+              {p.kind === 'video'
+                ? <span className={s.videoThumb} title="Video">{p.poster && <img src={p.poster} alt="" referrerPolicy="no-referrer" />}<i aria-hidden="true" /></span>
+                : <img src={p.url} alt="" />}
               <div className={s.photoFields}>
                 <input className={n.input} placeholder="Caption (optional)" maxLength={300} value={p.caption} onChange={(e) => setPhoto(p.key, 'caption', e.target.value)} />
                 <input className={n.input} placeholder="Credit (defaults to your name)" maxLength={120} value={p.credit} onChange={(e) => setPhoto(p.key, 'credit', e.target.value)} />
-                <label className={n.note}>Taken <input className={n.input} type="date" value={p.takenOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPhoto(p.key, 'takenOn', e.target.value)} style={{ padding: '2px 4px' }} />
-                  {p.prepared?.takenOn && p.takenOn === p.prepared.takenOn && ' (from the photo)'}</label>
+                <input className={n.input} type="url" inputMode="url" placeholder="Credit link (https://…, optional)" aria-label="Credit link" maxLength={500} value={p.creditHref} onChange={(e) => setPhoto(p.key, 'creditHref', e.target.value)} />
+                {p.kind === 'video'
+                  ? <span className={n.note}>Video: <a className={n.link} href={p.url} target="_blank" rel="noopener noreferrer">{p.url.replace(/^https:\/\/(www\.)?/, '')}</a></span>
+                  : <label className={n.note}>Taken <input className={n.input} type="date" value={p.takenOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPhoto(p.key, 'takenOn', e.target.value)} style={{ padding: '2px 4px' }} />
+                  {p.prepared?.takenOn && p.takenOn === p.prepared.takenOn && ' (from the photo)'}</label>}
               </div>
               <div className={s.photoBtns}>
-                <button type="button" className={n.icon} disabled={i === 0} onClick={() => movePhoto(i, -1)} aria-label="Move photo earlier" title="Earlier">↑</button>
-                <button type="button" className={n.icon} disabled={i === photos.length - 1} onClick={() => movePhoto(i, 1)} aria-label="Move photo later" title="Later">↓</button>
-                <button type="button" className={n.icon} onClick={() => dropPhoto(p)} aria-label="Remove photo" title="Remove">✕</button>
+                <button type="button" className={n.icon} disabled={i === 0} onClick={() => movePhoto(i, -1)} aria-label={`Move ${p.kind === 'video' ? 'video' : 'photo'} earlier`} title="Earlier">↑</button>
+                <button type="button" className={n.icon} disabled={i === photos.length - 1} onClick={() => movePhoto(i, 1)} aria-label={`Move ${p.kind === 'video' ? 'video' : 'photo'} later`} title="Later">↓</button>
+                <button type="button" className={n.icon} onClick={() => dropPhoto(p)} aria-label={`Remove ${p.kind === 'video' ? 'video' : 'photo'}`} title="Remove">✕</button>
               </div>
             </div>
           ))}
@@ -220,7 +249,14 @@ export default function EntryEditor({ ed, tree, site, start, searchPlaceholder, 
             <button type="button" className={n.small} disabled={busy || !webUrl.trim()} onClick={addFromWeb}>Add photo</button>
           </div>
         )}
-        {!photos.length && !tree.byId.get(Number(collId))?.photoFree && <span className={s.warn}>Visitors see an entry once it has a photo.</span>}
+        {photos.length < MAX_PHOTOS && (
+          <div className={s.webPhoto}>
+            <input className={n.input} type="url" inputMode="url" aria-label="Web address of a video" placeholder="Or paste a video link (YouTube, Vimeo, .mp4 or .webm)" value={videoUrl} disabled={busy}
+              onChange={(e) => setVideoUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addVideo() } }} />
+            <button type="button" className={n.small} disabled={busy || !videoUrl.trim()} onClick={addVideo}>Add video</button>
+          </div>
+        )}
+        {!photos.length && !tree.byId.get(Number(collId))?.photoFree && <span className={s.warn}>Visitors see an entry once it has a photo or video.</span>}
       </div>
 
       <div className={n.field}>Details <span className={n.note}>(label · value lines under “Details” in the popup)</span>

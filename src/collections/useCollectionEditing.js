@@ -49,10 +49,11 @@ export function useCollectionEditing(site, { active }) {
     return r
   }, [reload])
 
-  const uploadPhoto = useCallback(async (entryId, p, { caption, credit, takenOn, version } = {}) => {
+  const uploadPhoto = useCallback(async (entryId, p, { caption, credit, creditHref, takenOn, version } = {}) => {
     const qs = new URLSearchParams({ entry: String(entryId), width: String(p.width), height: String(p.height) })
     if (caption) qs.set('caption', caption)
     if (credit) qs.set('credit', credit)
+    if (creditHref) qs.set('creditHref', creditHref)
     if (takenOn) qs.set('takenOn', takenOn)
     if (version) qs.set('version', String(version))
     return fetch(`${API}/photo?${qs}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': p.type }, body: p.blob }).then(json)

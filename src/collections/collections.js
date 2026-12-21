@@ -15,6 +15,7 @@ import { buildPopupCard, escapeHtml } from '../friends/popupCard.js'
 import { addMarkerImage, markerDataUri, markerAnchor, loadIconLibrary, sizeScale } from '../lib/markers.js'
 import { keepPopupOnMap } from '../lib/popupFit.js'
 import { renderLightMarkdown } from './lightMarkdown.js'
+import { readVideoUrl } from '../../lib/content/videoUrl.js'
 
 const SOURCE = 'ea-collections'
 export const COLLECTION_LAYERS = ['ea-col-clusters', 'ea-col-count', 'ea-col-pins']
@@ -227,6 +228,14 @@ export function collectionTipHtml(tree, feature, cls = '') {
 const fmtDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const fmtTaken = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return `Photo taken ${new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` }
 
+// A video on an entry (added by web address): its credit is the link to where the video lives, so the source is on the slide itself
+function videoSlide(p) {
+  const v = readVideoUrl(p.url)
+  if (!v) return null
+  const credit = !p.credit || p.credit === v.label ? v.label : `${p.credit} ${v.provider === 'file' ? '·' : 'on'} ${v.label}`
+  return { video: true, url: v.url, poster: p.poster, caption: p.caption, credit, creditHref: p.creditHref || v.url }
+}
+
 /** The entry's popup card HTML (shared popup frame: src/friends/popupCard.js). permalink = this entry's shareable URL. */
 export function entryPopupHtml(tree, entry, permalink) {
   const c = tree.byId.get(entry.collectionId)
@@ -238,7 +247,7 @@ export function entryPopupHtml(tree, entry, permalink) {
     layerName: (c?.path || []).join(' › '),
     swatchIcon: c ? markerDataUri(c.pin) : undefined,
     title: entry.title,
-    photos: entry.photos.map((p) => ({ url: p.url, caption: p.caption, credit: p.credit, note: p.takenOn ? fmtTaken(p.takenOn) : '' })),
+    photos: entry.photos.map((p) => (p.kind === 'video' ? videoSlide(p) : { url: p.url, caption: p.caption, credit: p.credit, creditHref: p.creditHref, note: p.takenOn ? fmtTaken(p.takenOn) : '' })).filter(Boolean),
     lead: entry.descriptionMd ? `<div class="fp-md">${renderLightMarkdown(entry.descriptionMd)}</div>` : '',
     fields: entry.details || [],
     detailsOpen: true,

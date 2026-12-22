@@ -371,7 +371,36 @@ if not os.path.exists(PA_NEAR) and os.path.exists(ds('padus', 'raw', 'padus41_co
             if len(ptree.query(g, predicate='intersects')):
                 keep.append(f)
     json.dump(keep, open(PA_NEAR, 'w'))
-pa_feats = json.load(open(PA_NEAR)) if os.path.exists(PA_NEAR) else []
+
+
+def stream_features(path, chunk=1 << 24):
+    """The features of a JSON array file, one at a time. padus_near.json is 2 GB: json.load on it needs more memory than
+    a GitHub runner has, which killed every scheduled run of spills-weekly in December 2026."""
+    dec = json.JSONDecoder()
+    with open(path) as fh:
+        buf = fh.read(chunk).lstrip()
+        if not buf.startswith('['):
+            raise ValueError(f'{path} is not a JSON array')
+        pos, eof = 1, False
+        while True:
+            while pos < len(buf) and buf[pos] in ' \t\r\n,':
+                pos += 1
+            if pos < len(buf) and buf[pos] == ']':
+                return
+            try:
+                if pos >= len(buf):
+                    raise ValueError('need more')
+                obj, pos = dec.raw_decode(buf, pos)
+            except ValueError:   # the feature continues past what has been read
+                if eof:
+                    raise ValueError(f'{path} ends in the middle of a feature')
+                more = fh.read(chunk)
+                eof = not more
+                buf, pos = buf[pos:] + more, 0
+                continue
+            yield obj
+
+
 DES = {}
 des_csv = ds('padus', 'work', 'designations.csv')
 if os.path.exists(des_csv):
@@ -379,7 +408,9 @@ if os.path.exists(des_csv):
 # One area per name + manager + designation + state, its parcels merged (as analyze.py).
 GAP_RANK = {'1': 1, '2': 2, '3': 3, '4': 4}
 groups = {}
-for f in pa_feats:
+n_parcels = 0
+for f in (stream_features(PA_NEAR) if os.path.exists(PA_NEAR) else ()):
+    n_parcels += 1
     p = f['properties']
     nm = ' '.join((p.get('Unit_Nm') or '').split()) or 'Unnamed protected area'
     key = (nm.upper(), p.get('Mang_Name') or '', p.get('Des_Tp') or '', p.get('State_Nm') or '')
@@ -405,7 +436,10 @@ for k, a in enumerate(pa_areas):
         pa_by_zone[z][0].append(transform(FWD[z], g))
         pa_by_zone[z][1].append(k)
 pa_tree = {z: (STRtree(gs), gs, ix) for z, (gs, ix) in pa_by_zone.items()}
-print(f'protected areas near reports: {len(pa_feats)} parcels → {len(pa_areas)} areas', flush=True)
+import resource  # noqa: E402
+PEAK = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1e9 if sys.platform == 'darwin' else 1e6)
+print(f'peak memory so far: {PEAK:.1f} GB', flush=True)
+print(f'protected areas near reports: {n_parcels} parcels → {len(pa_areas)} areas', flush=True)
 
 
 def areas_near(lon, lat, R):

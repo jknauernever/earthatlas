@@ -68,8 +68,11 @@ def grams(tt):
 
 class NamedPlaces:
     def __init__(self):
-        words = '/usr/share/dict/web2'
-        self.common = {w.strip().upper() for w in open(words) if w.strip().islower()} if os.path.exists(words) else set()
+        # One-word Census places that are also ordinary English words (KENT, WARREN), from macOS's /usr/share/dict/web2
+        # (Webster's Second, public domain). Kept here because GitHub's runners have no such file: without it the bake
+        # placed reports at the wrong towns. A missing list must stop the bake, so there is no fallback.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ordinary-words.txt')) as fh:
+            self.common = {w.strip() for w in fh if w.strip()}
         self.names = collections.defaultdict(list)   # (name, ST) → [(lon, lat, kind, label, fid)]
         self.linear = set()                           # (name, ST) of GNIS streams, lakes, canals
         for r in csv.DictReader(open(ds('gnis', 'raw', 'DomesticNames_National.txt'), encoding='utf-8-sig'), delimiter='|'):

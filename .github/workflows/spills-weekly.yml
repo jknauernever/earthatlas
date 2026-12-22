@@ -11,9 +11,8 @@
 #      No Blob write token and no database in GitHub. A bake that lost more than 5% of a count is refused (exit 3);
 #   5. saves what next week needs (this year's NRC files, the geocoding cache) back to Blob.
 #
-# NOT here yet: PHMSA pipeline data. phmsa.dot.gov refuses scripted downloads, so a person downloads its zips; the Mac
-# job picked them up from ~/Downloads and rebuilt the national `phmsa` dataset. Until that is moved, the bake keeps
-# using the PHMSA data staged with the inputs.
+# PHMSA pipeline data: phmsa.dot.gov refuses scripted downloads, so a person drops its zips on a monthly issue and
+# phmsa-update.yml publishes them. This bake uses the latest ones for the Lake Michigan analysis.
 #
 # Inputs:
 #   mode = full   (the schedule) bake and publish
@@ -81,6 +80,11 @@ jobs:
           if curl -sSf -m 600 -o "$RUNNER_TEMP/state.tar.zst" "$BLOB/$INPUTS/nrc-state.tar.zst?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; then
             tar --zstd -x -C data -f "$RUNNER_TEMP/state.tar.zst" && rm "$RUNNER_TEMP/state.tar.zst" && echo "restored last week's state"
           else echo "no saved state yet: using the staged inputs as they are"; fi
+          # The PHMSA files last dropped on the monthly issue (phmsa-update.yml); absent until the first pickup.
+          code=$(curl -s -m 300 -o "$RUNNER_TEMP/phmsa.tar.zst" -w '%{http_code}' "$BLOB/$INPUTS/phmsa-state.tar.zst?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT") || code=000
+          if [ "$code" = 200 ]; then tar --zstd -x -C data -f "$RUNNER_TEMP/phmsa.tar.zst" && echo "restored the last PHMSA pickup"
+          elif [ "$code" = 404 ]; then echo "no PHMSA pickup yet: using the staged files"
+          else echo "PHMSA pickup: HTTP $code"; exit 1; fi
           df -h . | tail -1
 
       - name: Smoke test (one state)

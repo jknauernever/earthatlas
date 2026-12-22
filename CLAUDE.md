@@ -54,7 +54,7 @@ Run the smallest test that covers the change, not all suites.
 - Database writes happen in a `CRON_SECRET`-locked endpoint under `api/cron/` (example: `ships-fcc-weekly.yml` → `api/cron/ships-fcc-lookup.js`).
 - A file a person must download by hand is uploaded on a signed-in admin page (example: the IMO scrubber list on `/ships/intake`). Files that may not be republished (IMO GISIS) never go to a GitHub issue or the public Blob store.
 
-Still on the old Mac as a launchd job, to be moved: `scripts/bake-spills/weekly.sh` (`/spills`); its inputs are staged on Blob under `spills/bake-inputs/v1/`. The Metro Vancouver check is `ships-mv-weekly.yml` (macOS runner, for the OCR): it stores files that changed in place through `api/cron/ships-mv-permits.js` and reports gone or new files to one issue (label `mv-permits`).
+`/spills` is baked weekly by `spills-weekly.yml` (inputs staged on Blob under `spills/bake-inputs/v1/`). Its pipeline accident data comes from `phmsa-update.yml`: PHMSA blocks scripted downloads, so a monthly issue (label `phmsa-update`) asks Josh for five public-domain zips, dropped in a comment. The Metro Vancouver check is `ships-mv-weekly.yml` (macOS runner, for the OCR): it stores files that changed in place through `api/cron/ships-mv-permits.js` and reports gone or new files to one issue (label `mv-permits`).
 
 - Daily GFW ship-track chain: `ships-gfw-tracks-bake` → `ships-gfw-month` (one run per month of data) → `ships-gfw-index` → `ships-gfw-identities` → `ships-counts`.
 - Others: weekly `ships-noaa-month`, `ct-voyages-bake`, and the `mrms` / `gsmap` / `gmgsi` / `liveocean` / `climatetrace` / `permits` bakes.

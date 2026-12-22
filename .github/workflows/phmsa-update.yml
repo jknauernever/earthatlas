@@ -1,0 +1,153 @@
+# Monthly PHMSA pipeline accident update for /spills (Josh 2026-12-22; until then a job on his Mac asked for the files and
+# picked them up from Downloads). phmsa.dot.gov refuses scripted downloads, so a person fetches five zips, from any
+# computer, and drags them into the issue this opens. The files are public domain, so a public issue is fine for them.
+#
+#   remind  the 1st of the month: opens one issue assigned to Josh (label phmsa-update), unless one is still open
+#   pickup  Josh comments on that issue with the zips attached:
+#             1. restores the PHMSA files we hold from Blob (the bake inputs, then what the last pickup saved);
+#             2. checks the attached files (scripts/national/phmsa/pickup.py) and builds the dataset (build.py);
+#             3. publishes it: one-file upload tokens, then api/cron/national-publish.js (CRON_SECRET), which refuses a
+#                version that lost data. The map and reports read the new version at once, with no deploy;
+#             4. saves the files for spills-weekly.yml, whose next bake uses them for the Lake Michigan analysis;
+#             5. answers on the issue: closed when it worked, or what to fix.
+#
+# Only comments by JOSH on an issue with the label start a pickup, and only his attachments are read: the repo is public.
+# By hand: mode = remind opens the issue now; mode = dry reads an issue's attachments and checks everything, publishes nothing.
+name: phmsa-update
+
+on:
+  schedule:
+    - cron: '10 16 1 * *'   # 1st of each month, 16:10 UTC
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'remind = open the issue now · dry = check an issue''s files, publish nothing · full = pick up an issue''s files'
+        type: choice
+        options: [remind, dry, full]
+        default: remind
+      issue:
+        description: 'Issue number (dry and full)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  JOSH: jknauernever
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  remind:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'remind')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the reminder issue
+        run: |
+          gh label create phmsa-update --color 0E7490 --description "Monthly PHMSA pipeline files for /spills" 2>/dev/null || true
+          open=$(gh issue list --label phmsa-update --state open --json number --jq 'length')
+          if [ "$open" != 0 ]; then echo "a reminder is already open"; exit 0; fi
+          cat > body.md <<'EOB'
+          Time to refresh the pipeline accident data on EarthAtlas /spills (a few minutes, from any computer):
+
+          1. Open the [PHMSA download page](https://www.phmsa.dot.gov/data-and-statistics/pipeline/distribution-transmission-gathering-lng-and-liquid-accident-and-incident-data).
+          2. Download these five zips:
+             - `incident_gas_distribution_jan2010_present.zip`
+             - `incident_gas_transmission_gathering_jan2010_present.zip`
+             - `incident_liquefied_natural_gas_jan2011_present.zip`
+             - `accident_hazardous_liquid_jan2010_present.zip`
+             - `accident_gravity_reporting_regulated_jul2020_present.zip`
+          3. Drag them into a comment below, wait for the uploads to finish, and click **Comment**.
+
+          A few minutes later this issue says what changed and closes itself, or says what to fix. If you attach only some of the files, the rest stay as they are.
+
+          Why by hand: PHMSA's site blocks automatic downloads.
+          EOB
+          gh issue create --title "PHMSA pipeline files for /spills ($(date -u +%Y-%m))" --label phmsa-update --assignee "$JOSH" --body-file body.md
+
+  pickup:
+    if: >-
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.issue.state == 'open'
+        && github.event.comment.user.login == 'jknauernever' && contains(github.event.issue.labels.*.name, 'phmsa-update')
+        && contains(github.event.comment.body, '.zip'))
+      || (github.event_name == 'workflow_dispatch' && inputs.mode != 'remind')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: phmsa-pickup
+      cancel-in-progress: false
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      BLOB: https://fxj3imydg9misw9w.public.blob.vercel-storage.com
+      INPUTS: spills/bake-inputs/v1
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      MODE: ${{ inputs.mode || 'full' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: scripts/bake-spills/requirements.txt }
+      - run: pip install --quiet -r scripts/bake-spills/requirements.txt
+
+      - name: Restore the PHMSA files we hold
+        run: |
+          [[ "$ISSUE" =~ ^[0-9]{1,7}$ ]] || { echo "an issue number is needed"; exit 2; }
+          mkdir -p data
+          curl -sSf --retry 3 -m 900 "$BLOB/$INPUTS/national.tar.zst" | tar --zstd -x -C data --wildcards 'national/phmsa/raw/*/*.txt' national/census/work/states.geojson
+          code=$(curl -s -m 300 -o "$RUNNER_TEMP/state.tar.zst" -w '%{http_code}' "$BLOB/$INPUTS/phmsa-state.tar.zst?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          if [ "$code" = 200 ]; then tar --zstd -x -C data -f "$RUNNER_TEMP/state.tar.zst"; echo "restored the last pickup"
+          elif [ "$code" = 404 ]; then echo "no earlier pickup"
+          else echo "reading the last pickup: HTTP $code"; exit 1; fi
+          ls -l data/national/phmsa/raw/*/
+
+      - name: Check the attached files
+        id: check
+        run: |
+          gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" --jq ".[] | select(.user.login == \"$JOSH\") | .body" > "$RUNNER_TEMP/comments.txt"
+          rc=0; python scripts/national/phmsa/pickup.py "$RUNNER_TEMP/comments.txt" "$RUNNER_TEMP/report.md" || rc=$?
+          if [ $rc = 0 ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif [ $rc = 4 ]; then
+            # Something for Josh to fix, not a broken job: say so on the issue, and end without an alert.
+            echo "refused=true" >> "$GITHUB_OUTPUT"
+          else exit $rc; fi
+
+      - name: Build and publish
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          stamp=$(date -u +%Y%m%d-%H%M)
+          python scripts/national/phmsa/build.py "$stamp"
+          if [ "$MODE" = dry ]; then node scripts/national/publish-ci.mjs phmsa "$stamp" --dry-run
+          else node scripts/national/publish-ci.mjs phmsa "$stamp"; fi
+
+      - name: Save the files for the weekly bake
+        if: steps.check.outputs.ok == 'true' && env.MODE == 'full'
+        env:
+          SHIPS_TOKEN_URL: https://earthatlas.org/api/cron/spills-upload-token
+        run: |
+          tar -C data --zstd -cf "$RUNNER_TEMP/phmsa-state.tar.zst" national/phmsa/raw national/phmsa/work
+          node scripts/ships/track-grid-put.mjs "$INPUTS/phmsa-state.tar.zst" "$RUNNER_TEMP/phmsa-state.tar.zst" application/zstd
+
+      - name: Answer on the issue
+        if: always() && env.MODE == 'full'
+        env:
+          OK: ${{ steps.check.outputs.ok }}
+          REFUSED: ${{ steps.check.outputs.refused }}
+          JOB: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$JOB" = success ] && [ "$OK" = true ]; then
+            { echo "The pipeline data on /spills is updated:"; echo; cat "$RUNNER_TEMP/report.md"; } > answer.md
+            gh issue comment "$ISSUE" --body-file answer.md && gh issue close "$ISSUE"
+          elif [ "$REFUSED" = true ]; then
+            { echo "Nothing was changed on /spills. To fix:"; echo; cat "$RUNNER_TEMP/report.md"; echo; echo "Attach the corrected file in a new comment. If a wrong file is still attached above, delete that comment first."; } > answer.md
+            gh issue comment "$ISSUE" --body-file answer.md
+          else
+            gh issue comment "$ISSUE" --body "The update did not finish. Your files are fine to leave here. Details: $RUN_URL"
+          fi

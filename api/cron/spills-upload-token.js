@@ -10,11 +10,14 @@
  *   POST { pathname } → { token }
  */
 import { generateClientTokenFromReadWriteToken } from '@vercel/blob/client'
+import { ciUploadAllowed } from '../../lib/national/publish.js'
 
 // A bake's files: spills/<YYYYMMDD-HHMM>/<name>.json|geojson and one level of per-state / per-year detail folders.
 const BAKE_FILE = /^spills\/\d{8}-\d{4}\/([a-z-]+-\d{8}-\d{4}\.(json|geojson)|[a-z-]+-\d{8}-\d{4}\/(\d{4}|[A-Z]{2})\.(json|geojson))$/
 // What the bake carries from one week to the next (this year's NRC files, the geocoding cache): rewritten every run.
-const STATE = 'spills/bake-inputs/v1/nrc-state.tar.zst'
+// phmsa-state: the PHMSA files a person dropped on the reminder issue (.github/workflows/phmsa-update.yml), which also
+// uploads the national phmsa dataset through here (ciUploadAllowed).
+const STATE = /^spills\/bake-inputs\/v1\/(nrc|phmsa)-state\.tar\.zst$/
 
 export default async function handler(req, res) {
   const secret = process.env.CRON_SECRET
@@ -25,8 +28,8 @@ export default async function handler(req, res) {
     const chunks = []
     for await (const c of req) chunks.push(c)
     const { pathname } = JSON.parse(Buffer.concat(chunks).toString() || '{}')
-    const isState = pathname === STATE
-    if (!isState && !BAKE_FILE.test(pathname || '')) throw new Error(`path not allowed: ${pathname}`)
+    const isState = STATE.test(pathname || '')
+    if (!isState && !BAKE_FILE.test(pathname || '') && !ciUploadAllowed(pathname)) throw new Error(`path not allowed: ${pathname}`)
     const token = await generateClientTokenFromReadWriteToken({
       token: process.env.BLOB_READ_WRITE_TOKEN,
       pathname,

@@ -100,12 +100,15 @@ jobs:
         run: |
           [[ "$ISSUE" =~ ^[0-9]{1,7}$ ]] || { echo "an issue number is needed"; exit 2; }
           mkdir -p data
-          curl -sSf --retry 3 -m 900 "$BLOB/$INPUTS/national.tar.zst" | tar --zstd -x -C data --wildcards 'national/phmsa/raw/*/*.txt' national/census/work/states.geojson
+          curl -sSf --retry 3 -m 900 -o "$RUNNER_TEMP/national.tar.zst" "$BLOB/$INPUTS/national.tar.zst"
+          tar --zstd -x -C data -f "$RUNNER_TEMP/national.tar.zst" national/census/work/states.geojson
+          # The staged files may not include PHMSA's own; then the first pickup needs all five zips (pickup.py says so).
+          tar --zstd -x -C data -f "$RUNNER_TEMP/national.tar.zst" --wildcards 'national/phmsa/raw/*/*.txt' 2>/dev/null || echo "no PHMSA files in the staged inputs"
           code=$(curl -s -m 300 -o "$RUNNER_TEMP/state.tar.zst" -w '%{http_code}' "$BLOB/$INPUTS/phmsa-state.tar.zst?v=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
           if [ "$code" = 200 ]; then tar --zstd -x -C data -f "$RUNNER_TEMP/state.tar.zst"; echo "restored the last pickup"
           elif [ "$code" = 404 ]; then echo "no earlier pickup"
           else echo "reading the last pickup: HTTP $code"; exit 1; fi
-          ls -l data/national/phmsa/raw/*/
+          find data/national/phmsa/raw -name '*.txt' -exec ls -l {} + 2>/dev/null || true
 
       - name: Check the attached files
         id: check

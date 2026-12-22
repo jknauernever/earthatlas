@@ -7,7 +7,7 @@ data/national/phmsa/raw/, where build.py reads them. phmsa.dot.gov refuses scrip
 
 Each zip is recognised by the data file inside it, so a renamed download ("… (1).zip") still works. Only that one text file
 is taken out. A file is refused when it is not one of the five, has lost columns or more than 5% of its reports, or ends
-earlier than the one we hold. All or nothing: any refusal leaves raw/ as it was. The report is written for the issue.
+earlier than the one we hold; and any form we hold no copy of must be attached. All or nothing: any refusal leaves raw/ as it was. The report is written for the issue.
 Exit 0 = taken in; 4 = refused, or nothing attached (report.md says why); anything else = a fault.
 """
 import csv, io, os, re, sys, tempfile, urllib.request, zipfile
@@ -99,6 +99,10 @@ def main(args):
         lines.append(f'- {FORMS[form]}: {n:,} reports{note}, through {newest}')
     if not items:
         problems.append('No zip files were attached')
+    # build.py quietly builds with less when a form is absent, so every form must be attached now or already held.
+    lost = [f for f in FORMS if f not in take and not os.path.exists(ds('phmsa', 'raw', f, f'{f}.txt'))]
+    if items and not problems and lost:
+        problems += [f'{FORMS[f]}: attach `{f}.zip` too; we have no earlier copy of it' for f in lost]
     ok = not problems
     if ok:
         for form, (raw, _) in take.items():

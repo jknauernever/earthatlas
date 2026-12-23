@@ -70,13 +70,14 @@ const shipTypeOf = (t) => (t ? title(t).replace(/\/(\w)/g, (m, x) => `/${x.toUpp
 const BANDS = [[1e3, 'Under 1,000 gal'], [25e3, '1,000–25,000 gal'], [250e3, '25,000–250,000 gal'], [2.5e6, '250,000–2.5M gal'], [Infinity, '2.5M gal or more']]
 const bandOf = (g) => (g == null ? null : BANDS.find(([lim]) => g < lim)[1])
 const SCRUBBER_YES = 'Scrubber-fitted ship'
-// The two scrubber lists (as the scrubber report names them).
+// The scrubber sources (as the scrubber report names them).
 const SCRUBBER_SRC = {
   gisis: { name: 'IMO GISIS scrubber notifications (MARPOL Annex VI Reg. 4.2)', short: 'IMO', href: 'https://gisis.imo.org/' },
   mep: { name: 'MEP Alliance scrubber lists', short: 'MEP Alliance', href: 'https://www.mepalliance.org/list-of-scrubber-fitted-ships' },
+  epa: { name: 'EPA Vessel General Permit filings (declared by the operator)', short: 'EPA', href: 'https://vgpenoi.epa.gov/ords/vgpenoi/f?p=vgp:search' },
 }
 const ScrubberBadge = ({ r }) => {
-  const ks = r.scrubberSrc === 'both' ? ['gisis', 'mep'] : [r.scrubberSrc]
+  const ks = String(r.scrubberSrc).replace('both', 'gisis+mep').split('+')
   return <div className={b.sub}>{r.scrubberVessel ? <a className={c.src} href={`/ships?v=${r.scrubberVessel}`} target="_blank" rel="noopener noreferrer" title="Open this ship’s card">Scrubber-fitted</a> : 'Scrubber-fitted'}
     {' '}({ks.map((k, i) => <span key={k}>{i > 0 && ', '}<Src href={SCRUBBER_SRC[k].href} title={SCRUBBER_SRC[k].name}>{SCRUBBER_SRC[k].short}</Src></span>)})</div>
 }
@@ -464,7 +465,7 @@ export default function OilTransfersReport() {
           <TopFilters st={st} set={set} facetRows={facetRows} />
           <div className={b.filterBar}>
             {!viewingSmall && st.sc !== SCRUBBER_YES && <button type="button" className={b.chip} onClick={() => set({ sc: SCRUBBER_YES })}
-              title="Ships in the IMO’s scrubber notifications or on the MEP Alliance lists">Scrubber ships only</button>}
+              title="Ships in the IMO’s scrubber notifications, on the MEP Alliance lists or in an active EPA discharge permit">Scrubber ships only</button>}
             {viewingSmall && <span className={b.chip}><b>Showing:</b> small craft<button type="button" className={b.chipX} onClick={() => set({ g: '' })} aria-label="Back to the main counts">×</button></span>}
             <FilterChips st={st} set={set} clearAll={clearAll} count={shown.length} hint="Click a number, a month or a bar to narrow the whole report." />
           </div>
@@ -554,8 +555,8 @@ export default function OilTransfersReport() {
                 its tug has a call at the notified place in the widened window. An ATB barge and its tug are one unit, so an ATB transfer whose tug is not there
                 is not seen; a towed barge can be left at a dock, so one whose tug is not there can’t be checked.</dd>
               <dt>Scrubber-fitted ships</dt>
-              <dd>A ship counts as scrubber-fitted when it is in the <Src href={SCRUBBER_SRC.gisis.href}>IMO’s scrubber notifications</Src> or on
-                the <Src href={SCRUBBER_SRC.mep.href}>MEP Alliance lists</Src>, and every ship in EarthAtlas carrying the notified name is (narrowed to
+              <dd>A ship counts as scrubber-fitted when it is in the <Src href={SCRUBBER_SRC.gisis.href}>IMO’s scrubber notifications</Src>, on
+                the <Src href={SCRUBBER_SRC.mep.href}>MEP Alliance lists</Src>, or declared in an active <Src href={SCRUBBER_SRC.epa.href}>EPA discharge permit</Src>, and every ship in EarthAtlas carrying the notified name is (narrowed to
                 the ship whose MMSI AIS saw, where seen).</dd>
               <dt>Can’t be checked</dt>
               <dd>{Object.values(REASONS).join('; ')}.</dd>

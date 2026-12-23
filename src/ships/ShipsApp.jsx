@@ -2813,7 +2813,7 @@ export default function ShipsApp() {
                           </div>)}
                         <div className={styles.chipRow} style={{ marginTop: 8 }}>
                           <button type="button" className={scrubOnly ? styles.chipTrack : styles.chip} onClick={() => setScrubOnly((v) => !v)}
-                            title="Only ships with an exhaust scrubber: notified to IMO by their flag (IMO GISIS), or on the MEP Alliance scrubber lists. Combines with the kinds above.">
+                            title="Only ships with an exhaust scrubber: notified to IMO by their flag (IMO GISIS), on the MEP Alliance scrubber lists, or declared to EPA in an active discharge permit. Combines with the kinds above.">
                             Scrubber-fitted{inView?.scrub != null && <> <span className={styles.chipCount}>{inView.scrub.toLocaleString()}</span></>}
                           </button>
                         </div>
@@ -2826,6 +2826,9 @@ export default function ShipsApp() {
                             or listed by{' '}
                             <a className={styles.sourceLink} href="https://www.mepalliance.org/list-of-scrubber-fitted-ships" target="_blank" rel="noopener noreferrer"
                               title={`MEP Alliance scrubber lists, reported by an advocacy group${scrubMmsis ? `: ${scrubMmsis.by.mep.toLocaleString()} ships (${scrubMmsis.by.both.toLocaleString()} also notified to IMO; ${scrubMmsis.by.mep_inferred.toLocaleString()} matched by name only, inferred)` : ''}`}>MEP Alliance</a>
+                            {scrubMmsis?.by?.epa != null && <>{' '}or declared to{' '}
+                              <a className={styles.sourceLink} href="https://vgpenoi.epa.gov/ords/vgpenoi/f?p=vgp:search" target="_blank" rel="noopener noreferrer"
+                                title={`EPA Vessel General Permit filings, declared by the operator: ${scrubMmsis.by.epa.toLocaleString()} ships (${scrubMmsis.by.epa_only.toLocaleString()} on neither other list)`}>EPA</a></>}
                             {zoomedOutForKinds && ' (zoom in outside the Salish Sea)'}.{' '}
                             <button type="button" className={styles.inlineLink} onClick={() => setScrubOnly(false)}>Clear</button>
                             {' · '}<a className={styles.sourceLink} href={SCRUBBER_REPORT.path}>See the scrubber report →</a>

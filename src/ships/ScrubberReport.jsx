@@ -49,7 +49,7 @@ const LOOP = [
   ['open', 'Open loop', '#c2410c', 'washwater discharged to the sea'],
   ['hybrid', 'Hybrid', '#2563eb', 'can run open or closed'],
   ['closed', 'Closed loop', '#15803d', 'washwater kept on board for treatment'],
-  ['not_reported', 'Type not reported', '#6b7280', 'no scrubber type in the IMO notification, or listed by MEP Alliance only'],
+  ['not_reported', 'Type not reported', '#6b7280', 'no scrubber type in an IMO notification'],
 ]
 const LOOP_LABEL = Object.fromEntries(LOOP.map(([k, l]) => [k, l]))
 const loopOfShip = (a) => a.info?.scrubber?.loop || 'not_reported'
@@ -84,6 +84,7 @@ const SRC = {
   noaa: { name: 'NOAA / BOEM MarineCadastre AIS', href: 'https://hub.marinecadastre.gov/pages/vesseltraffic' },
   gisis: { name: 'IMO GISIS (MARPOL Annex VI Reg. 4.2)', href: 'https://gisis.imo.org/' },
   mep: { name: 'MEP Alliance scrubber lists', href: 'https://www.mepalliance.org/list-of-scrubber-fitted-ships' },
+  epa: { name: 'EPA Vessel General Permit filings', href: 'https://vgpenoi.epa.gov/ords/vgpenoi/f?p=vgp:search' },
   usace: { name: 'USACE Navigation Facilities (Docks)', href: 'https://geospatial-usace.opendata.arcgis.com/datasets/23d91bd988ac4fc9943128965bddfa37_0' },
   census: { name: 'U.S. Census Bureau (TIGER)', href: 'https://geocoding.geo.census.gov/geocoder/' },
   gfw: { name: 'Powered by Global Fishing Watch', href: 'https://globalfishingwatch.org' },
@@ -127,6 +128,10 @@ function readUrl() {
 const API = import.meta.env.DEV && new URLSearchParams(window.location.search).get('data') === 'prod' ? '/__prodread/api/ships' : '/api/ships'
 
 const Src = ({ k, children }) => <a className={c.src} href={SRC[k].href} target="_blank" rel="noopener noreferrer">{children || SRC[k].name}</a>
+
+/** Editions frozen before EPA's permits were counted (2026-12-23) hold no EPA number, and say nothing about EPA. */
+const hasEpa = (data) => data?.scrubberSet?.epa != null
+const ScrubberSrc = ({ epa }) => <><Src k="gisis">IMO</Src> · <Src k="mep">MEP Alliance</Src>{epa && <> · <Src k="epa">EPA</Src></>}</>
 
 export default function ScrubberReport() {
   const { edition } = useParams()
@@ -238,8 +243,8 @@ export default function ScrubberReport() {
         <p className={c.lede}>
           How often ships fitted with exhaust gas cleaning systems, better known as scrubbers, called at ports, terminals and refinery docks,
           month by month. A call is a ship stopped at a berth, counted minute by minute from <Src k="noaa">NOAA's AIS ship positions</Src>.
-          A ship counts as scrubber-fitted when it is in the <Src k="gisis">IMO's scrubber notifications</Src> or
-          on the <Src k="mep">MEP Alliance lists</Src>. A ship being scrubber-fitted does not show whether its scrubber was in use.
+          A ship counts as scrubber-fitted when it is in the <Src k="gisis">IMO's scrubber notifications</Src>{hasEpa(data) ? ', ' : ' or '}
+          on the <Src k="mep">MEP Alliance lists</Src>{hasEpa(data) && <>, or when its operator declared one in an active <Src k="epa">EPA discharge permit</Src></>}. A ship being scrubber-fitted does not show whether its scrubber was in use.
         </p>
 
         {data && <ReportFacts data={data} geo={st.geo} ed={ed} edition={edition} areaLine={fw?.[1]}
@@ -282,7 +287,7 @@ export default function ScrubberReport() {
             <Tile value={fmt(view.tot.scrubber_calls + (view.tot.est_calls || 0))} label="Scrubber-ship calls"
               sub={`at ${fmt(view.terminalsWithScrubber)} terminals${view.tot.est_calls ? `; ≈${fmt(view.tot.est_calls)} of them estimated` : ''}`}
               src={<><Src k="noaa">NOAA AIS</Src>{view.tot.est_calls ? <> · <Src k="gfw">Global Fishing Watch</Src></> : null}</>} />
-            <Tile value={fmt(view.shipIds.size)} label="Scrubber-fitted ships" sub="different ships that made those calls" src={<><Src k="gisis">IMO</Src> · <Src k="mep">MEP Alliance</Src></>} />
+            <Tile value={fmt(view.shipIds.size)} label="Scrubber-fitted ships" sub="different ships that made those calls" src={<ScrubberSrc epa={hasEpa(data)} />} />
             <Tile value={pct(view.tot.scrubber_calls, view.tot.large)} label="Share of large-ship calls" sub={`${fmt(view.tot.scrubber_calls)} of ${fmt(view.tot.large)} calls by passenger, cargo and tanker ships${view.tot.est_calls ? ', not counting estimates' : ''}`} src={<Src k="noaa">AIS ship type</Src>} />
             <Tile value={fmt((view.byOwn.ports?.scrubber_calls || 0) + (view.byOwn.ports?.est_calls || 0))} label="At ports"
               sub={`${fmt((view.byOwn.terminals?.scrubber_calls || 0) + (view.byOwn.terminals?.est_calls || 0))} at other terminals, ${fmt((view.byOwn.refineries?.scrubber_calls || 0) + (view.byOwn.refineries?.est_calls || 0))} at refinery docks`} src={<Src k="usace">dock owner: USACE</Src>} />
@@ -639,7 +644,7 @@ function ReportFacts({ data, geo, ed, edition, areaLine, query = '' }) {
 function LoopBadge({ info }) {
   const loop = info?.scrubber?.loop || 'not_reported'
   const col = LOOP.find(([k]) => k === loop)?.[2] || '#6b7280'
-  const src = info?.scrubber?.sources?.gisis ? 'gisis' : info?.scrubber?.sources?.mep ? 'mep' : null
+  const src = info?.scrubber?.sources?.gisis ? 'gisis' : info?.scrubber?.sources?.mep ? 'mep' : info?.scrubber?.sources?.epa ? 'epa' : null
   const maker = info?.scrubber?.maker
   const badge = <span className={c.loop} style={{ '--loop': col }}>{LOOP_LABEL[loop]}</span>
   return (
@@ -765,7 +770,7 @@ function Waters({ waters, geo, months }) {
           <div className={c.ownHead}>Scrubber-fitted ships</div>
           <div className={c.ownValue}>{fmt(tot.ships)}<span>ships in {words}</span></div>
           <div className={c.ownSub}>{fmt(tot.never)} of them only passed through</div>
-          <div className={c.tileSrc}>Source: {src} · <Src k="gisis">IMO</Src> · <Src k="mep">MEP Alliance</Src></div>
+          <div className={c.tileSrc}>Source: {src} · <ScrubberSrc epa={waters.ships.some((x) => x.epa != null)} /></div>
         </div>
         <div className={c.ownCard}>
           <div className={c.ownHead}>Passages</div>
@@ -1299,7 +1304,9 @@ function Method({ data, world, waters }) {
         <dt>Scrubber-fitted</dt>
         <dd>{fmt(s.vessels)} ships in EarthAtlas: {fmt(s.gisis)} with a scrubber notified to the IMO under MARPOL Annex VI Regulation 4.2
           (<Src k="gisis">IMO GISIS</Src>), {fmt(s.mep)} on the <Src k="mep" /> ({fmt(s.mep_inferred)} matched by name and size only, marked
-          "inferred"). A ship on neither list may still have a scrubber. A ship being scrubber-fitted does not show whether
+          "inferred"){hasEpa(data) && <>, {fmt(s.epa)} whose operator lists scrubber effluent as a treated discharge in an active <Src k="epa">EPA Vessel General
+          Permit filing</Src> ({fmt(s.epa_only)} of them on neither other list). EPA does not verify these filings, and the ones read here are those naming a
+          Washington port</>}. A ship on {hasEpa(data) ? 'none of these lists' : 'neither list'} may still have a scrubber. A ship being scrubber-fitted does not show whether
           its scrubber was in use, at a berth or under way.</dd>
         <dt>Ship type</dt>
         <dd>The type stated by a ship’s <Src k="mrv">EU MRV emissions report</Src> (the newest year’s) and its registry records. Where those name
@@ -1325,7 +1332,7 @@ function Method({ data, world, waters }) {
           Island) are {data.estimated ? 'counted from hourly positions (≈)' : 'not counted'}, and the rest of the British Columbia coast is not in this report.
           {waters && <> Ship-hours count only the time between positions no more than {waters.rule.gapMinutes} minutes apart. Where a ship’s positions
           were not received, that time is not counted, so ship-hours are a minimum.</>}
-          {' '}A ship counts as scrubber-fitted only when it is on the IMO list or the MEP Alliance list, so the scrubber counts are also a minimum.
+          {' '}A ship counts as scrubber-fitted only when it is on the IMO list or the MEP Alliance list{hasEpa(data) && ', or declared in an active EPA permit'}, so the scrubber counts are also a minimum.
           The scrubber type (open loop, closed loop or hybrid) is shown only where the ship’s IMO notification states it.</dd>
         <dt>NOAA data</dt>
         {(() => { const rec = new Set(data.coverage.recorded || []); const noaa = data.coverage.months.filter((m) => !rec.has(m)); return <>

@@ -7,6 +7,7 @@
 #   zsh scripts/ships/prod.sh import-ports       back up, then countries, World Port Index, GFW anchorage names, match
 #   zsh scripts/ships/prod.sh import-anchorages  back up, then official anchorage areas: US (MarineCadastre + eCFR), Canada (DFO), non-designated (82 FR 10313)
 #   zsh scripts/ships/prod.sh import-portwatch   back up, then IMF PortWatch ports (port-card trends)
+#   zsh scripts/ships/prod.sh import-epa-vgp   back up, migrate, then EPA Vessel General Permit filings (args pass through)
 #   zsh scripts/ships/prod.sh import-commons     back up, then Wikimedia Commons photos + type categories (args pass through)
 #   zsh scripts/ships/prod.sh import-gfw         back up, then GFW vessel identities (args pass through, e.g. --mmsi-file F --resume)
 #   zsh scripts/ships/prod.sh warm-ports         pre-load Salish port cards (args pass through)
@@ -123,6 +124,18 @@ case "${1:-}" in
     need SHIPS_PROD_DATABASE_URL
     backup import-gisis
     prod_node scripts/ships/import-gisis.mjs all "${@:2}"
+    ;;
+  import-epa-vgp)
+    # EPA Vessel General Permit filings, from the newest hand-downloaded CSV (Josh 2026-12-23). One parallel dump, then migration 046
+    # (refused if another session's uncommitted migration would go in with it), then the import.
+    need SHIPS_PROD_DATABASE_URL
+    d=$BACKUPS/ships-prod-$(date +%Y%m%d-%H%M%S)-before-import-epa-vgp.dir; mkdir -p $BACKUPS
+    $PG/pg_dump "$(envval SHIPS_PROD_DATABASE_URL)" -n ships -Fd -j 4 --no-owner --no-privileges -f "$d"
+    echo "backup: $d ($(du -sh "$d" | cut -f1))"
+    others=$(git status --porcelain lib/ships/migrations | grep -v 046_epa_vgp.sql || true)
+    [ -z "$others" ] || { echo "prod.sh: uncommitted migrations that are not this import's: $others" >&2; exit 2 }
+    prod_node scripts/ships/migrate.mjs
+    prod_node scripts/ships/import-epa-vgp.mjs "${@:2}"
     ;;
   import-eu-mrv)
     need SHIPS_PROD_DATABASE_URL

@@ -20,7 +20,10 @@ const ATTR = {
   registry_owner: 'Owner (as listed by a registry)', owner: 'Owner', registered_owner: 'Registered owner',
   beneficial_owner: 'Beneficial owner', operator: 'Operator', ship_manager: 'Ship manager', image: 'Photo',
   vessel_class: 'Ship class', max_capacity: 'Capacity (people)', certificate: 'Certificate',
-  scrubber: 'Scrubber (EGCS), as notified to IMO', equivalent_compliance: 'MARPOL Annex VI Reg. 4.2 equivalent, as notified to IMO',
+  scrubber: 'Scrubber (exhaust gas cleaning system)', equivalent_compliance: 'MARPOL Annex VI Reg. 4.2 equivalent, as notified to IMO',
+  permit_operator: 'Permit operator', permit_discharges: 'Discharges', permit_discharges_treated: 'Discharges to be treated',
+  permit_discharges_monitored: 'Discharges to be monitored', ballast_capacity_m3: 'Ballast water capacity', hull_coating: 'Anti-fouling hull coating',
+  permit_ports: 'US ports the operator expected to visit',
 }
 const ORDER = Object.keys(ATTR)
 const label = (a) => ATTR[a] || (a.charAt(0).toUpperCase() + a.slice(1)).replaceAll('_', ' ')

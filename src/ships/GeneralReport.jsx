@@ -50,6 +50,7 @@ const SRC = {
   ct: { name: 'Climate TRACE', href: 'https://climatetrace.org' },
   gisis: { name: 'IMO GISIS', href: 'https://gisis.imo.org/Public/' },
   mep: { name: 'MEP Alliance', href: 'https://www.mepalliance.org/list-of-scrubber-fitted-ships' },
+  epa: { name: 'US EPA', href: 'https://vgpenoi.epa.gov/ords/vgpenoi/f?p=vgp:search' },
   cerulean: { name: 'SkyTruth Cerulean', href: 'https://cerulean.skytruth.org' },
   boem: { name: 'BOEM', href: 'https://www.data.boem.gov/' },
   emodnet: { name: 'EMODnet Human Activities', href: 'https://emodnet.ec.europa.eu/en/human-activities' },
@@ -224,7 +225,7 @@ function Coverage({ d }) {
     d.oilGas?.offshore && ['Offshore platforms and wind', 'US waters and Europe', '', <><Src k="boem" />, <Src k="uswtdb" />, <Src k="emodnet" /></>],
     inc && ['Incidents', 'United States (US Coast Guard, NOAA); Washington (Ecology)', inc.sources.length ? `${inc.years[0]?.year} – ${inc.years[inc.years.length - 1]?.year}` : '', <><Src k="uscg" />, NOAA, WA Ecology</>],
     d.slicks && ['Oil slicks', 'Worldwide', `${dayName(d.slicks.from)} – now`, <Src k="cerulean" />],
-    ['Scrubber-fitted ships', 'Worldwide', '', <><Src k="gisis" />, <Src k="mep" /></>],
+    ['Scrubber-fitted ships', 'Worldwide', '', <><Src k="gisis" />, <Src k="mep" />, <Src k="epa" /></>],
     ['Protected areas', 'US waters', '', <Src k="mpa" />],
     ['Orca critical habitat', 'Resident killer whales, United States and Canada', '', <Src k="srkw" />],
   ].filter(Boolean)
@@ -301,7 +302,7 @@ function Fleet({ f }) {
           { key: 'year', label: 'Year built', n: k.year_built },
           { key: 'photo', label: 'A photo', n: k.photo },
           { key: 'owner', label: 'An owner or operator', n: k.owner },
-          { key: 'scrubber', label: 'A scrubber fitted', n: k.scrubber, sub: <> <Src k="gisis" />, <Src k="mep" /></> },
+          { key: 'scrubber', label: 'A scrubber fitted', n: k.scrubber, sub: <> <Src k="gisis" />, <Src k="mep" />, <Src k="epa" /></> },
         ]} />
       </Card>
     </>

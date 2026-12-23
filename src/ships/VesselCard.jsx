@@ -27,6 +27,7 @@ export const EVIDENCE = {
   derived_identity: { label: 'Matched', cls: 'evInf', title: 'Identity match made by a third party' },
   community_curated: { label: 'Community', cls: 'evCom', title: 'Openly edited, community-curated (Wikidata or Wikimedia Commons), not an official registry' },
   unverified: { label: 'Unverified', cls: 'evInf', title: 'Unverified third-party information' },
+  self_declared: { label: 'Declared', cls: 'evInf', title: 'Declared to a public authority by the ship’s operator. The authority does not verify it' },
   operator_published: { label: 'Operator', cls: 'evInf', title: 'What the boat\'s own operator says on its website. Not a registry or AIS record, and not independently checked' },
 }
 
@@ -411,6 +412,7 @@ export default function VesselCard({ vesselId, onClose, onSelectVessel, onLoaded
             <TypeLine c={vessel.classification} typeClaims={latestPerSource('vessel_type')} Src={Src} />
             <ScrubberBlock assertions={vessel.assertions} />
             {renderOverview(CHAR_ROWS, null)}
+            <EpaPermit assertions={vessel.assertions} />
             {/* Owner and operator now sit under the name; the full ownership & management record is on History. */}
             {!CHAR_ROWS.concat(ROLE_ROWS).some(([attr]) => vessel.assertions.some((a) => a.attribute === attr)) && (
               <div className={styles.legendNoteText}>No characteristics published for this ship yet.</div>
@@ -609,19 +611,101 @@ function ScrubberBlock({ assertions }) {
   const imoScrub = all.filter((a) => a.source_id === 'imo-gisis-scrubbers' && a.attribute === 'scrubber')
   const imoEquiv = all.filter((a) => a.source_id === 'imo-gisis-scrubbers' && a.attribute === 'equivalent_compliance')
   const mep = all.filter((a) => a.attribute === 'scrubber' && ['mep-alliance-voyages', 'mep-alliance-fitted-ships'].includes(a.source_id))
-  if (!imoScrub.length && !imoEquiv.length && !mep.length) return null
+  const epa = epaPermits(all).current?.claims.scrubber
+  if (!imoScrub.length && !imoEquiv.length && !mep.length && !epa) return null
   const loops = [...new Set(imoScrub.flatMap((a) => a.detail?.loop || []))]
-  const head = imoScrub.length || mep.length
+  const head = imoScrub.length || mep.length || epa
     ? `Fitted${loops.length ? ` · ${loops.join(' / ')} loop` : ''}`
     : 'Approved equivalent (not stated as a scrubber)'
   return (
     <div className={`${styles.typeLine} ${styles.scrubBox}`}>
       <div className={`${styles.attrLabel} ${styles.scrubLabel}`}>Scrubber (exhaust gas cleaning system)</div>
-      <div className={styles.typeHead} title={loops.length ? 'Loop type as written in the IMO notification' : 'Neither source states open, closed or hybrid loop'}>{head}</div>
+      <div className={styles.typeHead} title={loops.length ? 'Loop type as written in the IMO notification' : 'No source here states open, closed or hybrid loop'}>{head}</div>
       <div className={styles.scrubRows}>
         <Reg42Lines assertions={all} />
         <MepLines assertions={all} />
+        {epa && (
+          <div className={styles.scrubRow}>
+            <div className={styles.scrubSrc}>EPA permit</div>
+            <div>
+              <strong>Declared to EPA by the operator, {epa.detail.filed}</strong>{' '}<EpaSrc a={epa} what="Exhaust gas scrubber effluent, listed as a treated discharge" />
+              <div className={styles.scrubMeta}>Scrubber effluent listed as a discharge to be treated</div>
+            </div>
+          </div>
+        )}
       </div>
+    </div>
+  )
+}
+
+const EPA_SOURCE = 'epa-vgp-noi'
+/** A ship's EPA Vessel General Permit filings (lib/ships/epaVgp.js): the newest one not terminated, and all of them, newest first. */
+function epaPermits(assertions) {
+  const by = new Map()
+  for (const a of assertions || []) {
+    if (a.source_id !== EPA_SOURCE) continue
+    const k = `${a.entity_key}|${a.sub_record_ref}`
+    const f = by.get(k) || by.set(k, { key: k, permit: a.detail.permit, filed: a.detail.filed, ended: a.detail.ended, claims: {} }).get(k)
+    f.claims[a.attribute] = a
+  }
+  const all = [...by.values()].sort((x, y) => String(y.filed).localeCompare(String(x.filed)))
+  return { all, current: all.find((f) => !f.ended) || null }
+}
+const EpaSrc = ({ a, what }) => (
+  <a className={`${styles.sourceLink} ${styles.srcLink}`} href={`/ships/source/${a.last_source_record_id}`} target="_blank" rel="noopener noreferrer"
+    title={`${what}: declared to EPA by the operator in Vessel General Permit filing ${a.detail.permit}, ${a.detail.filed}. EPA does not verify it.${EPA_MATCH[a.link_method] ? ` ${EPA_MATCH[a.link_method]}.` : ''} Click for the record.`}>EPA</a>)
+const EPA_MATCH = {
+  IMO_EXACT: 'Tied to this ship by an IMO number a vessel registry confirms',
+  IMO_AIS_CALLSIGN: 'Tied to this ship by the IMO number and call sign it broadcasts over AIS',
+  IMO_AIS_NAME: 'Tied to this ship by the IMO number and name it broadcasts over AIS',
+}
+
+/**
+ * The ship's EPA discharge permit (Josh 2026-12-23): the newest filing without a termination date. A terminated permit is only ever
+ * listed as ended. Ports are the ones the operator expected to visit, never calls.
+ */
+function EpaPermit({ assertions }) {
+  const [open, setOpen] = useState(false)
+  const { all, current } = epaPermits(assertions)
+  if (!all.length) return null
+  const c = current?.claims || {}
+  const Row = ({ label, a, children }) => (a ? (
+    <div className={styles.scrubRow}>
+      <div className={styles.scrubSrc}>{label}</div>
+      <div>{children} <EpaSrc a={a} what={label} /></div>
+    </div>
+  ) : null)
+  const any = Object.values(c)[0]
+  const list = (a) => (a.detail.list || []).join(', ')
+  const others = all.filter((f) => f !== current)
+  return (
+    <div className={styles.typeLine}>
+      <div className={styles.attrLabel}>EPA discharge permit</div>
+      {current ? <>
+        <div className={styles.typeNote}>Declared to EPA by the operator. EPA does not verify it.</div>
+        <div className={styles.scrubRows}>
+          <Row label="Filed" a={any}><strong>{current.filed}</strong> · permit {current.permit}</Row>
+          <Row label="Operator" a={c.permit_operator}>{c.permit_operator?.value_raw}</Row>
+          <Row label="Ballast tanks" a={c.ballast_capacity_m3}>{Math.round(c.ballast_capacity_m3?.detail.m3).toLocaleString()} m³
+            {c.ballast_capacity_m3?.detail.unit === 'gallons' && <> ({Number(c.ballast_capacity_m3.detail.value).toLocaleString()} gallons as filed)</>}</Row>
+          <Row label="Hull coating" a={c.hull_coating}>{c.hull_coating?.value_raw}{c.hull_coating?.detail.products && <>: {c.hull_coating.detail.products}</>}</Row>
+          {open && <>
+            <Row label="Discharges" a={c.permit_discharges}>{c.permit_discharges && list(c.permit_discharges)}</Row>
+            <Row label="Treated" a={c.permit_discharges_treated}>{c.permit_discharges_treated && list(c.permit_discharges_treated)}</Row>
+            <Row label="Monitored" a={c.permit_discharges_monitored}>{c.permit_discharges_monitored && list(c.permit_discharges_monitored)}</Row>
+            <Row label="Ports expected" a={c.permit_ports}>
+              {c.permit_ports && list(c.permit_ports)}
+              <div className={styles.scrubMeta}>Ports the operator expected to visit, not recorded calls</div>
+            </Row>
+          </>}
+        </div>
+      </> : <div className={styles.typeNote}>No active permit in this file.</div>}
+      {(open || !current) && others.map((f) => (
+        <div key={f.key} className={styles.typeNote}>{f.ended ? 'Ended permit' : 'Earlier filing'} {f.permit}: filed {f.filed}{f.ended && <>, ended {f.ended}</>}
+          {' '}<EpaSrc a={Object.values(f.claims)[0]} what="Permit dates" /></div>
+      ))}
+      {current && <button type="button" className={styles.inlineLink} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? 'Show less' : 'Discharges and ports'}</button>}
     </div>
   )
 }

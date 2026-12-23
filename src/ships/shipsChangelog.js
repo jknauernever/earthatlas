@@ -14,6 +14,7 @@ const S = {
   osm: { name: 'OpenStreetMap', href: 'https://www.openstreetmap.org/copyright' },
   gem: { name: 'Global Energy Monitor', href: 'https://globalenergymonitor.org' },
   mep: { name: 'MEP Alliance', href: 'https://www.mepalliance.org/list-of-scrubber-fitted-ships' },
+  epa: { name: 'US EPA', href: 'https://vgpenoi.epa.gov/ords/vgpenoi/f?p=vgp:search' },
 }
 
 // The numbers come from lib/ships/changelogCounts.js. Production refreshes them daily into Blob (api/cron/ships-counts.js,
@@ -45,7 +46,7 @@ export function buildCounts(n) {
     { label: 'Port visits', value: fmt(n.portVisits), detail: 'at ports worldwide', sources: [S.gfw] },
     { label: 'Ship emissions at terminals', value: `${fmt(te.co2eTonnes)} t`, detail: `CO₂e while stopped at the berths, from ${fmt(te.stays)} stops by the kinds of ship each terminal serves, at ${fmt(te.terminals)} terminals, ${span(te)}`, sources: [S.ct] },
     { label: 'Incidents', value: fmt(n.incidents), sources: ['US Coast Guard', 'NOAA IncidentNews', 'WA Dept. of Ecology'] },
-    { label: 'Ships with scrubbers', value: fmt(n.scrubberShips), sources: [S.gisis, S.mep] },
+    { label: 'Ships with scrubbers', value: fmt(n.scrubberShips), sources: [S.gisis, S.mep, S.epa] },
     { label: 'Official anchorages', value: fmt(n.anchorages), sources: [S.marinecadastre, 'eCFR', 'Fisheries and Oceans Canada'] },
     { label: 'Ship tracks', value: fmt(st.total), detail: `one ship’s path in one month, 2015 to now: ${fmt(st.minute)} at minute-by-minute detail, ${fmt(st.hourly)} at hourly detail`, sources: [S.marinecadastre, S.gfw] },
     { label: 'Anchorage stays', value: fmt(as.counted + as.estimated), detail: `at ${fmt(as.anchoragesWithStays)} anchorages, ${span(as)}: ${fmt(as.counted)} counted from minute-by-minute AIS, ${fmt(as.estimated)} estimated from hourly positions`, sources: [S.marinecadastre, S.gfw] },
@@ -68,6 +69,9 @@ export const COVERAGE_NOTE = 'Detailed ship tracks cover the Salish Sea for Jul 
 
 // Newest first. { date, area, text }
 export const ENTRIES = [
+  // Numbers read from production (read-only) 2026-12-23 after the import: 3,405 permits; scrubber set 637 (IMO 460, MEP 365, EPA 81, EPA only 43);
+  // Jan 2025 – Jun 2026: Washington 294 ships / 1,294 calls (276 / 1,254 before), all terminals 577 / 3,076 (559 / 3,014 before).
+  { date: '2026-12-23', area: 'Ship cards · Reports', text: 'Ship cards now show EPA discharge permits. Ships that discharge in US waters file with the US EPA under its Vessel General Permit, and the card shows what the operator declared: when it was filed, the operator, ballast tank capacity, hull coating, the kinds of discharge, which are treated or monitored, and the ports the operator expected to visit. EarthAtlas holds the filings that name a Washington port. Operators declare these themselves; EPA does not verify them. A ship whose active permit lists scrubber effluent as a treated discharge now also counts as scrubber-fitted, on the map filter and in the reports, beside the IMO notifications and the MEP Alliance lists. That adds 43 ships, for 637 in all. In the scrubber report, January 2025 to June 2026, Washington goes from 1,254 calls by 276 ships to 1,294 calls by 294 ships. Also fixed in that report: a ship’s broadcast IMO number is now checked against our record of the ship, as intended. The 2026-10 edition of the report is unchanged.' },
   // Checked on localhost 2026-12-02 (zoom 12.3 → 10.4 over Orcas, 8.6 → 6.5 over the Salish Sea; Friday Harbor docks at 15.5).
   { date: '2026-12-04', area: 'Reports', text: 'The scrubber report now says what it does not cover in British Columbia and the Salish Sea. A note appears above the numbers when British Columbia or Salish Sea is picked, and “How this is counted” has a new entry, “Limits in British Columbia and the Salish Sea”. NOAA’s ship positions reach north to 49.6°N, just past Howe Sound, so British Columbia in the report means the British Columbia side of the Salish Sea (41 terminals); Squamish, Woodfibre and Texada Island are not counted, and the rest of the British Columbia coast is not in the report. Ship-hours and scrubber counts are minimums.' },
   { date: '2026-12-03', area: 'Reports', text: 'The scrubber report now holds only months for which NOAA has published its minute-by-minute ship positions: January 2025 to June 2026 today. The months counted from EarthAtlas’s own recording of live positions (September to November 2026) and the numbers estimated from hourly positions (July and August 2026, and the Howe Sound and Texada Island terminals in every month) are out of the report for now. The report’s period now runs through NOAA’s newest month by itself: when NOAA publishes another month, its calls and its ships in the water are added within a week, with no change to the page’s address. The period pickers list only NOAA’s months. The terminal cards’ scrubber line counts the same months. Edition 2026-10 is unchanged.' },

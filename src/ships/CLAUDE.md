@@ -72,7 +72,9 @@ EarthAtlas's workflow: QA on localhost, then merge to main.
 grouping), `ais_self_reported`, `inferred` (models), `unverified`, and
 `verified_report` (migration 019: a company's legally required report, checked by an
 accredited verifier and published by the authority, e.g. EU MRV emissions; never
-shown as a registry fact or mixed with modelled figures).
+shown as a registry fact or mixed with modelled figures), and `self_declared` (migration
+046: what an operator stated to a public authority that doesn't verify it, e.g. EPA
+Vessel General Permit filings; never `registry` or `verified_report`).
 "AIS reported this" and "a registry says this" must stay distinguishable
 everywhere, including the UI.
 

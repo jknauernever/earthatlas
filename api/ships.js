@@ -300,8 +300,8 @@ export default async function handler(req, res) {
     //   /api/ships?op=classes                     → { classes: [{ group, class, label, n }] }  (EarthAtlas kinds of ship, counts)
     //   /api/ships?op=classMmsis&classes=ferry,…   → { vessels, mmsis: [...] }  (a tracks filter for those kinds)
     if (op === 'classes') return send(res, 200, { classes: (await classIndex(q, S)).tally }, 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400')
-    //   /api/ships?op=scrubberMmsis               → { vessels, mmsis, by: { gisis, mep, both, mep_inferred } }  (Scrubber-fitted
-    //                                               tracks filter: IMO GISIS Reg. 4.2 scrubber notifications OR MEP Alliance lists, accepted links only)
+    //   /api/ships?op=scrubberMmsis               → { vessels, mmsis, by: { gisis, mep, epa, both, epa_only, mep_inferred } }  (Scrubber-fitted
+    //                                               tracks filter: IMO GISIS Reg. 4.2 scrubber notifications OR MEP Alliance lists OR an active EPA permit, accepted links only)
     if (op === 'scrubberMmsis') return send(res, 200, await scrubberMmsis(q, S), 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400')
     //   /api/ships?op=scrubberReport&from=YYYY-MM&to=YYYY-MM   → the scrubber-ship calls report (lib/ships/scrubberReport.js)
     //   /api/ships?op=scrubberReportDays&month=YYYY-MM[&terminal=key] → that month day by day (drill-down)

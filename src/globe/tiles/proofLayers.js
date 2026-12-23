@@ -22,7 +22,7 @@ import { createRiderLayers } from './riderLayers.js'
 import { createReadout } from './readout.js'
 import { createFlowLayers } from './flowLayers.js'
 import { createPointLayers } from './pointLayers.js'
-import { TileEarth } from './TileEarth.js'
+import { TileEarth, TILE_TEX } from './TileEarth.js'
 import { readLines } from './mvt.js'
 
 const HEADSET = /OculusBrowser|Quest|Pico/i.test(typeof navigator === 'undefined' ? '' : navigator.userAgent)
@@ -78,6 +78,7 @@ function mapboxPainter(styleId) {
   // The map draws a block of 4 by 4 tiles at a time (1,024 pixels square) and each tile is cut from it: one wait
   // for the map serves 16 tiles, and neighbors are instant.
   const TILE = 256, ACROSS = 4, SIZE = TILE * ACROSS
+  const CUT = TILE_TEX, SHOT = CUT * ACROSS          // a block is copied at the tiles' own size (the map draws two pixels to a point on a sharp display)
   let map = null, holder = null, lastRender = 0, busy = false
   let gone = false                   // disposed: add nothing more to the map
   let whole = false                  // the map is lent out to draw one whole view (the VR map screen); no tiles meanwhile
@@ -93,7 +94,10 @@ function mapboxPainter(styleId) {
     map = new mapboxgl.Map({ container: el, style: MAPBOX_STYLES[styleId] || MAPBOX_STYLES.satellite, projection: 'mercator', center: [0, 0], zoom: 1,
       interactive: false, attributionControl: false, preserveDrawingBuffer: true, fadeDuration: 0, trackResize: false })
     map.on('render', () => { lastRender = performance.now() })
-    map.on('sourcedata', () => { lastData = performance.now() }); map.on('sourcedataloading', () => { lastData = performance.now() })
+    const seen = (e) => { lastData = performance.now(); if (e?.source?.type === 'raster' && e.sourceId) rasters.add(e.sourceId) }
+    map.on('sourcedata', seen); map.on('sourcedataloading', seen)
+    // lent out as one whole view (the curved screen): a website's pins are chosen for each view, as on its own page
+    map.on('moveend', () => { if (whole) for (const pk of packs.values()) pk.ctl?.thin?.() })
     map.on('error', (e) => { stats.error = String(e?.error?.message || e?.error || 'map error').slice(0, 40) })
     map.on('webglcontextlost', () => { stats.error = 'graphics context lost' })
     stats.stage = 'loading style'
@@ -129,7 +133,7 @@ function mapboxPainter(styleId) {
       calm = map.loaded() && map.areTilesLoaded() ? calm + 1 : 0
       // everything in; or the map's own photos and labels are in and nothing has arrived or been asked for in a
       // second (a website's source with no tile here never reports loaded)
-      const quiet = performance.now() - Math.max(t0, lastData, lastRenderAsk) > 1000 && baseSources.every((id) => map.isSourceLoaded(id))
+      const quiet = performance.now() - Math.max(t0, lastData, lastRenderAsk) > 1000 && baseSources.every((id) => map.isSourceLoaded(id)) && [...rasters].every((id) => !map.getSource(id) || map.isSourceLoaded(id))
       if (calm >= 2 || quiet) end(false)
     }, 120)
     map.once('idle', () => end(false))
@@ -137,6 +141,7 @@ function mapboxPainter(styleId) {
   const packs = new Map()           // pack key → { ctl, off: Set, adding: Promise }
   const asks = []                   // readings asked for by a click, each a promise; tile drawing waits for them
   let active = Promise.resolve()    // the block being drawn now
+  const rasters = new Set()         // every photo and tint source seen (aerials, seafloor): a tile waits for them
   let baseSources = []              // the base map's own sources (its photos and labels)
   let lastRenderAsk = 0
   let lastData = 0                  // when the map last asked for or received data
@@ -167,7 +172,7 @@ function mapboxPainter(styleId) {
       if (cut) { busy = false; blocks.delete(key); return null }        // a click's reading took the map: this block is drawn again when next asked for
       busy = false; stats.stage = 'copying'
       if (whole) { blocks.delete(key); return null }                    // the map was lent out while this waited
-      const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SIZE, resizeHeight: SIZE })
+      const image = await createImageBitmap(map.getCanvas(), { resizeWidth: SHOT, resizeHeight: SHOT })
       stats.blocks++; stats.ms += performance.now() - t0; stats.stage = 'ready'
       return image
       } finally { done() }
@@ -179,7 +184,7 @@ function mapboxPainter(styleId) {
   const paint = async (ctx, tile, size) => {
     const image = await block(tile.z, Math.floor(tile.x / ACROSS), Math.floor(tile.y / ACROSS))
     if (!image) throw new Error('map tile not painted')
-    try { ctx.drawImage(image, (tile.x % ACROSS) * TILE, (tile.y % ACROSS) * TILE, TILE, TILE, 0, 0, size, size) } catch { throw new Error('map tile released') }
+    try { ctx.drawImage(image, (tile.x % ACROSS) * CUT, (tile.y % ACROSS) * CUT, CUT, CUT, 0, 0, size, size) } catch { throw new Error('map tile released') }
   }
   // In a headset the page's own animation clock stops while VR is showing, and the map draws on that clock.
   // So while a block is waiting, the viewer's frame loop draws the map by hand.
@@ -195,13 +200,14 @@ function mapboxPainter(styleId) {
   let lastTick = 0
   const tickStopped = () => {
     const now = performance.now()
-    if (now - lastTick < 100) return
+    if (now - lastTick < (whole ? 45 : 100)) return        // the curved screen shows the map itself, so its moving layers get a quicker beat
     let stopped = false
     for (const w of waiting.values()) if (now - w.at > 250) { stopped = true; break }
     if (!stopped) return
     lastTick = now
     for (const [id, w] of [...waiting]) { waiting.delete(id); pageCancel.call(window, id); try { w.fn(now) } catch { /* one waiting task failing must not stop the rest */ } }
   }
+  paint.tick = tickStopped
   paint.pump = () => { tickStopped(); if (busy && map && performance.now() - lastRender > 80) { try { stats.pumps++; map._render(performance.now()) } catch (e) { stats.error = `draw: ${String(e?.message || e).slice(0, 30)}` } } }
   paint.status = () => `map ${stats.stage}, ${stats.blocks} drawn, ${stats.timeouts} timed out, ${stats.pumps} by hand${stats.error ? `, ${stats.error}` : ''}`
   paint.stats = stats
@@ -368,6 +374,45 @@ function mapboxPainter(styleId) {
         }
         return best
       }
+      /** The same facility as /inmotion's click hands its card (traceFacilitiesOverlay.eventFor): series, twins, neighbors. */
+      paint.traceEvent = async (lon, lat, reachDeg) => {
+        if (gone || shownMonth < 0 || !map.getLayer('ea-trace') || map.getLayoutProperty('ea-trace', 'visibility') === 'none') return null
+        const { nearbyOf } = await import('../../systems/traceCard.js')
+        // the map holds only the sources of the place it last drew: draw the clicked place before asking
+        if (!whole) {
+          busy = true
+          try {
+            map.jumpTo({ center: [lon, lat], zoom: Math.min(8, Math.max(3, Math.log2(4 / Math.max(0.02, reachDeg)))), bearing: 0, pitch: 0 })
+            const t0 = performance.now()
+            await new Promise((res) => { const look = setInterval(() => { const now = performance.now(); if ((now - t0 > 200 && map.isSourceLoaded('ea-trace')) || now - t0 > 3000) { clearInterval(look); res() } }, 80) })
+          } finally { busy = false }
+        }
+        const n = months.length, items = new Map(), cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180))
+        for (const f of map.querySourceFeatures('ea-trace', { sourceLayer: 'facilities' })) {
+          const p = f.properties
+          if (items.has(p.id)) continue
+          const vals = new Float32Array(n).fill(NaN), m = p.m ? String(p.m) : ''
+          for (let i = 0; i * 3 < m.length; i++) { const mi = (p.m0 || 0) + i; if (mi < n) vals[mi] = decodeMonth(m.slice(i * 3, i * 3 + 3)) }
+          const [lng, la] = f.geometry.coordinates
+          items.set(p.id, { id: p.id, n: p.n, sec: p.sec, sub: p.sub, c: p.c, at: p.at || null, b: !!p.b, y: p.y || 0, r: p.r, o: p.o || null, q: p.q || null, k: p.k || null, vals, lng, lat: la })
+        }
+        let it = null, bestD = reachDeg
+        for (const o of items.values()) {
+          const d = Math.hypot((((o.lng - lon + 540) % 360) - 180) * cos, o.lat - lat)
+          if (d <= bestD && o.vals[shownMonth] > 0) { bestD = d; it = o }
+        }
+        if (!it) return null
+        const { twins, nearby } = nearbyOf(it, [...items.values()])
+        const series = []
+        for (let i = 0; i < n; i++) {
+          let v = Number.isNaN(it.vals[i]) ? null : it.vals[i]
+          for (const tw of twins) { const x = tw.vals[i]; if (!Number.isNaN(x)) v = (v || 0) + x }
+          series.push(v)
+        }
+        return { ...it, vals: undefined, twins: twins.map(({ id, sub }) => ({ id, sub })), nearby, series, month: months[shownMonth], months, monthIdx: shownMonth,
+          value: series[shownMonth], clamped: false, latest: shownMonth === n - 1, fullYear: index.fullYear, measure: 'co2e_100yr',
+          measureTotal: index.measures?.co2e_100yr?.count ?? index.count, total: index.count, shards: index.shards, country: index.countries?.[it.c] || it.c }
+      }
       const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
       map.addLayer({ id: 'ea-trace', type: 'circle', source: 'ea-trace', 'source-layer': 'facilities', filter: ['>', yearly, 0],
         layout: { 'circle-sort-key': ['-', 0, yearly] },
@@ -458,6 +503,8 @@ function mapboxPainter(styleId) {
     })
     geos.set(key, ids)
   }
+  /** New data for a set added with addGeo (it grows as more of the Earth comes into view). */
+  paint.setGeoData = (key, data) => { if (gone || !geos.has(key)) return; map.getSource(`ea-geo-${key}`)?.setData(data); blocks.clear() }
   paint.showGeo = (key, on) => {
     if (gone) return
     for (const id of geos.get(key) || []) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
@@ -498,6 +545,7 @@ function mapboxPainter(styleId) {
   paint.fungi = () => pictures.get('fungi')?.fungi || null
   /** The map's zoom while it is lent out to draw one whole view (the curved screen), else null. */
   paint.wholeZoom = () => (whole && map ? map.getZoom() : null)
+  paint.wholeBounds = () => (whole && map ? map.getBounds() : null)
   paint.setLayer = async (layer, on) => {
     await ready
     if (gone) return
@@ -918,16 +966,17 @@ export function tilesFromUrl(scene, site = null) {
     points,
     riders,
     /** What the layers that are on show at a place, as a card item (tiles/readout.js); null when nothing does. */
-    readAt: async (lon, lat, reachDeg) => {
+    readAt: async (lon, lat, reachDeg, zoomNow) => {
       if (!catalog || !mapbox) return null
       if (catalog.some((l) => l.kind === 'style' && shown.has(l.id))) {
         // a website's own layers answer first, with its own popup
-        const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (earth.stats?.deepest ?? 12) - 1)))
+        // the zoom the viewer is showing when it knows it (the dome does); else the deepest tiles drawn so far
+        const z = Math.min(16, Math.max(10, (mapbox.wholeZoom() ?? (Number.isFinite(zoomNow) ? zoomNow : (earth.stats?.deepest ?? 12) - 1))))
         const where = `${Math.abs(lat).toFixed(4)}°${lat < 0 ? 'S' : 'N'}, ${Math.abs(lon).toFixed(4)}°${lon < 0 ? 'W' : 'E'}`
         const wrap = (hit, n = 0) => hit && ({
           id: `reading:${lon.toFixed(5)},${lat.toFixed(5)}:${n}`, reading: true,
           sections: [{ layer: hit.layer, head: hit.label, big: hit.layer, alt: '', meta: '', html: hit.html, mount: hit.mount, wide: !!hit.wide,
-            choices: hit.choices?.map((pick, k) => () => pick().then((h) => wrap(h, k + 1))),
+            choices: hit.choices?.map((pick, k) => () => pick().then((h) => wrap(h, k + 1))), picks: hit.choiceNames,
             links: hit.sourceUrl ? [{ href: hit.sourceUrl, label: `Source: ${hit.sourceText} ↗` }] : [] }],
           geometry: { type: 'Point', coordinates: [lon, lat] },
           properties: { label: hit.label, value: null, color: hit.color || '#93c5fd',

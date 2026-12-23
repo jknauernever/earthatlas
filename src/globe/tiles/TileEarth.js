@@ -21,6 +21,9 @@
 import * as THREE from 'three'
 
 const TILE_PX = 256
+// On a sharp desktop display (two device pixels to a point) a tile holds 512 pixels, so a map tile is shown at the
+// size its website shows it and its lines and lettering are as crisp. A headset keeps 256: it has less to spare.
+export const TILE_TEX = typeof window !== 'undefined' && !/OculusBrowser|Quest|Pico|VisionOS|Vision Pro/i.test(navigator.userAgent || '') && (window.devicePixelRatio || 1) >= 1.5 ? 512 : 256
 const MIN_Z = 2                    // 16 tiles: always loaded, the backdrop for everything finer
 const SEGMENTS = 24
 // Zoomed far in, the graphics card's numbers are too coarse to place a point on a planet-sized sphere: the picture
@@ -146,8 +149,11 @@ export class TileEarth {
     this.painters = painters
     this.onChange = onChange || (() => {})
     this.maxZoom = maxZoom
-    this.budget = budget || (HEADSET ? 110 : 280)         // the most leaf tiles chosen at once
-    this.stretch = HEADSET ? 2.2 : 1.5                     // how far a tile's pixels may be stretched on screen before it is split
+    this.budget = budget || (HEADSET ? 110 : TILE_TEX > TILE_PX ? 160 : 280)         // the most leaf tiles chosen at once
+    // How far a tile's pixels may be stretched on screen before it is split. 1: never, so a map's lines are never
+    // drawn fatter or softer than on its website. A headset session allows more, to keep its frame rate.
+    this.stretch = HEADSET ? 2.2 : 1
+    this.stretchVR = this.stretch                          // a flat page, also in a headset's browser, sets 1 (outputs/screen.js)
     this.group = new THREE.Group()
     globe.add(this.group)
     this.inside = false
@@ -268,7 +274,7 @@ export class TileEarth {
     // them stopped the zoom about six levels short, since every split leaves siblings behind out of view.)
     let seen = 0
     for (const t of this.roots) { t.seen = this._visible(t); t.px = t.seen ? this._px(t) : 0; leaves.push(t); if (t.seen) seen++ }
-    const limit = TILE_PX * this.stretch
+    const limit = TILE_TEX * this.stretch
     for (;;) {
       if (seen + 3 > this.budget || leaves.length > this.budget * 6) break
       let pick = -1, most = limit
@@ -319,9 +325,9 @@ export class TileEarth {
     const painters = this.painters
     try {
       const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = TILE_PX
+      canvas.width = canvas.height = TILE_TEX
       const ctx = canvas.getContext('2d')
-      for (const paint of painters) await paint(ctx, t, TILE_PX)
+      for (const paint of painters) await paint(ctx, t, TILE_TEX)
       if (this.disposed || painters !== this.painters) return          // the layers changed while this was loading
       t.canvas = canvas; t.status = 'painted'
       this.painted.push(t)

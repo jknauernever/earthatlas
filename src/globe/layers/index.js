@@ -27,7 +27,7 @@ export const GLOBE_SITES = {
   shoreline: {
     id: 'shoreline', title: 'Shoreline Ecosystems', brand: 'friends', points: 'quakes', pointsOn: false, noPoints: true, earth: 'mapbox',
     // every layer on, as /shoreline opens (each shows from its own zoom)
-    layers: ['kelp', 'eelgrass', 'parcels', 'buildings', 'fish', 'herring', 'fdoc', 'fpot', 'geology', 'armor', 'docks', 'buoys', 'ramps', 'railway', 'groins', 'pilings'],
+    layers: ['kelp', 'eelgrass', 'parcels', 'buildings', 'fish', 'herring', 'fdoc', 'fpot', 'geology', 'armor', 'docks', 'buoys', 'ramps', 'railway', 'groins', 'pilings', 'seafloor'],
     catalog: () => import('./shoreline.js').then((m) => m.loadCatalog()),
     home: { lon: -123.0, lat: 48.605, zoom: 9.8 },       // /shoreline's own opening view
   },

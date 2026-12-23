@@ -670,5 +670,35 @@ them the way `SystemsApp.jsx` does, from each layer's own loader (fungi through 
 They show the newest picture only; they do not follow the time bar yet. The Wi-Fi relay passes their tile
 endpoints (`/api/rain-tiles`, `/api/spun-tiles`).
 
-Not in the viewer yet: wind and ocean current particles, storms, active fires and emission sources. /inmotion
-draws those on a flat canvas laid over its map, which has no equivalent on a sphere.
+
+## /shoreline in the viewer (15 Dec 2026)
+
+`/shoreline/vr` (3D page and headset) and `/shoreline/dome` show the Salish Sea Explorer's own map: its layers,
+pins, County aerial photos and seafloor depth, added by the website's own code (`src/globe/layers/shoreline.js`).
+
+| To check | How |
+|---|---|
+| Zoom | The 3D page zooms to street level (about z19), as the website does. Enter VR opens on the curved screen. |
+| Click for info | Click, trigger or pinch a pin, line or property. On the 3D page the website's own card opens. In a headset, on the globe or the curved screen, the same item shows as rows with its source. |
+| Several items at one spot | "What's here" lists them. 3D page: click a row. Headset: press a row, then **Back** for the list. Dome: **N** and **P** step through the items (the preview panel's Next and Previous do the same). |
+| Layers | The list is /shoreline's own panel, plus "Seafloor depth" under Base map. |
+| Moving layers | Kelp and fish move on the curved screen; on the globe and the dome they are still pictures. |
+
+## Dome keys
+
+| Key | Does |
+|---|---|
+| Arrows, `+` `-`, PageUp/PageDown | Turn, zoom |
+| Space, `1` `2` `4`, Home | Play, speed, back to now |
+| `[` `]` | One frame earlier, later |
+| `Y` | Recent or past year, where a layer keeps a year |
+| `L` | Layer list |
+| `N` `P` (or `.` `,`) | Next, previous item (or the items of a "What's here" list) |
+| `M` | Next page of a long info tag |
+| `U`, `R`, `0`, Esc | North up, auto-spin, reset, clear the tag |
+
+## Fires at close zoom
+
+With Active fires on, single 375 m satellite detections of the last two days show from zoom 8.3, fetched for
+the part of the Earth in view (`riderLayers.js`). A click on one reads "Flames seen here". They show the newest
+data only; /inmotion also plays them through time and adds GOES.

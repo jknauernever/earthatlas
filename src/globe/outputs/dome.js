@@ -38,6 +38,7 @@
  * Controls are the output's own (keyboard and gamepad; see KEYS in ../DomeView.jsx for the list people read).
  * The frame loop allocates nothing.
  */
+import { createSiteCard } from './siteCard.js'
 import * as THREE from 'three'
 import { createClock } from '../scene/clock.js'
 import { formatValue, rampColor } from '../contract/features.js'
@@ -530,6 +531,47 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const TAG_PX = 410 / TAG.height, TAG_MAX = 1230, TAG_FOOT = 76
   const tagScratch = document.createElement('canvas').getContext('2d')
   let tagPage = 0, tagPages = 1, tagFor = null
+  // a website's own popup on the tag, shared with the headset's card (siteCard.js)
+  const siteCards = createSiteCard(() => { if (selected) drawTag() })
+  let tagHits = [], tagFrom = 0, tabAt = 0            // what on the website's card can be pressed, and the page shown
+  const _tq = new THREE.Quaternion(), _tl = new THREE.Vector3()
+  /** Press what a dome direction lands on in the tag: a tab or button of the website's card, or a "What's here" row. */
+  function pressTag(dir) {
+    if (!tag.mesh.visible || !tagHits.length) return false
+    _tl.copy(dir).applyQuaternion(_tq.copy(tag.mesh.quaternion).invert())
+    const az = Math.atan2(_tl.x, -_tl.z) / RAD, el = Math.asin(clamp(_tl.y, -1, 1)) / RAD
+    if (Math.abs(az) > TAG.width / 2 || Math.abs(el) > TAG.height / 2) return false
+    const px = (az / TAG.width + 0.5) * tag.canvas.width, py = (0.5 - el / TAG.height) * tag.canvas.height + tagFrom
+    let best = null, bestD = 30 * 30                  // a near miss still presses: tabs are small on a dome
+    for (const b of tagHits) {
+      const dx = Math.max(b.x - px, 0, px - b.x - b.w), dy = Math.max(b.y - py, 0, py - b.y - b.h), dd = dx * dx + dy * dy
+      if (dd < bestD) { bestD = dd; best = b }
+    }
+    if (best) pressHit(best.id)
+    return true                                        // on the tag: never a click on the map behind it
+  }
+  function pressHit(id) {
+    if (id.startsWith('choose:') && chooser) {
+      const c = chooser, at = Number(id.slice(7))
+      c.choices[at]?.().then((card) => { if (card && chooser === c) { c.at = at; select(card, false, true) } }).catch(() => {})
+    } else if (id.startsWith('dom:')) { tagPage = 0; siteCards.press(id) }
+  }
+  /** The next tab of the website's card, for a presenter with no pointer. */
+  function nextTab() {
+    const tabs = tagHits.filter((b) => b.id.startsWith('dom:') && b.tab)
+    if (!tabs.length) return
+    tabAt = (tabAt + 1) % tabs.length; pressHit(tabs[tabAt].id)
+  }
+  function sizeTag(H) {
+    const { canvas } = tag
+    if (canvas.height === H) return
+    canvas.height = H
+    TAG.height = H / TAG_PX
+    tag.mesh.geometry.dispose()
+    tag.mesh.geometry = domePatch((-TAG.width / 2) * RAD, (TAG.width / 2) * RAD, (-TAG.height / 2) * RAD, (TAG.height / 2) * RAD, LABEL_RADIUS)
+    tag.mesh.geometry.computeBoundingSphere()
+    tag.texture.dispose()                              // a texture's size is fixed once it is on the card
+  }
   /** What the tag says, as blocks: each draws itself at `y` and returns where it ends. */
   function tagBlocks(f, x, w) {
     const blocks = []
@@ -548,6 +590,14 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
         c.fillStyle = '#fff'; c.font = `700 50px ${FONT}`
         y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 58, 3) - 8
         if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = `400 34px ${FONT}`; y = wrapText(c, sec.meta, x, y, w, 42, 4) }
+        if (sec.choices?.length && sec.picks?.length) {    // "What's here": the items at this spot, numbered
+          y += 6
+          sec.picks.forEach((p, k) => {
+            c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 30px ${FONT}`; fitText(c, `${k + 1}  ${p.layer}`, x, y + 30, w, 30)
+            c.fillStyle = '#fff'; c.font = `600 40px ${FONT}`; fitText(c, p.title || p.layer, x + 40, y + 78, w - 40, 40, 600)
+            y += 100
+          })
+        }
         c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `400 30px ${FONT}`
         for (const l of sec.links) y = wrapText(c, `Source: ${l.label.replace(/ ↗$/, '')}`, x, y, w, 38, 1)
         return y - 14
@@ -569,8 +619,36 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   function drawTag() {
     const f = selected
     if (!f) return
-    if (tagFor !== f.id) { tagFor = f.id; tagPage = 0 }
+    const fresh = tagFor !== f.id
+    if (fresh) { tagFor = f.id; tagPage = 0 }
     const W = 1024, x = 44, w = W - 88
+    const sc = siteCards.of(f)
+    if (fresh) { tabAt = 0; tagHits = [] }
+    if (sc && fresh) for (const ms of [900, 2500, 5000]) setTimeout(() => { if (selected === f) drawTag() }, ms)   // its photos and little map arrive late
+    if (sc?.ready) {
+      // the website's card itself, a page of it at a time
+      const room = TAG_MAX - TAG_FOOT, total = siteCards.height()
+      tagPages = Math.max(1, Math.ceil(total / room)); tagPage %= tagPages
+      const from = tagPage * room, body = Math.min(room, total - from)
+      const H = Math.round(Math.max(410, body + TAG_FOOT))
+      sizeTag(H)
+      const { ctx } = tag
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
+      ctx.save()
+      roundRect(ctx, 0, 0, W, H, 40); ctx.clip()
+      ctx.fillStyle = 'rgba(8, 11, 18, 0.92)'; ctx.fillRect(0, 0, W, H)
+      ctx.beginPath(); ctx.rect(0, 0, W, H - TAG_FOOT); ctx.clip()
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H - TAG_FOOT)
+      tagHits = siteCards.paint(ctx, from); tagFrom = from
+      ctx.restore()
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'
+      const list = chooser && (chooser.at < 0 ? `N opens the first of ${chooser.picks.length}` : `Item ${chooser.at + 1} of ${chooser.picks.length} · N next · P back`)
+      fitText(ctx, [tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more` : '', list || ''].filter(Boolean).join(' · ') || f.properties.details[f.properties.details.length - 1]?.value || '', x, H - 26, w, 36)
+      tag.texture.needsUpdate = true; dirty = true
+      return
+    }
+    tagHits = []
     const blocks = tagBlocks(f, x, w)
     // measure each block, then fill pages greedily
     tagScratch.textBaseline = 'alphabetic'; tagScratch.textAlign = 'left'
@@ -584,22 +662,16 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     tagPages = pages.length; tagPage %= tagPages
     const mine = pages[tagPage], body = mine.reduce((a, i) => a + heights[i], 0)
     const H = Math.round(Math.max(410, Math.min(TAG_MAX, 24 + body + TAG_FOOT)))
-    const { ctx, canvas } = tag
-    if (canvas.height !== H) {
-      canvas.height = H
-      TAG.height = H / TAG_PX
-      tag.mesh.geometry.dispose()
-      tag.mesh.geometry = domePatch((-TAG.width / 2) * RAD, (TAG.width / 2) * RAD, (-TAG.height / 2) * RAD, (TAG.height / 2) * RAD, LABEL_RADIUS)
-      tag.mesh.geometry.computeBoundingSphere()
-      tag.texture.dispose()                              // a texture's size is fixed once it is on the card
-    }
+    sizeTag(H)
+    const { ctx } = tag
     ctx.clearRect(0, 0, W, H); ctx.shadowBlur = 0; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
     ctx.fillStyle = 'rgba(8, 11, 18, 0.84)'; roundRect(ctx, 0, 0, W, H, 40); ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 4; roundRect(ctx, 2, 2, W - 4, H - 4, 38); ctx.stroke()
     let y = 24
     for (const i of mine) y = blocks[i](ctx, y)
     ctx.fillStyle = 'rgba(255,255,255,0.7)'
-    const foot = tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more`
+    const list = chooser && (chooser.at < 0 ? `N opens the first of ${chooser.picks.length}` : `Item ${chooser.at + 1} of ${chooser.picks.length} · N next · P back`)
+    const foot = tagPages > 1 ? `Page ${tagPage + 1} of ${tagPages} · M for more${list ? ` · ${list}` : ''}` : list ? list
       : f.reading ? f.properties.details[f.properties.details.length - 1]?.value || '' : `Source: ${f.properties.source_text || d.credit.text}`
     fitText(ctx, foot, x, H - 34, w, 36)
     tag.texture.needsUpdate = true; dirty = true
@@ -660,8 +732,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
 
   // ─── Selection ────────────────────────────────────────────────────────────
-  function select(f, face = true) {
+  let chooser = null                 // a "What's here" list: { card, picks, at } while it or one of its items is on show
+  function select(f, face = true, fromList = false) {
     selected = f || null
+    if (!selected) siteCards.drop()
+    const sec = selected?.sections?.[0]
+    if (sec?.choices?.length && sec.picks?.length) chooser = { card: selected, choices: sec.choices, picks: sec.picks, at: -1 }
+    else if (!fromList) chooser = null
     globeScene.select(selected?.id ?? null)
     if (selected?.reading) { const [lon, lat] = selected.geometry.coordinates; globeScene.place = { id: selected.id, lon, lat } }
     tag.mesh.visible = false; leader.visible = false
@@ -678,6 +755,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   const _stepList = []
   /** Step to the next (+1) or previous (-1) significant item on show, by time. The first press picks the newest. */
   function step(dir) {
+    if (chooser) {                                         // several items at one spot: step through them, then back to the list
+      const c = chooser, n = c.choices.length
+      const at = c.at < 0 ? (dir > 0 ? 0 : n - 1) : c.at + dir
+      if (at < 0 || at >= n) { c.at = -1; select(c.card, false); return }
+      c.choices[at]().then((card) => { if (card && chooser === c) { c.at = at; select(card, false, true) } }).catch(() => {})
+      return
+    }
     const sig = d.significant_value ?? d.value_range[0]
     const state = globeScene.aState.array
     _stepList.length = 0
@@ -747,6 +831,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     forward: () => stepTime(1),
     /** The short history or the past year, for a layer that keeps both. */
     range: () => { const r = hooks.range?.(); if (r) hooks.onRange?.(r === 'year' ? 'short' : 'year') },
+    tab: () => nextTab(),
     more: () => { if (selected && tagPages > 1) { tagPage = (tagPage + 1) % tagPages; drawTag() } },
     next: () => step(1),
     previous: () => step(-1),
@@ -755,7 +840,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     north: () => northUp(),
     reset: () => { fly.on = false; Object.assign(view, home); placeGlobe(); turnFor((options.home || HOME).lon, (options.home || HOME).lat, earth); select(null) },
   }
-  const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
+  const KEY_ACTIONS = { ' ': 'play', '[': 'back', ']': 'forward', y: 'range', m: 'more', t: 'tab', n: 'next', '.': 'next', p: 'previous', ',': 'previous', r: 'auto', u: 'north', Home: 'now', Escape: 'clear', 0: 'reset' }
   const HOLD_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-', '_', 'PageUp', 'PageDown'])
   const onKeyDown = (ev) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -1040,12 +1125,13 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
   }
   /** Select what lies along a direction from the dome's center: a marker, else a reading of the layers at that place. */
   function pickDome(dir) {
+    if (pressTag(dir)) return true
     _pickRay.origin.set(0, 0, 0); toEarth(dir, _pickRay.direction)
     const r = Math.abs(globe.scale.y)
     const f = globeScene.pick(_pickRay, inside ? PINCH_ANGLE / view.zoom : (PINCH_ANGLE * (GLOBE_DISTANCE - r)) / r)
     if (f) { select(f); return true }
     const place = hooks.onPlace && globeScene.placeAt(_pickRay)
-    if (place) hooks.onPlace(place.lon, place.lat, inside ? Math.max(0.15, 0.6 / view.zoom) : 0.6)
+    if (place) hooks.onPlace(place.lon, place.lat, inside ? Math.max(0.15, 0.6 / view.zoom) : 0.6, zoomLevel())
     return !!place
   }
   /** Select the quake a ray from the hand lands on, where it meets the dome. */
@@ -1322,6 +1408,7 @@ export function createDomeOutput({ container, globeScene, descriptor: d, earthUr
     dispose() {
       disposed = true
       unhear?.()
+      siteCards.drop()
       labelTarget.dispose(); teleTarget.dispose()
       renderer.setAnimationLoop(null)
       try { renderer.xr.getSession()?.end() } catch { /* not in a session */ }

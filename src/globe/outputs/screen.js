@@ -20,6 +20,7 @@ const HOME_DISTANCE = 4.6      // globe radii from the center: the whole Earth w
 const MIN_DISTANCE = 1.18      // roughly regional scale; the Earth image has no more detail than this
 const MAX_DISTANCE = 9
 const TILED_MIN_DISTANCE = 1.004   // with a tiled Earth: about 25 km up, where its finest tiles are sharp
+const MAP_MIN_DISTANCE = 1.00002  // a site that opens on its own map place (/shoreline): about 130 m up, street level, as its website zooms
 const HOME = { lon: -150, lat: 18 }   // the Pacific rim, where most of any month's quakes are
 const INSIDE_FOV = 75, INSIDE_FOV_MIN = 25, INSIDE_FOV_MAX = 100
 const INSIDE_DISTANCE = 0.01   // the camera orbits this close to the center, looking across it at the far side
@@ -43,7 +44,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
     if (!home?.zoom || inside || !globeScene.tiles) return
     const dir = camera.position.clone().normalize(), look = dir.clone().negate(), eye = new THREE.Vector3()
     const focal = (container.clientHeight || 800) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)))
-    let lo = TILED_MIN_DISTANCE, hi = HOME_DISTANCE
+    let lo = home?.zoom ? MAP_MIN_DISTANCE : TILED_MIN_DISTANCE, hi = HOME_DISTANCE
     for (let i = 0; i < 30; i++) {
       const mid = (lo + hi) / 2
       if (globeScene.zoomLevel(eye.copy(dir).multiplyScalar(mid), look, focal) > home.zoom) lo = mid; else hi = mid
@@ -143,8 +144,10 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
 
   const _look = new THREE.Vector3()
   const tiled = !!globeScene.tiles                    // a tiled Earth has detail to zoom into
-  if (tiled && !inside) controls.minDistance = TILED_MIN_DISTANCE
+  const deep = tiled && !!home?.zoom                  // zooms as far as the site's own map does
+  if (tiled && !inside) controls.minDistance = deep ? MAP_MIN_DISTANCE : TILED_MIN_DISTANCE
   renderer.setAnimationLoop((ms) => {
+    if (tiled) globeScene.tiles.stretch = headset.presenting ? globeScene.tiles.stretchVR : 1     // the flat page never stretches a tile
     if (headset.presenting) { headset.frame(ms); return }
     const d = camera.position.length()
     if (tiled) {
@@ -154,8 +157,8 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       if (!inside) {
         // close to the surface: slower zoom, and a near plane that stays in front of the ground
         const height = d - 1
-        controls.zoomSpeed = Math.max(0.05, Math.min(0.55, height * 1.2))
-        const near = Math.max(0.0004, Math.min(0.05, height * 0.4))
+        controls.zoomSpeed = Math.max(deep ? 0.00002 : 0.05, Math.min(0.55, height * (deep && height < 0.004 ? 2.4 : 1.2)))
+        const near = Math.max(deep ? 0.000006 : 0.0004, Math.min(0.05, height * 0.4))
         if (near !== camera.near) { camera.near = near; camera.updateProjectionMatrix() }
       }
     }
@@ -168,7 +171,7 @@ export function createScreenOutput({ container, globeScene, onSelect, earthUrls,
       controls.rotateSpeed = -0.45 * (insideFov / INSIDE_FOV)                                  // the picture follows the drag
       globeScene.setMarkerScale(Math.max(0.4, Math.min(1.2, insideFov / INSIDE_FOV)))
     } else {
-      controls.rotateSpeed = Math.max(tiled ? 0.0015 : 0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
+      controls.rotateSpeed = Math.max(deep ? 0.00001 : tiled ? 0.0015 : 0.06, Math.min(1, (d - 1) / (HOME_DISTANCE - 1)) * 0.9)   // fine control up close
       globeScene.setMarkerScale(Math.max(tiled ? 0.03 : 0.28, Math.min(1.15, Math.pow((d - 1) / (HOME_DISTANCE - 1), 0.6))))
     }
     controls.update()

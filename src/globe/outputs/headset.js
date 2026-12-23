@@ -25,6 +25,7 @@
  * Everything here is the output's own. It is added to the scene when a session starts and removed when it ends,
  * and the globe group is put back exactly as the screen output left it.
  */
+import { createSiteCard } from './siteCard.js'
 import * as THREE from 'three'
 import { formatValue, rampColor } from '../contract/features.js'
 import { SHOW_FPS, createMeter, preferSteadyRate } from './meter.js'
@@ -205,6 +206,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   let shownZoom = 0, zoomAt = 0
   let state = { title: '', pointsOn: true, descriptor: null, playing: false, speed: 1, timeLabel: '', countText: '', progress: 1, live: true, selected: null }
   let infoDirty = true, cardDirty = true
+  // A website's own popup, drawn as that website draws it: its HTML is laid out off screen and painted into the
+  // card by the clip recorder's HTML painter (lib/clipDomLayer.js), so the card is the website's, not a copy of it.
+  const siteCards = createSiteCard(() => { cardDirty = true })
+  const dropSite = () => siteCards.drop()
+  let siteAt = 0
+  let listCard = null                // the "What's here" list an item's card was opened from
+  const fitLine = (c, text, tx, ty, max) => { let t = String(text || ''); if (c.measureText(t).width > max) { while (t.length > 1 && c.measureText(`${t}…`).width > max) t = t.slice(0, -1); t = `${t}…` } c.fillText(t, tx, ty) }
   let logoImg = null                 // a partner's logo for the panel title (state.logo)
 
   function drawInfo() {
@@ -219,8 +227,8 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     const points = state.pointsOn !== false             // a layers-first site may have its point layer off
     const clock = points || state.hasClock              // a layer with a history brings the player with it
     let tx = x
-    if (logoImg?.complete && logoImg.naturalWidth) { const h = 76, lw = (h * logoImg.naturalWidth) / logoImg.naturalHeight; ctx.drawImage(logoImg, x, 58, lw, h); tx = x + lw + 26 }
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${tx > x ? 54 : 68}px ${FONT}`; ctx.fillText(state.title || d.title, tx, 122)
+    if (logoImg?.complete && logoImg.naturalWidth) { const h = 70, lw = (h * logoImg.naturalWidth) / logoImg.naturalHeight; ctx.drawImage(logoImg, x, 44, lw, h); tx = x + lw + 26 }
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${tx > x ? 54 : 68}px ${FONT}`; ctx.fillText(state.title || d.title, tx, tx > x ? 100 : 122)
     ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.font = `400 38px ${FONT}`; ctx.fillText(clock ? state.countText : 'Switch layers on the panel to your left', x, 182)
     // the map zoom level, small, as on the websites' maps
     ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.font = `600 26px ${FONT}`; ctx.textAlign = 'right'
@@ -347,13 +355,34 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     if (readFor !== f.id) { readFor = f.id; readScroll = 0 }
     c.clearRect(0, 0, W, readPage.height); c.textBaseline = 'alphabetic'; c.textAlign = 'left'
     let y = 30
-    f.sections.forEach((sec, i) => {
+    const rowsAt = []
+    const sc = siteCards.of(f)
+    if (sc?.ready) {
+      // the website's card itself, two picture pixels to a point, and its tabs and rows as things to press
+      const h = Math.min(readPage.height, siteCards.height())
+      c.fillStyle = '#fff'; c.fillRect(0, 0, W, h)
+      for (const b of siteCards.paint(c)) rowsAt.push({ id: b.id, x0: b.x, w0: b.w, y0: b.y, h: b.h })
+      y = Math.min(readPage.height - 60, h) + 8
+    } else f.sections.forEach((sec, i) => {
       if (i) { c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(x, y, w, 2); y += 44 } else y += 34
       c.fillStyle = '#fff'; c.font = `700 ${i ? 40 : 48}px ${FONT}`
       y = wrapText(c, sec.head, x, y, w, i ? 50 : 58, 3) + 4
       c.font = `600 40px ${FONT}`
       y = wrapText(c, [sec.big, sec.alt].filter(Boolean).join(' · '), x, y, w, 50, 3)
       if (sec.meta) { c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 32px ${FONT}`; y = wrapText(c, sec.meta, x, y + 2, w, 42, 12) }
+      // "What's here": one row for each item at the spot; a press opens that item
+      if (sec.choices?.length && sec.picks?.length) {
+        y += 6
+        sec.picks.forEach((p, k) => {
+          const y0 = y, h = 118
+          c.fillStyle = 'rgba(255,255,255,0.1)'; roundRect(c, x, y0, w, h, 20); c.fill()
+          c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 2; roundRect(c, x, y0, w, h, 20); c.stroke()
+          c.fillStyle = 'rgba(255,255,255,0.66)'; c.font = `400 28px ${FONT}`; fitLine(c, p.layer, x + 26, y0 + 44, w - 52)
+          c.fillStyle = '#fff'; c.font = `600 38px ${FONT}`; fitLine(c, p.title || p.layer, x + 26, y0 + 92, w - 52)
+          rowsAt.push({ id: `choose:${k}`, x0: x, w0: w, y0, h }); y += h + 14
+        })
+        y += 8
+      }
       c.fillStyle = 'rgba(147,197,253,0.95)'; c.font = `400 30px ${FONT}`
       for (const l of sec.links) y = wrapText(c, `${l.label.replace(/ ↗$/, '')}: ${l.href.replace(/^https?:\/\//, '').replace(/\/$/, '')}`, x, y + 4, w, 40, 2)
       y += 22
@@ -368,6 +397,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'; ctx.lineWidth = 3; roundRect(ctx, 2, 2, W - 4, total - 4, 42); ctx.stroke()
     ctx.drawImage(readPage, 0, readScroll, W, pageH, 0, 0, W, pageH)
     reading.buttons = []
+    for (const r of rowsAt) if (r.y0 >= readScroll && r.y0 + r.h <= readScroll + pageH) reading.buttons.push({ id: r.id, x: r.x0, y: r.y0 - readScroll, w: r.w0, h: r.h })
     const button = (id, label, bx, bw, dim) => {
       const by = pageH + 22, bh = 84
       ctx.fillStyle = `rgba(255,255,255,${dim ? 0.05 : 0.12})`; roundRect(ctx, bx, by, bw, bh, 20); ctx.fill()
@@ -379,12 +409,14 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       button('read:up', 'Up', x, 170, readScroll <= 0)
       button('read:down', 'More', x + 190, 170, readScroll >= y - pageH)
     }
+    if (listCard && listCard !== f) button('read:back', 'Back', W - x - 360, 170, false)      // from an item, back to the list it was picked from
     button('close', 'Close', W - x - 170, 170, false)
     reading.texture.needsUpdate = true
   }
   function drawCard() {
     const f = state.selected, d = state.descriptor
     reading.mesh.visible = !!f?.reading
+    if (!f?.reading) dropSite()
     if (f?.reading) { card.mesh.visible = false; card.buttons = []; drawReading(f); return }
     card.mesh.visible = !!f
     card.buttons = []
@@ -461,7 +493,13 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     else if (id === 'now') hooks.onLive?.()
     else if (id === 'exit') renderer.xr.getSession()?.end()
     else if (id === 'north') northUp()
-    else if (id === 'close') hooks.onSelect?.(null)
+    else if (id === 'close') { listCard = null; hooks.onSelect?.(null) }
+    else if (id.startsWith('dom:')) siteCards.press(id)   // a tab or button of the website's own card
+    else if (id === 'read:back') { const l = listCard; listCard = null; if (l) hooks.onSelect?.(l) }
+    else if (id.startsWith('choose:')) {                   // "What's here": a row opens that item's own card
+      const list = state.selected, pick = list?.sections?.[0]?.choices?.[Number(id.slice(7))]
+      if (pick) pick().then((c) => { if (c && state.selected === list) { listCard = list; hooks.onSelect?.(c) } }).catch(() => {})
+    }
     else if (id === 'read:up' || id === 'read:down') { readScroll += id === 'read:up' ? -700 : 700; cardDirty = true }
     else if (id.startsWith('speed:')) hooks.onSpeed?.(Number(id.slice(6)))
     else if (id === 'points') hooks.onTogglePoints?.()
@@ -470,14 +508,18 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
   }
   /** Select the marker a ray points at. `loose` (a hand or a pinch) takes the nearest one within a small angle. */
   function pickAlong(origin, dir, loose) {
-    if (tableOn()) return                                  // the globe is out of sight
+    if (tableOn()) {                                       // the globe is out of sight: a reading of the place on the map
+      const pl = hooks.onPlace && table.placeAt({ origin, dir }, loose)
+      if (pl) { listCard = null; hooks.onPlace(pl.lon, pl.lat, pl.reach); if (loose) gestured() }
+      return
+    }
     let tolerance = PICK_TOLERANCE
     if (loose && surfaceAlong(origin, dir, _hit)) tolerance = Math.max(tolerance, (PINCH_ANGLE * _hit.distanceTo(origin)) / Math.abs(globe.scale.y))
     _ray.origin.copy(origin); _ray.direction.copy(dir)
     const f = globeScene.pick(_ray, tolerance)
     if (f) { hooks.onSelect?.(f); if (loose) gestured(); return }
     const place = hooks.onPlace && globeScene.placeAt(_ray)      // not a marker: a reading of the layers at that place
-    if (place) { hooks.onPlace(place.lon, place.lat, Math.max(0.3, (tolerance * 180) / Math.PI)); if (loose) gestured() }
+    if (place) { listCard = null; hooks.onPlace(place.lon, place.lat, Math.max(0.3, (tolerance * 180) / Math.PI)); if (loose) gestured() }
   }
   function onTrigger(hand) {
     aim(hand)
@@ -983,6 +1025,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     hooks.onSession?.(true)
   })
   renderer.xr.addEventListener('sessionend', () => {
+    dropSite()
     presenting = false
     hideTable()
     scene.remove(rig)
@@ -1056,6 +1099,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
       if (ms >= redrawAt && (infoDirty || cardDirty || layersDirty)) {      // at most 5 redraws a second, and only when something changed
         redrawAt = ms + 200
         if (infoDirty) { infoDirty = false; drawInfo() }
+        if (siteCards.on && ms - siteAt > 500) { siteAt = ms; cardDirty = true }        // a website's card: its photos and little map arrive after it opens
         if (cardDirty) { cardDirty = false; drawCard() }
         if (layersDirty) { layersDirty = false; if (lay) drawLayers() }
       }
@@ -1072,7 +1116,7 @@ export function createHeadset({ renderer, camera, controls, globeScene, hooks })
     get zoomLevel() { return zoomLevel() },
     /** For checks from the console: zoom by a factor around where a hand (0 or 1) points. */
     zoomBy(factor, hand = 0) { zoomStick(factor, hands[hand]) },
-    debug: { rig, info, card, reading, drawCard, hands, layersPanel: layers, hint, marks },
+    debug: { rig, info, card, reading, drawCard, press, hands, layersPanel: layers, hint, marks },
     dispose() {
       renderer.xr.getSession()?.end()
       for (const p of [info, card, layers, reading]) { p.mesh.geometry.dispose(); p.mesh.material.dispose(); p.texture.dispose() }

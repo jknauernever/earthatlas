@@ -16,17 +16,35 @@ const ICONS = {
 }
 
 export async function loadCatalog() {
-  const [{ SHORELINE_TREE, layerConfig, pinSpecOf }, { resolveTree }, L, A] = await Promise.all([
+  const [{ SHORELINE_TREE, layerConfig, pinSpecOf }, { resolveTree }, L, A, SF] = await Promise.all([
     import('../../shoreline/shorelineTree.js'), import('../../lib/siteContent.js'), import('../../shoreline/shorelineLayers.js'), import('../../lib/localAerials.js'),
+    import('../../lib/seafloor.js'),
   ])
+  const sfIndex = await SF.loadSeafloorIndex()        // seafloor depth, on by default on /shoreline as on every site; null where there is no bake
   const tree = resolveTree(SHORELINE_TREE, null)          // the website's defaults (an admin's edits are not read here)
   const cfg = layerConfig(tree)
   const pack = {
-    key: 'shoreline', ids: L.ALL_IDS,
+    key: 'shoreline', ids: [...L.ALL_IDS, 'seafloor'],
     load: () => L.loadShorelineData(),
     // the base photos first, as /shoreline opens (useMapPhotos, choice 'best'): Sentinel-2 below zoom 11, the
     // County's 2025 aerials from there, over Mapbox's own satellite photos
-    add: (map, data) => { if (A.addLocalAerials(map, null)) A.setBaseImagery(map, 'best'); return L.addShorelineLayers(map, data, cfg) },
+    add: (map, data) => {
+      const ph = A.photoLayers('best')
+      if (A.addLocalAerials(map, ph.choice)) A.setBaseImagery(map, ph.base)
+      const ctl = L.addShorelineLayers(map, data, cfg)
+      // the seafloor tint goes over the photos and under the website's layers (lib/seafloor.js, as useSeafloor does)
+      let sfOn = null
+      return {
+        ...ctl,
+        setVisible(off) {
+          ctl.setVisible(off)
+          const want = !!sfIndex && !off.has('seafloor')
+          if (want === sfOn) return
+          sfOn = want
+          try { if (want) SF.addSeafloor(map, sfIndex); else SF.removeSeafloor(map) } catch (e) { console.warn('[globe] seafloor:', e) }
+        },
+      }
+    },
   }
   const GROUP = { kelp: ['habitat', 'Habitat', 'habitat'], eelgrass: ['habitat', 'Habitat', 'habitat'], forage: ['habitat', 'Habitat', 'fish'], fish: ['habitat', 'Habitat', 'fish'],
     geology: ['shore', 'Shoreline', 'shore'], mods: ['shore', 'Shoreline', 'structure'], parcels: ['property', 'Property', 'property'], buildings: ['property', 'Property', 'property'] }
@@ -107,6 +125,7 @@ export async function loadCatalog() {
         titleHtml: h.row === 'fish' ? P.fishUseLinesHtml(P.fishUseEntries(h.props, P.fishCodesForMode('all'))) : undefined }))),
       details: rows.slice(0, 6).map((h) => ({ name: (nodeOf(h.row)?.name || '').slice(0, 30), value: h.title })),
       choices: rows.map((h) => () => cardOf(h)),
+      choiceNames: rows.map((h) => ({ layer: nodeOf(h.row)?.name || P.LAYERS[h.sse]?.name || '', title: String(h.title || '').replace(/<[^>]+>/g, '') })),
     }
   }
   const out = []
@@ -127,7 +146,13 @@ export async function loadCatalog() {
     if (items.length) for (const c of items) entry(c, root)
     else if (root.leaf) entry(root, root)
   }
-  const order = ['habitat', 'shore', 'property']
+  if (sfIndex) {
+    const ids = SF.seafloorSourceIds(sfIndex), first = SF.SEAFLOOR_SOURCES[ids[0]]
+    out.push({ id: 'seafloor', group: 'base', groupLabel: 'Base map', kind: 'style', pack, name: 'Seafloor depth', sub: SF.seafloorArea(sfIndex) || '',
+      hue: SF.SEAFLOOR_HUE, iconSvg: ICONS.shore, source: { name: ids.map((id) => SF.SEAFLOOR_SOURCES[id].short).join(', '), url: first?.href || '' },
+      legend: null, def: null, minZoom: 0 })
+  }
+  const order = ['habitat', 'shore', 'property', 'base']
   out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))
   return out
 }

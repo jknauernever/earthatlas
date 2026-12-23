@@ -7,7 +7,8 @@ import { byGroup } from './layers/catalog.js'
 
 export default function CatalogRows({ proof, styles: s }) {
   if (!proof?.catalog) return null
-  return byGroup(proof.catalog).map((g) => (
+  // one wrapper, so a long name can wrap onto a second line here and never run under its switch
+  return <div className={s.catalogRows}>{byGroup(proof.catalog).map((g) => (
     <PanelGroup key={g.id} title={g.label}>
       {g.layers.map((l) => (
         <DatasetRow key={l.id} storageKey={`globe.layer.${l.id}`} name={l.name} sub={l.sub} hue={l.hue}
@@ -23,5 +24,5 @@ export default function CatalogRows({ proof, styles: s }) {
           )} />
       ))}
     </PanelGroup>
-  ))
+  ))}</div>
 }

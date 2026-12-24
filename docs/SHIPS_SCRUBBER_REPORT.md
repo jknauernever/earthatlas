@@ -18,7 +18,7 @@ Josh's decisions (2026-10-07):
 
 | Piece | State today |
 |---|---|
-| Scrubber ships | `lib/ships/scrubberFilter.js`: IMO GISIS scrubber notifications OR MEP Alliance lists (accepted links; name-only matches flagged "inferred") |
+| Scrubber ships | `lib/ships/scrubberFilter.js`: IMO GISIS scrubber notifications OR MEP Alliance lists OR an active EPA Vessel General Permit that lists scrubber effluent as a treated discharge (since 2026-12-23) (accepted links; name-only matches flagged "inferred") |
 | Terminal calls, per-minute AIS | `terminal_calls` (bake `tc4`), NOAA MarineCadastre, **Jul 2025 – Jun 2026**, Salish box only (S edge 47.0°N) |
 | Terminal visits, recent | GFW hourly estimates (`activityEstimates.js`), Jul 2026 → now. Good for cargo/tankers, not tugs |
 | Port visits, worldwide | GFW port-visit events per ship (`port_visits`), port level only |
@@ -50,7 +50,7 @@ Josh's decisions (2026-10-07):
 
 ## Caveats the page must state (plainly, once)
 
-- "Scrubber-fitted" means a scrubber was notified to the IMO or listed by MEP Alliance. Not being on either list
+- "Scrubber-fitted" means a scrubber was notified to the IMO, listed by MEP Alliance, or declared to EPA by the operator on an active permit. Not being on either list
   doesn't prove a ship has none.
 - A call means a ship stopped at a berth (NOAA rule: under 0.5 kn within the berth radius for 15+ minutes), not that
   it ran its scrubber there.
@@ -85,8 +85,8 @@ leaving WA ports). Code: `lib/ships/waterPresence.js` (rule, store, report read)
   (`waters_only=true`): 272,934 rows. New NOAA months are counted by the same workflow's weekly run. To recount months, dispatch it
   with `months` and `waters_only=true`.
   A month goes to `op=importAisMonth` (kind `water`) in parts and counts only when the last part lands.
-- **Open:** the report's IMO guard compares a 7-digit IMO, but NOAA broadcasts arrive as `IMO9519779`, so the guard never fires
-  (calls and waters alike).
+- **Fixed 2026-12-23:** the report's IMO guard compared a 7-digit IMO with NOAA's `IMO9519779`, so it never fired. It now reads both
+  forms (calls and waters alike).
 
 ## NOAA months only, and a period that follows NOAA (Josh 2026-12-03, "for now")
 

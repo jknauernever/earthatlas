@@ -125,7 +125,7 @@ const ROUTES = [
     url: 'https://earthatlas.org/spillrisk',
     title: 'Oil Spill Scenarios — Salish Sea tanker routes, hour by hour · EarthAtlas',
     description:
-      'What an oil spill on a Salish Sea tanker route could reach, hour by hour: ten places along the routes, each modeled with NOAA’s PyGNOME under the real winds and currents of a 2025 winter storm and a typical summer, at the federal 2,500-barrel planning size or the 257,000 barrels of the Exxon Valdez. Shows the Friends of the San Juans shoreline habitat, killer whale and other critical habitat, and protected areas the oil reaches, next to how long responders are required to take. An EarthAtlas tool.',
+      'See where oil could go, hour by hour, if a tanker spilled it in the Salish Sea. Pick a place, a season and a spill size. The map uses real wind and currents and shows the kelp, beaches, fish and orca waters the oil could reach. It also shows how soon cleanup crews would have to arrive. An EarthAtlas tool.',
     image: 'https://earthatlas.org/earthatlas-social.jpg',
     imageAlt: 'EarthAtlas map of a modeled oil spill spreading through the San Juan Islands',
     keywords:

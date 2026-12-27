@@ -11,6 +11,8 @@
  * band with a handle on each side to widen or narrow it, and the band itself drags to move the whole range.
  * A site whose timeline is not dates (/spillrisk: hours since the spill) passes its own `ticks` and `formatHover`, and can
  * put clickable `markers` on the timeline and a `note` line under it.
+ * `dense` (Josh 2026-12-27, /spillrisk): the same bar about a third shorter. The steps and options stay in row 1 at every width, and the
+ * note joins them there when there is room.
  * Sites: systems/TransportBar.jsx (/inmotion), whalewatch/WhaleTimeBar.jsx (/whalewatch), spillrisk/SpillriskApp.jsx.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -132,7 +134,7 @@ export default function TimeBar({
   min, max, value, step = 60000, onSeek,   // the timeline, epoch ms
   windowMs = 0, endLabel = 'Now', timeZone = 'UTC',
   range, onRange, minSpan = 0,              // a date range: two handles and a band that moves (see RangeTrack)
-  groups = [], shifted, mini, docked, className = '',   // docked: in the page flow under a map, not floating over it
+  groups = [], shifted, mini, docked, dense, className = '',   // docked: in the page flow under a map, not floating over it
   ticks: ownTicks, formatHover, markers = [], note,   // ownTicks: [{ pct, label }]; markers: [{ pct, title, color, past, onClick }]
   glide = 0,   // ms: while a stepped site plays, slide the handle / band to each new value over this long (usePlayback's `glide`)
 }) {
@@ -230,16 +232,17 @@ export default function TimeBar({
   ))
   let lastLabelPct = -100
   return (
-    <div ref={barRef} className={`${styles.bar} ${shifted ? styles.shifted : ''} ${docked ? styles.docked : ''} ${className}`} role="region" aria-label="Time controls"
+    <div ref={barRef} className={`${styles.bar} ${shifted ? styles.shifted : ''} ${docked ? styles.docked : ''} ${dense ? styles.dense : ''} ${className}`} role="region" aria-label="Time controls"
       style={leftInset != null ? { left: leftInset } : undefined}>
       <div className={styles.top}>
         {play}
-        {steps(styles.wideOnly)}
+        {steps(dense ? '' : styles.wideOnly)}
         <div className={styles.when}>
           <span className={styles.label} title={labelTitle} data-time-label>{label}</span>
           {sub && <span className={styles.sub}>{sub}</span>}
           {status && <span className={styles.status}>{status}</span>}
         </div>
+        {dense && note && <div className={styles.noteInline}>{note}</div>}
         {groups.length > 0 && <div className={styles.inlineGroups}>{groupEls}</div>}
         {onLive && (
           <button type="button" className={live ? styles.liveOn : styles.live} onClick={onLive} aria-pressed={!!live}
@@ -285,7 +288,7 @@ export default function TimeBar({
       </div>
       {note && <div className={styles.note}>{note}</div>}
 
-      {(groups.length > 0 || onStep) && <div className={styles.controls}>{steps(styles.narrowOnly)}{groupEls}</div>}
+      {!dense && (groups.length > 0 || onStep) && <div className={styles.controls}>{steps(styles.narrowOnly)}{groupEls}</div>}
     </div>
   )
 }

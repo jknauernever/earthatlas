@@ -30,9 +30,10 @@ import s from './Panel.module.css'
  *   admin       node      admin tools under the row (src/components/panel/NavAdmin.jsx NodeTools); only admins get it
  *   look        'list'    the slim list look (/shoreline, after Salish Sea Explorer): no switch, no icon box, off rows
  *                         dimmed, a hue bar down the left of an on dataset, controls shown inline (no chevron)
+ *                         'lit'     (/spillrisk, Josh 2026-12-27): no switch; an on row is lit in its hue and bold, an off row is gray and dim
  */
 export default function DatasetRow({ storageKey, name, sub, icon, hue, on, onToggle, controls, legend, info, status, disabled = false, look, admin }) {
-  const list = look === 'list'
+  const list = look === 'list', lit = look === 'lit'
   const uid = useId()
   const k = (part) => (storageKey ? `${storageKey}.${part}` : null)
   const [controlsOpen, toggleControls] = usePanelToggle(k('controls'))
@@ -43,7 +44,7 @@ export default function DatasetRow({ storageKey, name, sub, icon, hue, on, onTog
   const hasLegend = legend != null && legend !== false
   const showControls = on && hasControls && (list || controlsOpen)
   return (
-    <div className={`${s.dataset} ${on ? s.datasetOn : ''} ${list ? s.list : ''}`} style={list && on && hue ? hueVars(hue) : undefined}>
+    <div className={`${s.dataset} ${on ? s.datasetOn : ''} ${list ? s.list : ''} ${lit ? s.lit : ''}`} style={(list || lit) && on && hue ? hueVars(hue) : undefined}>
       <div className={s.row}>
         <button type="button" className={s.toggle} aria-pressed={!!on} onClick={onToggle} disabled={disabled}
           title={`${on ? 'Hide' : 'Show'} ${name}`}>
@@ -54,7 +55,7 @@ export default function DatasetRow({ storageKey, name, sub, icon, hue, on, onTog
             <span className={s.name}>{name}</span>
             {sub && <span className={s.sub} title={typeof sub === 'string' ? sub : undefined}>{sub}</span>}
           </span>
-          {!list && <span className={`${s.switch} ${on ? s.switchOn : ''}`} style={on && hue ? hueVars(hue) : undefined} aria-hidden="true" />}
+          {!list && !lit && <span className={`${s.switch} ${on ? s.switchOn : ''}`} style={on && hue ? hueVars(hue) : undefined} aria-hidden="true" />}
         </button>
         {hasInfo ? (
           <button type="button" className={`${s.iconBtn} ${infoOpen ? s.iconBtnActive : ''}`} onClick={toggleInfo}
@@ -68,7 +69,7 @@ export default function DatasetRow({ storageKey, name, sub, icon, hue, on, onTog
             title={controlsOpen ? `Hide ${name} options` : `${name} options`}>
             <Chevron up={controlsOpen} size={16} />
           </button>
-        ) : hasControls ? <span className={s.iconBtnSpacer} aria-hidden="true" /> : null}
+        ) : hasControls && !lit ? <span className={s.iconBtnSpacer} aria-hidden="true" /> : null}
       </div>
       {admin}
       {on && status}
@@ -87,7 +88,7 @@ export function hueVars(hex) {
 }
 
 /** Drawn "i" in a circle (sized with the chevron and the × close buttons, not a text glyph). */
-function InfoGlyph() {
+export function InfoGlyph() {
   return (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', margin: 'auto' }}>

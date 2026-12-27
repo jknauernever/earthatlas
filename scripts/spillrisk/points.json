@@ -1,5 +1,5 @@
 {
-  "note": "Spill scenario release points approved by Josh 2026-11-05 (v3). Each sits on the busiest cell of its route segment in 2025 large-tanker AIS traffic (MarineCadastre.gov via the /ships archive, salish-v6 points; tankers >=150 m, underway >4 kn; 0.02 deg cells). tanker_days = distinct ship-days in the cell in 2025. volume: key into VOLUMES in bake_scenarios.py (Josh 2026-11-06: even-numbered points Exxon Valdez size, odd-numbered the federal 2,500 bbl).",
+  "note": "Spill scenario release points approved by Josh 2026-11-05 (v3). Each sits on the busiest cell of its route segment in 2025 large-tanker AIS traffic (MarineCadastre.gov via the /ships archive, salish-v6 points; tankers >=150 m, underway >4 kn; 0.02 deg cells). pl-* points: Pacific Link route sites, positions and letters from the Trans Mountain filing (Lovel, 2026-12-25). tanker_days = distinct ship-days in the cell in 2025. volume: key into VOLUMES in bake_scenarios.py (Josh 2026-11-06: even-numbered points Exxon Valdez size, odd-numbered the federal 2,500 bbl).",
   "points": [
     {"id": "jdf-west",       "name": "Strait of Juan de Fuca, west entrance",            "lon": -124.68, "lat": 48.46, "group": "spread",    "tanker_days": 892, "ships": 310, "volume": "federal"},
     {"id": "port-angeles",   "name": "Port Angeles (pilot station / anchorage)",         "lon": -123.38, "lat": 48.16, "group": "town",      "tanker_days": 796, "ships": 181, "volume": "valdez"},
@@ -10,6 +10,14 @@
     {"id": "guemes",         "name": "Guemes Channel (Anacortes)",                       "lon": -122.58, "lat": 48.52, "group": "town",      "tanker_days": 440, "ships": 90, "volume": "federal"},
     {"id": "lummi",          "name": "Off Lummi Island (nearest tanker lane to Bellingham)", "lon": -122.74, "lat": 48.72, "group": "town", "tanker_days": 530, "ships": 122, "volume": "valdez"},
     {"id": "burrard",        "name": "Burrard Inlet entrance (Westridge route)",         "lon": -123.16, "lat": 49.32, "group": "spread",    "tanker_days": 964, "ships": 190, "volume": "federal"},
-    {"id": "admiralty",      "name": "Admiralty Inlet (Puget Sound gateway)",            "lon": -122.56, "lat": 47.96, "group": "spread",    "tanker_days": 59,  "ships": 14, "volume": "valdez"}
+    {"id": "admiralty",      "name": "Admiralty Inlet (Puget Sound gateway)",            "lon": -122.56, "lat": 47.96, "group": "spread",    "tanker_days": 59,  "ships": 14, "volume": "valdez"},
+    {"id": "pl-georgia", "name": "Strait of Georgia (main ferry route crossing)", "lon": -123.21739, "lat": 48.94303, "set": "pacific-link", "letter": "D", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
+     "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
+    {"id": "pl-arachne", "name": "Arachne Reef (Turn Point, Haro Strait)", "lon": -123.293, "lat": 48.685, "set": "pacific-link", "letter": "E", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
+     "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
+    {"id": "pl-race-rocks", "name": "Strait of Juan de Fuca (south of Race Rocks)", "lon": -123.52687, "lat": 48.25257, "set": "pacific-link", "letter": "G", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
+     "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
+    {"id": "pl-buoy-j", "name": "Buoy J (mouth of the Strait of Juan de Fuca)", "lon": -124.9944, "lat": 48.49401, "set": "pacific-link", "letter": "H", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
+     "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"}
   ]
 }

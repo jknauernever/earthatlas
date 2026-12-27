@@ -147,3 +147,22 @@
   .gripStart, .gripEnd { width: 16px; }
   .gripStart::after, .gripEnd::after { left: 5px; }
 }
+
+/* Dense: one row of controls, tighter rows, and the note in row 1 when the bar is wide. */
+.noteInline { display: none; }
+.dense.dense { padding: 5px 14px 4px; }
+.dense .top { gap: 10px; }
+.dense .steps { margin-left: -4px; }
+.dense .inlineGroups { display: inline-flex; }
+.dense .inlineGroups .captionPlain { display: none; }
+.dense .opt, .dense .optOn { padding: 0 7px; min-width: 30px; }
+.dense .timeline { margin-top: 0; }
+.dense .marks { height: 12px; margin-top: -2px; }
+.dense .note { margin-top: 1px; line-height: 15px; }
+@container timebar (min-width: 780px) {
+  .dense .noteInline { display: block; flex: 0 1 auto; min-width: 0; font-size: var(--tb-ui); color: rgba(255, 255, 255, 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dense .when { flex: 1 1 auto; }
+  .dense .note { display: none; }
+}
+@container timebar (min-width: 780px) and (max-width: 1000px) { .dense .sub { display: none; } .dense .when { flex: none; } .dense .noteInline { flex: 1; } }
+@media (max-width: 768px) { .dense.dense { padding: 5px 10px 5px; } .dense .top { gap: 8px; } }

@@ -204,3 +204,5 @@ does this for hours since a spill and its response milestones.
   swiping the options row.
 - Old two-handle filter styles in the quakes, permits, explore and species
   stylesheets are unused and can be deleted.
+
+**`dense`** (Josh 2026-12-27, /spillrisk only so far): the same bar about a third shorter. Steps and options stay in row 1 at every width; the note joins row 1 when the bar is 780 px or wider.

@@ -48,6 +48,10 @@
 .half { width: min(72vw, 320px); }
 .full { width: calc(100vw - 56px); }
 
+/* roomy: a slim rail and even side margins, so a phone-width drawer keeps its room for the content. */
+.roomy { --rail-width: 20px; }
+.roomy .body { padding-right: 2px; }
+
 /* While a finger is down the width is driven inline, frame by frame. */
 .dragging { transition: none; }
 

@@ -97,6 +97,19 @@
 .list .legend { margin-bottom: 6px; }
 .list .legendBody { padding-top: 2px; padding-bottom: 4px; }
 
+/* ─── Lit look (DatasetRow look="lit"; /spillrisk) ─
+   No switch: the row itself is the light. On = filled icon, tinted row, bold white name. Off = gray and dim. */
+.dataset.lit { border-top: 0; margin-top: 4px; }
+.lit .row { border: 1px solid transparent; border-radius: 9px; padding-right: 4px; transition: background 0.12s, border-color 0.12s; }
+.lit .toggle { margin: 0; padding: 5px 6px 5px 5px; }
+.lit.datasetOn .row { background: var(--hue-bg, rgba(34, 211, 238, 0.13)); border-color: var(--hue-border, rgba(34, 211, 238, 0.6)); }
+.lit .iconOn { background: var(--hue, #22d3ee); border-color: transparent; color: #0c1622; }
+.lit .name { font-weight: 500; color: rgba(255, 255, 255, 0.55); }
+.lit .toggle:hover .name { color: #fff; }
+.lit.datasetOn .name { font-weight: 700; color: #fff; }
+.lit:not(.datasetOn) .icon { background: transparent; color: rgba(255, 255, 255, 0.4); }
+.lit .legend { margin-top: 5px; }
+
 /* ─── Legend turndown ────────────────────────────────────────────────────── */
 .legend { margin: 0 0 6px 38px; }
 .legendFlush { margin-left: 0; } /* LegendTurndown flush: panels not built from DatasetRows (no icon column to clear) */
@@ -259,3 +272,10 @@
   .slShip, .slWave, .slSmoke circle { animation: none; }
   .slSmoke circle:first-child { opacity: 0.6; transform: translate(-8px, -6px) scale(1.3); }
 }
+
+/* InfoLine.jsx: content with an (i) at its right end */
+.infoLine { display: flex; align-items: center; gap: 4px; }
+.infoLineBody { flex: 1; min-width: 0; }
+.infoFlush { margin-left: 0; }
+.infoFlush p { margin: 0 0 6px; }
+.infoFlush p:last-child { margin-bottom: 0; }

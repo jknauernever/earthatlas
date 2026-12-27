@@ -44,20 +44,101 @@ the tanker routes, prebaked, with an hour-by-hour player and the habitats, speci
     forage-fish beaches. San Juan County only. The Friends logo is shown with this group.
   - ESA critical habitat: FWS from `crithab.gpkg` (clipped with ogr2ogr) and NOAA Fisheries from `raw/nmfs/*.geojson`. U.S. only.
   - PAD-US 4.1 (`padus-nowrap.fgb`), without BOEM outer-continental-shelf blocks (Des_Tp OCS). U.S. only.
-  - Not yet covered: British Columbia habitats and protected areas, the Friends "Priority Shorelines for Fish" layer
+  - Not yet covered: British Columbia critical habitat and protected areas, the Friends "Priority Shorelines for Fish" layer
     (its tiers live in JS), and species-of-concern occurrences.
 
 ## Outputs
 
 `public/spillrisk-data/` (gitignored, served by Vite locally; Blob when published):
 - `scenarios.json`: points, windows, oil, volume, list of scenarios.
-- `<point>--<window>.json`, about 2 MB each. It holds the start time (UTC) and, per hour:
-  - oil cells `[iy, ix, runs]`
-  - member 0 particles: floating, and ashore (≤ 400 each)
-  - member 0 oil budget as shares (floating, evaporated, dispersed, ashore, off map)
+- `<point>--<window>.json`, where the oil goes. It holds the start time (UTC) and, per hour:
+  - cells (~550 m) with floating oil and in how many runs, packed (`pack_cells`)
+- its `coast`: every ~140 m square (`FINE` = 4) any run puts oil ashore in, with the hour each run first did. Cumulative.
+- `<point>--<window>--<volume>.json`: oil budget as shares (floating, evaporated, dispersed, ashore, off map; middle of
+  the ten runs, scaled to add up to the spill), `ashore_most` (most oil ashore at once so far: middle, lowest, highest), and
+  `coast_bbl`: barrels ashore per ~550 m cell, middle/lowest/highest of the runs.
 
   It also holds the shore-contact range and the impact groups, each with every reached feature's first hour (sorted, so
   the page counts by hour).
+
+## Pacific Link route (2026-12-26; live 2026-12-27)
+
+Lovel's request: the accident sites of the Trans Mountain filing at 271,600 bbl; Josh added a full tanker (2.2 million bbl).
+These points sit beside the ten, as their own set (`"set": "pacific-link"` in `points.json`, settings in `SETS`).
+
+- **Sites** (Vol. 8A, Table 5.2.2, PDF page 9): D 48.94303, -123.21739; E 48.6850, -123.2930; G 48.25257, -123.52687;
+  H 48.49401, -124.99440. The table prints **no position** for C (Roberts Bank) or F (Brotchie): waiting for Lovel.
+  For C, Alberta's submission (Table 3.2, PDF page 16) puts the terminal at 49.05256, -123.12471 (the pipeline end point);
+  no berth position, only a causeway and jetty of about 5,000 m (PDF page 9).
+- **Volumes:** `response` 271,600 bbl (Alberta's assumed 40,000 t response *capacity*, at 926.3 kg/m3) and `vlcc` 2,200,000 bbl
+  (top of Alberta's 1.9-2.2 million bbl). The Trans Mountain filing (Vol. 8A, 5.2.3) calls the total loss of a tanker's
+  cargo "not a credible event" for its risk assessment; ours is the U.S. worst case discharge (33 CFR 155.1020).
+- **Settings:** Cold Lake Blend dilbit (AD02070); 25% released in hour 1 and 75% over the next 12 h (Vol. 8C, TR 8C-12,
+  estimated there for 16,500 m3); 5,000 particles; 15 days, winter (from 2025-12-17) and summer (from 2025-08-03).
+- **Volume does not move the particles** (checked: positions and status identical in all ten Arachne runs), so runs 2-10 are
+  run once per site and season, and run 1 once per volume.
+- **Limits:** the model has no limit on how much oil a shore holds: the full tanker puts about 264,000 bbl in one cell at
+  hour 24, so the real spill would spread to more shore. Oil west of 126.2 W leaves the model area (matters for H).
+- **Currents:** the env's netCDF4 stopped opening S3 URLs (2026-12-25), so hours are fetched with `fetch_sscofs_h5.py`,
+  then assembled by `fetch_sscofs.py`.
+
+## Oil ashore is cumulative (Josh, 2026-12-26)
+
+- **On the map:** crimson (`shoreColors.js`) = oil has come ashore there in any run by that hour, and it never goes away. The
+  shade is the barrels in its ~550 m spot (middle of the ten runs): <10, 10+, 100+, 1,000+, 10,000+, the same scale for every
+  spill (Josh, 2026-12-26: replaced the barrel circles, which hid the shore). How many runs reached it is in the mouseover.
+  Rust = floating oil only (`OIL_MAP` on the map, the lighter `OIL` in the dark panels; `shoreColors.js`).
+- **Barrels per spot:** the most each run has had ashore in the cell so far, then the middle, lowest and highest of the ten.
+  Never add spots together: the model floats beached oil off again (1-hour half-life) and lands it elsewhere, so the same
+  barrels can count in two spots. Runs 2-10 exist at one volume; their shares are applied to the other (run 1 at both volumes
+  differs by 0.5% typically, 3% at most, in two scenarios tested).
+- **No single run is shown** (Josh, 2026-12-26: run 1's dots and figures removed). The panel's "most barrels ashore at once so far"
+  is each run's running maximum, then middle/lowest/highest; it never falls. The budget bar is the hour's state, so its share
+  ashore can fall. Borrowing runs 2-10 from the other volume moves these shares by 2 points at most (Arachne winter).
+- **Tested and not used:** turning refloating off (`refloat_halflife=-1`). Arachne winter run 1, day 15: 219 cells oiled instead of
+  2,165, San Juan County shoreline 24 mi instead of 218, 85% of the oil ashore instead of 43%.
+- **Square size:** ashore is drawn at ~140 m because the runs still agree there (7+ runs in 51% of squares, 57% at 550 m, Arachne
+  winter). Floating oil stays at ~550 m: the current model's own spacing is about 150-600 m around the islands, and smaller
+  squares mostly show single particles. Miles and acres are still counted per ~550 m cell.
+
+## What is reached, in miles and acres
+
+`prep_shoreline.py` measures Friends' /shoreline layers per grid cell (totals match the layers' own lengths and acres);
+`bake_scenarios.py` adds up the cells each run has reached by each hour and stores the middle, lowest and highest of the ten.
+
+- In water (kelp, eelgrass edge, herring grounds): oil floating or ashore in the cell counts.
+- On shore (spawning beaches, highest-priority fish shoreline, shoreline types): only oil that came ashore in the cell counts.
+- The whole length or area inside a ~550 m cell counts once one particle is there, and stays counted.
+- Same at both volumes. "Reached" is exposure, not damage.
+- **Three regions, never added together** (surveyed differently): San Juan County (Friends), the rest of Washington, and
+  southern B.C. (Josh 2026-12-26, "core B.C. set" and "core Washington set").
+- **Washington layers** (`fetch_wa.py` -> `data/spillrisk/wa/raw/`, ~20 s; north of 47 N, San Juan County cut out along its
+  Census boundary; no usage limits stated by either agency):
+  - Beach Strategies and WDFW's smelt and sand lance beaches are drawn on the ShoreZone line, so all shoreline is measured
+    along that one line (2,266 mi). Repeat surveys of a beach count once: 5,734 mi of smelt records are about 750 mi of beach.
+  - Types: Beach Strategies Phase 2 (2023) for Puget Sound and the Strait; its codes were checked against Friends' types where
+    both cover San Juan County. The outer coast (218 mi) has only ShoreZone types (1994-2000), so it is its own section.
+  - Eelgrass: ShoreZone units marked patchy or continuous, in miles. DNR's newer eelgrass areas cover sampled sites only.
+  - Kelp: DNR five most recent survey years; polygons with kelp in none of the five are left out. Outer coast, Strait and three
+    aquatic reserves only.
+  - Spawning: WDFW's live service (surveys through December 2025); its ArcGIS Online copy stopped in 2019.
+  - Left out: priority salmon shoreline (no match found), potential spawning beaches.
+- **B.C. layers** (`fetch_bc.py` -> `data/spillrisk/bc/raw/`, all Open Government Licence - British Columbia, south of 49.61 N):
+  - ShoreZone shore units: each line repeats once per across-shore component, so it is counted once. Lines typed "- NONE -"
+    (ID 00/00/0000/00, 395 mi) are left out: they outline unsurveyed land, San Juan Island included.
+  - ShoreZone biobands: a unit counts as eelgrass shoreline when ZOS is recorded (continuous or patchy).
+  - CRIMS kelp beds (undated) and herring spawn lines (mostly 1937-1986). DFO's newer herring index is points with no
+    shoreline extent, and its server was down on 2026-12-26.
+  - Islands Trust eelgrass 2012-2014: beds are drawn as strips ~9 m wide along a GPS line, so they are measured in miles.
+  - Left out: forage-fish beaches (Gulf Islands model states no terms; egg surveys are rights-restricted).
+- The Tribes and First Nations statement under the numbers is Lovel's wording: do not edit it.
+
+## Files and publishing
+
+Page files are in `public/spillrisk-data/v2/`: `<point>--<window>.json` (paths, impacts) and `<point>--<window>--<volume>.json`
+(barrels); format in `src/spillrisk/scenarioData.js`. To go live, in this order, when Josh says so:
+1. `node --env-file=.env.local scripts/spillrisk/upload.mjs 20261226` (`--check` lists the files without uploading)
+2. push the code (`DATA_STAMP` is `20261227`; the new page cannot read the 20261106 files, and the old page keeps using them)
 
 ## Page
 
@@ -65,3 +146,39 @@ the tanker routes, prebaked, with an hour-by-hour player and the habitats, speci
 Blob `spillrisk/<DATA_STAMP>/` (uploaded with `scripts/spillrisk/upload.mjs`); `vercel.json` rewrite, route HTML and
 sitemap are wired. Response-time milestones on the time bar come from `src/spillrisk/responseTimes.js`, which uses only the primary-sourced
 rows of `docs/SPILLRISK_RESPONSE_TIMES.md`. Results by scenario: `docs/spillrisk-scenarios-summary.md`.
+
+## Wording (2026-12-26)
+
+Everything a visitor reads, except citations and Lovel's statement, must be self-evident at a sixth-grade level. Baked files keep technical names; `src/spillrisk/plainWords.js` swaps in the plain ones when `scenarios.json` loads. House words: "best estimate" (middle of the ten runs), "could be X to Y" (lowest to highest run), "test" (a run), "oil on shore". Show the miles, acres or barrels next to a percentage wherever we have them.
+
+Ecosystem areas are the exception: they carry Friends' names as on `/shoreline` (`NAMES` in `plainWords.js`), with the plain meaning on hover (`WHAT`).
+
+**Regions:** San Juan County, Washington State, B.C., always in that order. Washington State includes the county: `prep_shoreline.py` adds Friends' county cells to the state layers (cut at the county line), so the sum is made run by run. Never add the county to Washington. A best estimate of zero shows "could be up to X" when any run reaches it (`couldBe` in `scenarioData.js`).
+
+**Oil links** go to NOAA's GitHub copy of the ADIOS record; adios.orr.noaa.gov is slow and returns 504s.
+
+**Orca habitat and protected areas** (`fetch_protected.py`, then `prep_protected.py` → `impact/protected.json`, counted by the bake like the other layers): Southern Resident killer whale critical habitat (NOAA; DFO in B.C.) in acres; shoreline within 30 m of protected land in miles (PAD-US GAP 1–3; B.C. parks, reserves, wildlife areas, national parks); PAD-US marine protected areas in acres, U.S. only. The San Juan Islands National Monument is dropped from the shoreline count because PAD-US draws it as one outline around the whole county (its parcels are in as BLM land). The San Juan County/Cypress Island Marine Biological Preserve covers most county water.
+
+**Amounts lead, percentages come second** everywhere (Josh 2026-12-26). Acres of 100,000 or more are rounded to the thousand.
+
+## A place you love (`src/spillrisk/placePicker.js`)
+Search, or press the panel button and click the map. The card counts only shore squares inside the circle (½, 2 or 5 miles): the middle of the ten tests' first arrival, the soonest arrival, how many tests ever land there, and barrels at the single hardest-hit spot (never a sum, since oil refloats). It needs `coast.runs` from `bake_scenarios.py`: which test each arrival hour in `coast.first` belongs to. URL: `at`, `on`, `r`, `pn`.
+
+Designs 4 and 5 (`impactDesigns/Dashboards.jsx`) are number-first dashboards on the right: Scoreboard and One big number. The Scoreboard sizes itself to the window (`.fit`, unit `--u`) and needs no scrolling in windows 620 px or taller. In design 1, orca habitat is drawn as water; the two orcas never change color, so they cannot be read as a count of oiled whales.
+
+Floating squares only 1 of the 10 tests reached at an hour are hidden by default (Josh 2026-12-26; by the second week they were most of the floating squares). The checkbox under "Oil in the water", or `ones=1` in the URL, brings them back. Display only: miles, acres and oil on shore still count every test.
+
+The left panel folds to an icon bar exactly as on /inmotion and /ships: `src/components/panel/DockedPanel.jsx`, the shared version for any site that still has the old panel (Josh 2026-12-26). It reports its right edge as `--nav-edge`, and the time bar and designs start there.
+
+In windows under 1100 px wide or 700 px tall (800 for design 1), and on phones, designs 1, 4 and 5 shrink to icon, one word and number (`.mini*`, Josh 2026-12-27); a tap opens the full details, with sources and the Tribes and First Nations statement.
+
+Small versions disclose in steps: sparse (icon, word, number) → **More** (share, bar, the Tribes and First Nations statement; the panel only grows taller) → tap a habitat for full details. The time bar is `dense`; the map credits sit on the bottom edge of the screen.
+
+Units on the page: kelp and herring in acres; orca habitat and marine protected areas in square miles (`sqmi`; the baked files hold acres and `num()` divides by 640); shores in miles. B.C. herring is miles of shore, and the page says so.
+
+**Tanker routes on the map (Josh 2026-12-27):** `scripts/spillrisk/build_routes.py` makes `src/spillrisk/routes.json`: one wide yellow swoosh per route, arrowheads at the ends, general and not a track. No part may cross land (the script prints km² over land; it must be 0). Planned terminal and dock are magenta warning signs; the dock's position is our guess. The Canada–U.S. border is faded and named so it does not read as the ships' path.
+**Place picker:** a pill at the top of the map, always there. **Designs 4 and 5** have two groups, "Shoreline and water" and "On land"; the second has no numbers until Josh approves the distance bands in `docs/SPILLRISK_LAND_IMPACTS.md`.
+
+Planned site shapes (zoom 11+): `scripts/spillrisk/build_planned_site.py` -> `src/spillrisk/plannedSite.json`, magenta, from Figures 2.2 and 2.3 of Alberta's submission. Sizes come from the drawings; positions are our estimate (dock at the edge of the bank beyond the planned Terminal 2; tank site angle assumed).
+
+No calendar dates on the page (Josh 2026-12-27): time is hours and days since the spill. The real dates of the wind and currents are only in the spill's (i).

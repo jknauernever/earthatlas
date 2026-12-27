@@ -24,6 +24,7 @@ import styles from './MapSheet.module.css'
  *   desktopCollapse — 'pill' (default): the ⌃ button shrinks the panel to a titled pill;
  *              'side': a small ‹ tab on the panel's right edge slides it off to the left and
  *              back (Salish Sea Explorer's panel; /shoreline)
+ *   roomy    — phones: open to full width with a slim grab rail (DockedPanel, whose icon bar already does the peeking)
  *   collapseSignal / expandSignal — bump these counters to drive the drawer
  *              from the app: collapse when an action hands the map back to the
  *              user (carbon's "Draw area"), expand when a result arrives worth
@@ -36,7 +37,7 @@ const SNAP_RIGHT_GAP = 56
 const TAP_SLOP = 8        // px of movement still counted as a tap, not a drag
 const TAP_MS = 500
 
-export default function MapSheet({ title, summary, className, children, id, collapseSignal = 0, expandSignal = 0, onSnapChange, desktopCollapsible = true, desktopCollapse = 'pill' }) {
+export default function MapSheet({ title, summary, className, children, id, collapseSignal = 0, expandSignal = 0, onSnapChange, desktopCollapsible = true, desktopCollapse = 'pill', roomy = false }) {
   const isMobile = useIsMobile()
   const [snap, setSnap] = useState('peek')
   // Desktop: the floating panel can be minimized to a small titled pill so the
@@ -75,8 +76,8 @@ export default function MapSheet({ title, summary, className, children, id, coll
   }, [])
 
   const toggle = useCallback(() => {
-    setSnap((s) => (s === 'peek' ? 'half' : 'peek'))
-  }, [])
+    setSnap((s) => (s === 'peek' ? (roomy ? 'full' : 'half') : 'peek'))
+  }, [roomy])
 
   const onPointerDown = useCallback((e) => {
     // Let the chevron behave like a plain button.
@@ -132,8 +133,8 @@ export default function MapSheet({ title, summary, className, children, id, coll
   useEffect(() => {
     if (prevExpand.current === expandSignal) return
     prevExpand.current = expandSignal
-    setSnap((s) => (s === 'peek' ? 'half' : s))
-  }, [expandSignal])
+    setSnap((s) => (s === 'peek' ? (roomy ? 'full' : 'half') : s))
+  }, [expandSignal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Collapse on Escape — the panel is the only thing over the map, so Escape
   // reading as "get out of my way" is unambiguous.
@@ -222,6 +223,7 @@ export default function MapSheet({ title, summary, className, children, id, coll
     styles.sheet,
     styles[snap],
     dragWidth != null ? styles.dragging : '',
+    roomy ? styles.roomy : '',
   ].filter(Boolean).join(' ')
 
   return (

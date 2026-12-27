@@ -1,0 +1,162 @@
+.switch { position: absolute; z-index: 13; top: 14px; left: max(300px, calc(var(--nav-edge, 376px) + 16px)); display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(10, 14, 23, .9); }
+.tabs { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, .06); flex: none; align-self: flex-start; }
+.tab, .tabOn { border: 0; background: none; color: rgba(255, 255, 255, .72); font: 500 12px/1 'DM Sans', sans-serif; padding: 7px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.tab:hover { color: #fff; } .tabOn { background: #e8eef4; color: #0c1622; }
+.strip, .side { position: absolute; z-index: 10; background: rgba(12, 22, 34, .95); color: #e8eef4; border-radius: 12px; box-shadow: 0 10px 34px rgba(0, 0, 0, .45); font: 13px/1.45 'DM Sans', sans-serif; padding: 14px 16px; overflow-y: auto; }
+.strip { left: calc(var(--nav-edge, 376px) + 16px); right: 70px; bottom: 95px; padding: 9px 12px 10px; max-width: 1160px; margin-inline: auto; }
+.stripHead { display: flex; align-items: center; gap: 14px; margin-bottom: 7px; } .stripHead h2 { font: 600 15px/1.2 'DM Sans', sans-serif; margin: 0; color: #fff; white-space: nowrap; }
+.stripKey { flex: 1; min-width: 0; font-size: 12.5px; color: rgba(255, 255, 255, .85); } .stripKey b { color: #fff; } .stripKey span { margin-left: 12px; white-space: nowrap; } .stripKey span > i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 5px 0 0; } .stripHead .tabs { align-self: center; }
+.strip .rights { margin-top: 7px; font-size: 11px; line-height: 1.35; } .strip .rights strong { display: inline; margin-right: 6px; }
+.place small { color: rgba(255, 255, 255, .6); } .placeOn small { color: rgba(255, 255, 255, .6); } .bigName small { font-weight: 400; color: rgba(255, 255, 255, .7); }
+.side { right: 70px; top: 64px; max-height: calc(100vh - 159px); width: 466px; display: flex; flex-direction: column; gap: 10px; }
+.head { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
+.head > div:first-child { flex: 1; }
+.head h2, .h2 { font: 600 19px/1.25 'DM Sans', sans-serif; margin: 0; color: #fff; text-wrap: balance; }
+.head p { margin: 3px 0 0; font-size: 12.5px; color: rgba(255, 255, 255, .68); max-width: 74ch; }
+.btn { border: 1px solid rgba(255, 255, 255, .3); background: none; color: #fff; font: 500 12px 'DM Sans', sans-serif; padding: 6px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.small, .quiet { font-size: 12px; color: rgba(255, 255, 255, .66); margin: 0; } .small b { color: #fff; }
+.link { color: #7dd3fc; text-decoration: none; } .link:hover { text-decoration: underline; }
+.src { white-space: nowrap; } .logo { height: 13px; background: #fff; border-radius: 2px; padding: 1px; margin-right: 4px; vertical-align: -3px; }
+.why { font-size: 13px; line-height: 1.5; margin: 0; color: #dbe4ec; }
+.rights { font-size: 11.5px; line-height: 1.45; color: rgba(255, 255, 255, .8); border-left: 3px solid #7dd3fc; padding: 2px 0 2px 10px; flex: none; }
+.rights strong { display: block; color: #fff; font-weight: 600; }
+
+
+.scene { display: block; width: 100%; max-height: 46vh; border-radius: 8px; background: linear-gradient(#22394c, #3b5668 26%); }
+.sceneIn { display: block; width: 100%; height: auto; flex: none; border-radius: 8px; background: #22394c; }
+.zone { cursor: pointer; outline: none; } .hit { fill: transparent; }
+.zone:hover .hit { fill: rgba(255, 255, 255, .07); } .zone:focus-visible .hit { stroke: #fff; }
+.zName { fill: #fff; font: 500 16px 'DM Sans', sans-serif; text-anchor: middle; } .zPct { fill: #fff; font: 700 28px 'DM Sans', sans-serif; text-anchor: middle; }
+
+.zAmt { fill: rgba(255, 255, 255, .9); font: 500 15.5px 'DM Sans', sans-serif; text-anchor: middle; }
+.amounts { display: grid; grid-template-columns: 1fr; gap: 3px 14px; font-size: 11.5px; white-space: nowrap; flex: none; } .amounts > div { display: flex; justify-content: space-between; gap: 6px; } .amounts b { font-weight: 600; color: #fff; white-space: normal; text-align: right; }
+.detail { display: flex; flex-direction: column; gap: 10px; }
+.photo { height: 130px; border-radius: 8px; overflow: hidden; } .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.credit { font-size: 11px; color: rgba(255, 255, 255, .55); margin: 3px 0 7px; }
+.place, .placeOn { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; width: 100%; text-align: left; border: 0; background: none; color: #e8eef4; font: 13px 'DM Sans', sans-serif; padding: 8px; border-radius: 8px; cursor: pointer; }
+.placeOn { background: rgba(255, 255, 255, .08); } .place:hover { background: rgba(255, 255, 255, .04); }
+.place em, .placeOn em { font-style: normal; font-size: 12px; color: rgba(255, 255, 255, .7); } .place em b, .placeOn em b { color: #fff; font-size: 14px; }
+.place .range, .placeOn .range { grid-column: 1 / -1; }
+.range { position: relative; display: block; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.range i { position: absolute; inset: 0 auto 0 0; } .range b { position: absolute; top: 0; bottom: 0; opacity: .35; }
+.growth { display: block; width: 100%; margin: 6px 0; background: rgba(255, 255, 255, .05); border-radius: 6px; cursor: pointer; }
+.axis { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255, 255, 255, .6); margin-top: -3px; }
+.types { display: grid; gap: 5px; margin-top: 6px; } .types > div { display: grid; grid-template-columns: 1fr 70px 124px; gap: 8px; align-items: center; font-size: 12px; } .types em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.key { display: inline-flex; align-items: center; gap: 5px; } .key i, .key b { width: 16px; height: 8px; border-radius: 3px; } .key b { opacity: .35; margin-left: 8px; }
+
+.clock { width: 100%; max-height: 440px; flex: none; touch-action: none; user-select: none; } .clockSmall { user-select: none; width: 290px; align-self: center; flex: none; touch-action: none; }
+.tick { fill: #fff; font: 600 15px 'DM Sans', sans-serif; text-anchor: middle; }
+.ringName { fill: #fff; font: 500 12px 'DM Sans', sans-serif; text-anchor: end; }
+.clockSmall .ringName { font-size: 17px; } .clockSmall .tick, .clockSmall .clockSub { font-size: 16px; }
+.hand { cursor: grab; } .clockBig { fill: #fff; font: 700 54px 'DM Sans', sans-serif; text-anchor: middle; } .clockUnit { fill: #fff; font: 600 20px 'DM Sans', sans-serif; text-anchor: middle; } .clockSub { fill: rgba(255, 255, 255, .7); font: 13px 'DM Sans', sans-serif; text-anchor: middle; }
+
+.crumbs { display: flex; gap: 4px; flex: none; } .crumbs button { border: 0; background: rgba(255, 255, 255, .1); color: #7dd3fc; font: 500 12px 'DM Sans', sans-serif; padding: 5px 10px; border-radius: 6px; cursor: pointer; } .crumbs button:disabled { background: none; color: #fff; cursor: default; }
+.big { display: grid; gap: 5px; text-align: left; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .06); color: #e8eef4; font: 13px 'DM Sans', sans-serif; padding: 11px 14px; cursor: pointer; } .big:hover { background: rgba(255, 255, 255, .11); }
+.bigName { font-weight: 500; } .bigNum { font-size: 32px; font-weight: 700; line-height: 1; color: #fff; } .bigNum small { font-size: 13px; font-weight: 400; color: rgba(255, 255, 255, .7); }
+.photos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
+.tile, .hero { position: relative; overflow: hidden; border: 0; padding: 0; border-radius: 9px; height: 134px; flex: none; color: #fff; text-align: left; font: 500 13px 'DM Sans', sans-serif; background: #14202c; } .tile { cursor: pointer; } .tile:disabled { opacity: .45; cursor: default; } .hero { height: 190px; }
+.tile img, .hero img { width: 100%; height: 100%; object-fit: cover; display: block; filter: brightness(.72); }
+.tile i, .hero i { position: absolute; left: 0; right: 0; bottom: 0; opacity: .62; border-top: 2px solid #fff; transition: height .25s; }
+.tile span, .hero span { position: absolute; inset: auto 0 0 0; padding: 18px 10px 8px; text-shadow: 0 1px 5px #000, 0 0 2px #000; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); } .tile b, .hero b { display: block; font-size: 25px; line-height: 1.05; } .hero b { font-size: 44px; } .tile small { display: block; font-size: 11.5px; font-weight: 400; }
+.tile:focus-visible, .big:focus-visible { outline: 2px solid #fff; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12px; color: rgba(255, 255, 255, .7); } .facts b { display: block; font-size: 17px; color: #fff; }
+
+@media (prefers-reduced-motion: reduce) { .tile i, .hero i { transition: none; } }
+
+/* designs 4 and 5: dashboards on the right */
+.dash { width: 304px; gap: 6px; padding: 10px 12px; }
+.dHead { display: flex; align-items: baseline; justify-content: space-between; } .dHead h2 { font: 600 14.5px/1.2 'DM Sans', sans-serif; margin: 0; color: #fff; } .dHead span { font-size: 11.5px; color: rgba(255, 255, 255, .75); }
+.dash .rights { font-size: 10px; line-height: 1.3; }
+.dash > .tabs button { font-size: 11px; padding: 6px 8px; } .dash .btn { padding: 4px 9px; } .dash .head h2 { font-size: 15px; } .dash .why { font-size: 12px; } .dash .rights strong { display: inline; margin-right: 5px; }
+.dIcon { width: 32px; height: 27px; flex: none; }
+.dash button { font-family: 'DM Sans', sans-serif; } .dash button:focus-visible { outline: 2px solid #fff; }
+.score { display: grid; flex: none; } .score > button { display: grid; grid-template-columns: 32px 1fr auto; column-gap: 9px; align-items: center; border: 0; border-top: 1px solid rgba(255, 255, 255, .1); background: none; color: #e8eef4; text-align: left; padding: 4px 4px 6px; cursor: pointer; }
+.score > button:hover, .huge:hover { background: rgba(255, 255, 255, .06); }
+.score .dIcon { grid-row: 1 / 3; } .score .range { grid-column: 1 / -1; height: 5px; margin-top: 4px; }
+.sName { font-size: 12.5px; line-height: 1.2; } .sName small { color: rgba(255, 255, 255, .65); }
+.sNum { font-size: 25px; line-height: 1; color: #fff; text-align: right; font-variant-numeric: tabular-nums; grid-row: 1 / 3; grid-column: 3; } .sNum small { font-size: 12px; font-weight: 500; }
+.sRest { font-size: 11.5px; color: rgba(255, 255, 255, .7); }
+.huge { display: flex; align-items: center; gap: 12px; border: 0; border-radius: 8px; background: none; color: #fff; text-align: left; padding: 0 4px; cursor: pointer; flex: none; } .huge b { font-size: 48px; line-height: .95; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .huge span { font-size: 16px; font-weight: 600; line-height: 1.2; } .huge small { display: block; font-size: 11px; font-weight: 400; color: rgba(255, 255, 255, .8); }
+.tiles6 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: none; } .tiles6 > button { position: relative; overflow: hidden; display: grid; align-content: space-between; gap: 2px; border: 0; border-radius: 7px; background: rgba(255, 255, 255, .07); color: #e8eef4; text-align: left; padding: 4px 7px 7px; cursor: pointer; } .tiles6 > button:first-child { grid-column: 1 / -1; } .tiles6 > button:hover { background: rgba(255, 255, 255, .12); }
+.tiles6 i { position: absolute; left: 0; bottom: 0; height: 4px; } .tiles6 b { font-size: 17px; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; } .tiles6 b small { font-size: 10.5px; font-weight: 500; }
+.tName { display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.15; } .tName .dIcon { width: 20px; height: 17px; } .tiles6 .sRest { font-size: 10.5px; }
+
+/* design 5: a long source line wraps between the chart's end labels */
+.huge + div > .axis { gap: 8px; } .huge + div > .axis > * { flex: none; } .huge + div > .axis > .src { flex: 0 1 auto; min-width: 0; text-align: center; white-space: normal; }
+/* design 5 in a shorter window: a little smaller, then without its chart (still in the details), so it does not scroll */
+@media (min-width: 1101px) and (max-height: 839px) { .dash:not(.fit):not(.opened) { zoom: .93; max-height: calc((100vh - 159px) / .93); } }
+@media (min-width: 1101px) and (max-height: 789px) { .huge + div > :first-child { display: none; } }
+@media (min-width: 1101px) and (max-height: 735px) { .dash:not(.fit):not(.opened) { zoom: .86; max-height: calc((100vh - 159px) / .86); } }
+
+/* design 4: elapsed time, as large as the habitat numbers (Josh 2026-12-26) */
+.bigTime { margin: -4px 0 0; font-size: 13px; color: rgba(255, 255, 255, .75); } .bigTime b { font-size: 28px; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums; margin-right: 4px; }
+
+/* design 4 fits the window (Josh 2026-12-26: nothing scrolls, sized to the window; 2026-12-27: smaller type, narrower). Every size is in
+   --u, a share of the free height. The name has the full width; the share and the number sit under it. */
+.fit { --u: clamp(7.9px, (100vh - 159px) / 68, 10.5px); width: calc(29 * var(--u)); gap: calc(.6 * var(--u)); padding: var(--u) calc(1.2 * var(--u)); }
+.fit .dHead h2 { font-size: calc(1.4 * var(--u)); } .fit .bigTime { font-size: calc(1.15 * var(--u)); margin: calc(-.4 * var(--u)) 0 0; } .fit .bigTime b { font-size: calc(2.2 * var(--u)); }
+.fit > .tabs button { font-size: calc(1.05 * var(--u)); padding: calc(.55 * var(--u)) calc(.8 * var(--u)); }
+.fit .score > button { grid-template-columns: calc(2.4 * var(--u)) 1fr auto; column-gap: calc(.8 * var(--u)); padding: calc(.35 * var(--u)) 2px calc(.5 * var(--u)); }
+.fit .score .dIcon { width: calc(2.4 * var(--u)); height: calc(2 * var(--u)); } .fit .score .range { height: calc(.35 * var(--u)); margin-top: calc(.3 * var(--u)); }
+.fit .sName { grid-column: 2 / -1; font-size: calc(1.15 * var(--u)); line-height: 1.2; } .fit .sRest { grid-row: 2; grid-column: 2; font-size: calc(1.05 * var(--u)); line-height: 1.2; }
+.fit .sNum { grid-row: 2; font-size: calc(1.7 * var(--u)); white-space: nowrap; } .fit .sNum small { font-size: calc(1.05 * var(--u)); }
+.fit .rights { font-size: max(9.5px, calc(.95 * var(--u))); line-height: 1.3; }
+
+/* designs 4 and 5: the two groups */
+.group { display: flex; flex-direction: column; gap: inherit; flex: none; }
+.groupHead { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 2px 4px; border: 0; border-radius: 5px; background: rgba(125, 211, 252, .13); color: #fff; font: 600 12px/1.2 'DM Sans', sans-serif; text-align: left; cursor: pointer; } .groupHead:hover { background: rgba(125, 211, 252, .22); }
+.groupHead span { flex: 1; } .groupHead small { font-size: 10.5px; font-weight: 400; color: rgba(255, 255, 255, .7); } .groupNote { margin: 0; padding: 0 4px; }
+.land { width: 100%; border-collapse: collapse; font: 12px/1.25 'DM Sans', sans-serif; color: #fff; }
+.land th { font-weight: 400; text-align: left; padding: 4px; } .land thead th { font-size: 10.5px; color: rgba(255, 255, 255, .7); vertical-align: bottom; }
+.land td, .land thead th + th { text-align: right; padding: 4px; } .land td { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; } .land td small { display: block; font-size: 10px; font-weight: 400; opacity: .75; }
+.land th > span { display: flex; align-items: center; gap: 7px; } .land .dIcon { flex: none; width: 20px; height: 17px; }
+.nearBox { display: flex; align-items: center; gap: 7px; min-height: 26px; font: 12px 'DM Sans', sans-serif; color: #fff; cursor: pointer; } .nearBox input { accent-color: #b8860b; width: 15px; height: 15px; margin: 0; }
+.land tbody tr { border-top: 1px solid rgba(255, 255, 255, .1); }
+
+/* phones: an open left drawer covers the designs */
+@media (max-width: 768px) { .side:has(~ aside), .strip:has(~ aside), .switch:has(~ aside) { visibility: hidden; } }
+
+/* designs 1, 4 and 5 in a small window or on a phone: icon, one word, number (Josh 2026-12-27). Tap a row for everything else. */
+.miniRegion, .miniName, .miniNum, .miniRows, .miniScene, .miniMore, .moreBtn { display: none; }
+@media (max-width: 1100px), (max-height: 699px) {
+  .mini:not(.opened) { width: 172px; padding: 6px 8px; gap: 3px; }
+  .mini:not(.opened) > :not(.group):not(.miniRegion):not(.moreBtn), .mini:not(.opened) > .group > :not(.score):not(.groupHead):not(.groupNote):not(.land), .mini .groupHead small { display: none; }
+  .miniRows { display: grid; }
+  .miniRegion { display: block; width: 100%; background: rgba(255, 255, 255, .08); color: #e8eef4; border: 0; border-radius: 6px; height: 26px; min-height: 0; padding: 0 5px; font: 600 11px 'DM Sans', sans-serif; }
+  .mini .score > button { grid-template-columns: 17px 1fr auto; column-gap: 6px; padding: 3px 1px; }
+  .mini .score .dIcon { grid-row: 1; width: 17px; height: 15px; }
+  .mini .sName, .mini .sNum, .mini .sRest, .mini .score .range { display: none; }
+  .miniName { display: block; font-size: 11.5px; line-height: 1.3; } .miniNum { display: block; font-size: 12px; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; } .miniNum small { font-size: 10px; font-weight: 400; opacity: .75; }
+  .mini:not(.opened):has(.land) { width: min(300px, calc(100vw - 72px)); box-sizing: border-box; z-index: 20; }
+  .mini.opened { width: min(392px, calc(100vw - 90px)); padding: 12px 14px; }
+  .miniLead .miniName { font-size: 12.5px; font-weight: 600; } .miniLead .miniNum { font-size: 23px; line-height: 1.1; }
+}
+@media (max-width: 768px) {
+  .mini:not(.opened) { right: 62px; top: 108px; }
+  .mini .score > button { padding: 5px 1px; }
+  .mini.opened { left: 10px; right: 62px; top: 52px; width: auto; max-height: calc(100vh - 166px); z-index: 20; }
+}
+/* design 1 small: the same strip under the map, in the colors of the water. Switches at 800 px tall, not 700: the full drawing would leave the map under half the window. */
+@media (max-width: 1100px), (max-height: 799px) {
+  .strip { padding: 6px 8px; width: auto; max-width: 620px; background: linear-gradient(rgba(28, 74, 98, .96), rgba(7, 26, 40, .97)); }
+  .strip > :not(.miniScene):not(.miniRegion):not(.moreBtn) { display: none; }
+  .strip .miniRegion { display: block; width: 150px; background: rgba(255, 255, 255, .08); color: #e8eef4; border: 0; border-radius: 6px; height: 26px; min-height: 0; padding: 0 5px; font: 600 11px 'DM Sans', sans-serif; }
+  .miniScene { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin-top: 4px; }
+  .miniScene button { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 3px 0; border: 0; border-radius: 6px; background: none; color: #e8eef4; font-family: 'DM Sans', sans-serif; cursor: pointer; } .miniScene button:hover { background: rgba(255, 255, 255, .08); }
+  .miniScene .dIcon { width: 26px; height: 21px; } .miniScene .miniName { display: block; font-size: 11px; line-height: 1.3; } .miniScene .miniNum { display: block; font-size: 11.5px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; } .miniScene .miniNum small { font-size: 10px; font-weight: 400; opacity: .75; }
+}
+/* the time bar's note has its own row here */
+@media (max-width: 1250px) { .strip { bottom: 111px; } .side { max-height: calc(100vh - 175px); } }
+@media (max-width: 768px) { .strip { left: 10px; right: 10px; bottom: 114px; } .mini.opened { max-height: calc(100vh - 166px); } .miniScene { grid-template-columns: repeat(4, 1fr); } }
+/* sparse first, then More: share, bar and the statement; the panel only grows in height (Josh 2026-12-27) */
+@media (max-width: 1100px), (max-height: 699px) {
+  .mini:not(.opened) > .moreBtn, .mini:not(.opened) .miniMore { display: flex; }
+  .mini .miniMore { grid-column: 2 / -1; } .mini.more:not(.opened) > .rights { display: block !important; font-size: 10px; }
+}
+@media (max-width: 1100px), (max-height: 799px) {
+  .strip > .moreBtn { display: flex; position: absolute; top: 7px; right: 8px; } .strip .miniMore { display: flex; width: 86%; align-items: center; }
+  .strip.more > .rights { display: block !important; font-size: 10px; }
+}
+.moreBtn { align-items: center; justify-content: center; gap: 4px; min-height: 24px; padding: 2px 8px; border: 0; border-radius: 6px; background: none; color: #7dd3fc; font: 600 11px 'DM Sans', sans-serif; cursor: pointer; flex: none; } .moreBtn:hover { background: rgba(255, 255, 255, .08); }
+.miniMore { flex-direction: column; gap: 2px; font-size: 10px; line-height: 1.3; color: rgba(255, 255, 255, .75); } .miniMore .range.range { display: block; width: 100%; height: 4px; margin: 0 0 2px; }
+@media (max-width: 768px) { .moreBtn { min-height: 32px; } .strip > .moreBtn { top: 3px; } }

@@ -151,7 +151,9 @@ const ours = (id) => id === 'base-imagery' || LOCAL_AERIALS.some((a) => id === a
 /** The satellite style's photo layer and the style's own layer just above it (ours skipped), or null on other styles. */
 function photoSlot(map) {
   const layers = map.getStyle()?.layers || []
-  const photo = layers.findIndex((l) => l.type === 'raster' && !ours(l.id))
+  // not a site's own overlays: pictures laid on the map (/spillrisk's land shading) and the seafloor tint are rasters too, and on the
+  // light, dark and outdoors styles they were taken for the satellite photo, so photos covered the whole map (2026-12-27)
+  const photo = layers.findIndex((l) => l.type === 'raster' && !ours(l.id) && !SEAFLOOR_RASTER.test(l.id) && map.getSource(l.source)?.type !== 'image')
   if (photo < 0) return null
   return { before: layers.slice(photo + 1).find((l) => !ours(l.id))?.id }
 }

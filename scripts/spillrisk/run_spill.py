@@ -20,6 +20,7 @@ ap.add_argument('--uncertain', action='store_true'); ap.add_argument('--elements
 ap.add_argument('--seed', type=int, default=0); ap.add_argument('--wind-scale', type=float, default=1.0)
 ap.add_argument('--wind-rot', type=float, default=0.0); ap.add_argument('--cur-scale', type=float, default=1.0)
 ap.add_argument('--no-weather', action='store_true'); ap.add_argument('--amount-bbl', type=float, default=1000); ap.add_argument('--water-temp-c', type=float, default=10.0); ap.add_argument('--land', default='data/spillrisk/forcing/salish_land_gshhg.bna'); ap.add_argument('--timestep-min', type=int, default=15)
+ap.add_argument('--release', default='1:1', help='release profile, "hours:share,...": 1:1 = all in the first hour; 1:0.25,12:0.75 = a quarter in hour 1, the rest evenly over the next 12')
 a = ap.parse_args()
 np.random.seed(a.seed)
 
@@ -45,9 +46,14 @@ model.movers += gs.CurrentMover(current, scale_value=a.cur_scale)
 model.movers += gs.WindMover(wind)
 model.movers += gs.RandomMover(diffusion_coef=10000)  # cm2/s, PyGNOME's usual default for open water
 substance = gs.GnomeOil(filename=a.oil)
-model.spills += gs.point_line_spill(num_elements=a.elements, start_position=(a.lon, a.lat, 0.0),
-                                    release_time=start, end_release_time=start + gs.hours(1),
-                                    substance=substance, amount=a.amount_bbl, units='bbl')
+# one spill per step of the release profile; particles are shared out by volume, so every particle is the same amount of oil
+t_rel = start
+for step in a.release.split(','):
+    dur, share = (float(x) for x in step.split(':'))
+    model.spills += gs.point_line_spill(num_elements=round(a.elements * share), start_position=(a.lon, a.lat, 0.0),
+                                        release_time=t_rel, end_release_time=t_rel + gs.hours(dur),
+                                        substance=substance, amount=a.amount_bbl * share, units='bbl')
+    t_rel += gs.hours(dur)
 if not a.no_weather:
     water = gs.Water(temperature=273.15 + a.water_temp_c, salinity=30)
     waves = gs.Waves(wind, water)
@@ -74,7 +80,7 @@ t_run = time.time()
 np.savez_compressed(a.out, **{f'h{h:03d}_{k}': v for h, r in enumerate(frames) for k, v in r.items()})
 rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024 if sys.platform == 'darwin' else 1024)
 meta = dict(lon=a.lon, lat=a.lat, hours=hours, uncertain=a.uncertain, elements=a.elements, oil=os.path.basename(a.oil),
-            wind_scale=a.wind_scale, wind_rot=a.wind_rot, cur_scale=a.cur_scale, weather=not a.no_weather,
+            wind_scale=a.wind_scale, wind_rot=a.wind_rot, cur_scale=a.cur_scale, weather=not a.no_weather, release=a.release,
             s_import=round(t_load - t_start, 1), s_build=round(t_built - t_load, 1), s_run=round(t_run - t_built, 1),
             s_total=round(time.time() - t_start, 1), amount_bbl=a.amount_bbl, water_temp_c=a.water_temp_c, start=str(start), budget_kg=budget, peak_rss_mb=round(rss), out_mb=round(os.path.getsize(a.out) / 1e6, 2))
 json.dump(meta, open(a.out.replace('.npz', '.json'), 'w'))

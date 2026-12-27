@@ -33,6 +33,7 @@ const FPS = 30
 // burned-in text start to smear. Resolution stays 1080p (platforms serve at
 // the uploaded resolution; a 720p source is locked soft forever).
 const BITRATE = 5_000_000
+const SITE_CHIP_SCALE = 2 // the top-left chip; at its on-page size it was too small in a 1080p frame (Josh 2026-12-26)
 const END_CARD_S = 2.4
 const END_FADE_S = 0.5
 const KEYFRAME_EVERY = FPS * 2
@@ -370,19 +371,26 @@ export class ClipRecorder {
     ctx.fillStyle = '#67e8f9'
     ctx.font = 'italic 400 24px system-ui, -apple-system, sans-serif'
     ctx.fillText('Atlas', x + preW + earthW, y)
-    if (!this._noChip) this._drawSiteChip()
+    if (!this._noChip) this._drawSiteChip(x - 14)
   }
 
   // The page's own upper-left chip, top-left of every photo and video: "EarthAtlas | SHIPS", or on a partner's
   // site the partner's logo beside its site title with the tool's name beneath (the same parts as SiteBrand).
-  _drawSiteChip() {
+  // Laid out at its on-page size, then enlarged by SITE_CHIP_SCALE from its top-left corner; a long tool name on a
+  // narrow photo gets less, so the chip always stops short of `rightEdge` (the "Powered by EarthAtlas" pill).
+  _drawSiteChip(rightEdge) {
     const ctx = this._ctx
     const b = this._brand
     const F = 'system-ui, -apple-system, sans-serif'
     const tool = b.toolText || (b.siteLabel ? String(b.siteLabel).toUpperCase() : '')
     const toolColor = b.toolColor || '#67e8f9'
     const x0 = 18, y0 = 16, h = 60, padX = 18
-    const back = (w) => { ctx.fillStyle = 'rgba(6, 8, 16, 0.72)'; roundRect(ctx, x0, y0, w, h, 12); ctx.fill() }
+    const back = (w) => {
+      const s = Math.min(SITE_CHIP_SCALE, (rightEdge - 16 - x0) / w)
+      ctx.translate(x0, y0); ctx.scale(s, s); ctx.translate(-x0, -y0)
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.72)'; roundRect(ctx, x0, y0, w, h, 12); ctx.fill()
+    }
+    ctx.save()
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
     const img = this._logo
@@ -395,6 +403,7 @@ export class ClipRecorder {
       const toolW = ctx.measureText(tool).width
       const stackW = Math.max(titleW, toolW)
       back(padX + lw + (stackW ? 16 + stackW : 0) + padX)
+      ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(img, x0 + padX, y0 + (h - lh) / 2, lw, lh)
       const tx = x0 + padX + lw + 16
       if (title && tool) {
@@ -429,6 +438,7 @@ export class ClipRecorder {
       x += earthW
       ctx.fillStyle = '#67e8f9'; ctx.font = `italic 400 27px ${F}`; ctx.fillText('Atlas', x, cy)
     }
+    ctx.restore()
     ctx.textBaseline = 'top'
   }
 

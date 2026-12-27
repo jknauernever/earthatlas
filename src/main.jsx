@@ -113,6 +113,9 @@ if (sentryDsn && import.meta.env.PROD) {
       /^chrome-extension:\/\//,
       /^moz-extension:\/\//,
       /^safari-(web-)?extension:\/\//,
+      // Scripts Facebook's in-app browser injects into the page (its own logging).
+      // Matches only errors thrown there; our errors in that browser still report.
+      /^iabjs:\/\//,
     ],
     // Drop low-signal noise (browser extensions, third-party script errors).
     ignoreErrors: [

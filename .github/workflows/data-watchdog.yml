@@ -155,11 +155,14 @@ jobs:
               done = [r for r in runs if r['status'] == 'completed']
               if not done:
                   continue
-              for r in done:
-                  if (r['conclusion'] == 'cancelled' and now - dt.datetime.fromisoformat(r['createdAt'].replace('Z', '+00:00'))
-                          < dt.timedelta(hours=48) and hit_time_limit(r['databaseId'])):
-                      r['conclusion'] = 'timed_out'
               title = f'Data import failing: {wf}'
+              iss = open_issue(title)
+              for r in done:
+                  if (r['conclusion'] == 'cancelled' and (iss or now - dt.datetime.fromisoformat(r['createdAt'].replace('Z', '+00:00'))
+                          < dt.timedelta(hours=48)) and hit_time_limit(r['databaseId'])):
+                      r['conclusion'] = 'timed_out'
+              # A run someone stopped, or a newer run replaced, says nothing about whether the import works.
+              done = [r for r in done if r['conclusion'] not in ('cancelled', 'skipped')]
               recent_bad = [r for r in done if r['conclusion'] in BAD
                             and now - dt.datetime.fromisoformat(r['createdAt'].replace('Z', '+00:00')) < dt.timedelta(hours=48)]
               # Still failing = some run title (e.g. "ships-gfw-month 2026-10 (pacnw)": one workflow runs per month) whose
@@ -171,13 +174,23 @@ jobs:
               # gsmap runs 3x an hour; every failed run got its own comment and triage, ~20 emails in a JAXA outage.)
               failing = [newest[t] for t in dict.fromkeys(r['displayTitle'] for r in recent_bad) if newest[t]['conclusion'] in BAD]
               if not failing:
+                  if not iss:
+                      continue
+                  # Time passing is not recovery: a weekly import's alert used to close after 48 h with nothing fixed
+                  # (spills-weekly, three times in December 2026). It stays open, quietly, until every failure it names
+                  # has a later success of the same title (or is no longer among the newest runs read above).
+                  told = iss['body'] + ''.join(c['body'] for c in json.loads(gh('issue', 'view', str(iss['number']), '--json', 'comments'))['comments'])
+                  waiting = [t for t in dict.fromkeys(r['displayTitle'] for r in done if r['conclusion'] in BAD and r['url'] in told)
+                             if newest[t]['conclusion'] != 'success']
+                  if waiting:
+                      print('still waiting for a successful run:', wf, waiting)
+                      continue
                   if recent_bad:
                       resolve(title, 'Recovered: ' + '; '.join(f'{t} succeeded {newest[t]["createdAt"]} {newest[t]["url"]}'
                                                                for t in sorted({r['displayTitle'] for r in recent_bad})))
                   else:
-                      resolve(title, 'Recovered: no failed runs in the last 48 hours.')
+                      resolve(title, 'Recovered: every failure named here has since succeeded, or is no longer among the newest runs.')
                   continue
-              iss = open_issue(title)
               window = iss and recently_triaged(iss['number'])
               if window:
                   quiet_note(iss, failing, window)   # triaged inside the window: note it in the issue text (no email)

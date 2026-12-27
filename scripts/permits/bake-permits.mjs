@@ -945,11 +945,23 @@ function violationLevel(trail, today = new Date().toISOString().slice(0, 10)) {
 }
 
 // Agency servers drop connections now and then (the Corps feed reset one mid-bake, 2026-10-14): 60 s timeout, and a
-// network error or 5xx is retried up to 3 times with a growing pause. A 4xx is a real answer and is not retried.
+// network error or 5xx is retried up to 3 times with a growing pause. A 4xx is a real answer and is not retried, except
+// 429 (too many requests: EPA refused 28 of its reports on 2026-12-21): wait as long as the server asks, else 30 s, 60 s…,
+// up to 20 minutes of waiting in the whole bake; after that a 429 counts as a failed read and the publish gate decides.
+let slowDownMs = 20 * 60e3
 async function getJson(url) {
+  let refused = 0
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) })
+      let res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) })
+      while (res.status === 429 && refused < 4) {
+        refused++
+        const wait = Math.min((Number(res.headers.get('retry-after')) || 30 * refused) * 1000, 120e3)
+        if (wait > slowDownMs) break
+        slowDownMs -= wait
+        await new Promise((r) => setTimeout(r, wait))
+        res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) })
+      }
       if (res.status >= 500 && attempt < 3) throw new Error(`HTTP ${res.status}`)
       if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { final: true })
       return await res.json()

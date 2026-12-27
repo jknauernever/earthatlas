@@ -22,6 +22,7 @@ permissions:
   issues: write
   actions: write   # dispatches failure-triage.yml
   contents: read
+  checks: read     # a job's annotations say whether a "cancelled" run really hit its time limit
 
 concurrency:
   group: data-watchdog
@@ -127,6 +128,19 @@ jobs:
                   OPEN.pop(title, None)
                   print('closed:', title)
 
+          def hit_time_limit(run_id):
+              """GitHub reports a job stopped by timeout-minutes as "cancelled", the same word as a run someone stopped or a
+              newer run replaced; only the job's annotation tells them apart. (permits-bake timed out five weeks in a row
+              from 2026-11-24 and no alert opened.)"""
+              try:
+                  jobs = json.loads(gh('api', f'repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100'))['jobs']
+                  return any('exceeded the maximum execution time' in (a.get('message') or '')
+                             for j in jobs if j['conclusion'] == 'cancelled'
+                             for a in json.loads(gh('api', f'repos/{{owner}}/{{repo}}/check-runs/{j["id"]}/annotations')))
+              except subprocess.CalledProcessError as e:
+                  print('could not read why run', run_id, 'was cancelled:', e.stderr)
+                  return False
+
           # 1. Failed runs, per data workflow
           for path in sorted(glob.glob('.github/workflows/*.yml')):
               wf = os.path.basename(path)
@@ -141,6 +155,10 @@ jobs:
               done = [r for r in runs if r['status'] == 'completed']
               if not done:
                   continue
+              for r in done:
+                  if (r['conclusion'] == 'cancelled' and now - dt.datetime.fromisoformat(r['createdAt'].replace('Z', '+00:00'))
+                          < dt.timedelta(hours=48) and hit_time_limit(r['databaseId'])):
+                      r['conclusion'] = 'timed_out'
               title = f'Data import failing: {wf}'
               recent_bad = [r for r in done if r['conclusion'] in BAD
                             and now - dt.datetime.fromisoformat(r['createdAt'].replace('Z', '+00:00')) < dt.timedelta(hours=48)]

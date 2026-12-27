@@ -30,6 +30,17 @@ def gh(*a):
 def age(ts):
     return now - dt.datetime.fromisoformat(ts.replace('Z', '+00:00'))
 
+def hit_time_limit(run_id):
+    # GitHub reports a job stopped by its time limit as "cancelled"; only the job's annotation says so.
+    try:
+        jobs = json.loads(gh('api', f'repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100'))['jobs']
+        return any('exceeded the maximum execution time' in (a.get('message') or '')
+                   for j in jobs if j['conclusion'] == 'cancelled'
+                   for a in json.loads(gh('api', f'repos/{{owner}}/{{repo}}/check-runs/{j["id"]}/annotations')))
+    except Exception as e:
+        notes.append(f'run {run_id}: could not read why it was cancelled ({e})')
+        return False
+
 print(f'EarthAtlas data check — {now:%Y-%m-%d %H:%M} UTC\n')
 
 # Open alert issues
@@ -59,6 +70,9 @@ for path in sorted(glob.glob('.github/workflows/*.yml')):
         continue
     if wf == 'data-watchdog.yml':
         watchdog_ok = any(r['conclusion'] == 'success' and age(r['createdAt']) < dt.timedelta(hours=2) for r in runs)
+    for r in runs:
+        if r['conclusion'] == 'cancelled' and age(r['createdAt']) < dt.timedelta(hours=24) and hit_time_limit(r['databaseId']):
+            r['conclusion'] = 'timed_out'
     newest = {}
     for r in runs:
         if r['status'] == 'completed':

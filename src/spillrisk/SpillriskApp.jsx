@@ -59,7 +59,7 @@ const ImpactDesigns = lazy(() => import('./impactDesigns/ImpactDesigns.jsx'))
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 // Scenario files: public/spillrisk-data/v2 on localhost; Vercel Blob in production (scripts/spillrisk/upload.mjs <stamp>).
-const DEFAULT_VIEW = { center: [-123.05, 48.5], zoom: 8.6 }
+const DEFAULT_VIEW = { center: [-123.9981, 48.6614], zoom: 7.4 }   // the whole route, port to ocean (Josh 2026-12-27)
 const BASEMAPS = [
   { id: 'satellite', label: 'Satellite', style: 'mapbox://styles/mapbox/satellite-streets-v12' },
   { id: 'dark', label: 'Dark', style: 'mapbox://styles/mapbox/dark-v11' },
@@ -473,8 +473,9 @@ export default function SpillriskApp() {
               )}
               {/* Only the choices show; what they mean and every source sit behind the (i) (Josh 2026-12-26: too many words) */}
               <InfoLine about="About this spill" info={vol && win && <>
-                <p><strong>Where:</strong> {point.src ? <>accident spot {point.letter} in {ext(point.url, point.src)}.</> : <>{ext(MARINECADASTRE_URL, `${fmt(point.ships)} large tankers`)} passed here in 2025.</>}</p>
+                <p><strong>Where:</strong> {point.id === 'pl-roberts' ? <>the planned Pacific Link tanker dock. No exact spot is published, so this is our estimate from {ext(point.url, 'the project’s own picture')}.</> : point.src ? <>accident spot {point.letter} in {ext(point.url, point.src)}.</> : <>{ext(MARINECADASTRE_URL, `${fmt(point.ships)} large tankers`)} passed here in 2025.</>}</p>
                 <p><strong>How much:</strong> {vol.short} (that is {vol.barrels}), {vol.what} ({ext(vol.url, vol.src)}).{point.src && <> It {ext(TMX_MODEL_URL, 'leaks out over 13 hours')}.</>}</p>
+                {volKey === 'response' && <p>Alberta’s plan says more ships and gear may be needed “to meet an assumed 40,000 tonne marine spill response capacity” ({ext(`${vol.url}#page=10`, 'page 10')}). That means oil spilled at sea, not from the pipeline on land. It is not a guess at how big a spill would be.</p>}
                 <p><strong>What kind:</strong> {ext(oil.url, oil.name)}, {oil.what}.</p>
                 <p><strong>Weather:</strong> real wind and currents from {win.label.split(': ')[1].replace('15 days', 'the 15 days starting').replace('starting from', 'starting')}. This is not a forecast. It {win.hours ? 'starts with' : 'is'} {ext(win.buoy_url, season(win.id) === 'summer' ? '3 days of normal summer wind' : 'the windiest 3 days of winter')}. It uses {ext(SSCOFS_ARCHIVE_URL, 'NOAA’s best picture of the currents')} on those days.</p>
               </>}>

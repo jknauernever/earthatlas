@@ -28,10 +28,13 @@ const total = files.reduce((n, f) => n + statSync(join(DIR, f)).size, 0)
 console.log(`${files.length} files, ${(total / 1e6).toFixed(1)} MB → ${BASE}/spillrisk/${stamp}/`)
 if (check) process.exit(0)
 
-for (const f of files) {
-  const { url } = await put(`spillrisk/${stamp}/${f}`, readFileSync(join(DIR, f)), {
-    access: 'public', addRandomSuffix: false, allowOverwrite: false, contentType: f.endsWith('.png') ? 'image/png' : 'application/json', cacheControlMaxAge: 31536000,
-  })
-  console.log(' ', url)
-}
+const queue = [...files]
+await Promise.all(Array.from({ length: 8 }, async () => {
+  for (let f; (f = queue.shift());) {
+    const { url } = await put(`spillrisk/${stamp}/${f}`, readFileSync(join(DIR, f)), {
+      access: 'public', addRandomSuffix: false, allowOverwrite: false, contentType: f.endsWith('.png') ? 'image/png' : 'application/json', cacheControlMaxAge: 31536000,
+    })
+    console.log(' ', url)
+  }
+}))
 console.log('done')

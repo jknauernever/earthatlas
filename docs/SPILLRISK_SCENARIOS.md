@@ -67,10 +67,11 @@ Lovel's request: the accident sites of the Trans Mountain filing at 271,600 bbl;
 These points sit beside the ten, as their own set (`"set": "pacific-link"` in `points.json`, settings in `SETS`).
 
 - **Sites** (Vol. 8A, Table 5.2.2, PDF page 9): D 48.94303, -123.21739; E 48.6850, -123.2930; G 48.25257, -123.52687;
-  H 48.49401, -124.99440. The table prints **no position** for C (Roberts Bank) or F (Brotchie): waiting for Lovel.
-  For C, Alberta's submission (Table 3.2, PDF page 16) puts the terminal at 49.05256, -123.12471 (the pipeline end point);
-  no berth position, only a causeway and jetty of about 5,000 m (PDF page 9).
-- **Volumes:** `response` 271,600 bbl (Alberta's assumed 40,000 t response *capacity*, at 926.3 kg/m3) and `vlcc` 2,200,000 bbl
+  H 48.49401, -124.99440. Lovel (reply 2026-12-27): C at Roberts Bank, skip F (Brotchie).
+  C is 49.012, -123.20, the planned Pacific Link dock as drawn on the map (our estimate; ~64 m of water). The table prints no position
+  for C; its Figure 5.5.2 (PDF page 94) marks one in the shipping lanes near 49.051, -123.393, 17 km west of the port; Josh chose the port.
+  The Superport's own published point (49.0194, -123.1606) is on the pier, on land in the model.
+- **Volumes:** `response` 271,600 bbl (Alberta's assumed 40,000 t *marine* response capacity, quoted on the page, PDF page 10, at 926.3 kg/m3) and `vlcc` 2,200,000 bbl
   (top of Alberta's 1.9-2.2 million bbl). The Trans Mountain filing (Vol. 8A, 5.2.3) calls the total loss of a tanker's
   cargo "not a credible event" for its risk assessment; ours is the U.S. worst case discharge (33 CFR 155.1020).
 - **Settings:** Cold Lake Blend dilbit (AD02070); 25% released in hour 1 and 75% over the next 12 h (Vol. 8C, TR 8C-12,

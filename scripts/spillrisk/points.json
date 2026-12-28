@@ -11,6 +11,8 @@
     {"id": "lummi",          "name": "Off Lummi Island (nearest tanker lane to Bellingham)", "lon": -122.74, "lat": 48.72, "group": "town", "tanker_days": 530, "ships": 122, "volume": "valdez"},
     {"id": "burrard",        "name": "Burrard Inlet entrance (Westridge route)",         "lon": -123.16, "lat": 49.32, "group": "spread",    "tanker_days": 964, "ships": 190, "volume": "federal"},
     {"id": "admiralty",      "name": "Admiralty Inlet (Puget Sound gateway)",            "lon": -122.56, "lat": 47.96, "group": "spread",    "tanker_days": 59,  "ships": 14, "volume": "valdez"},
+    {"id": "pl-roberts", "name": "Roberts Bank (planned Pacific Link tanker dock)", "lon": -123.20, "lat": 49.012, "set": "pacific-link", "letter": "C", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
+     "src": "Pacific Link project map; EarthAtlas estimate of the dock's place", "url": "https://www.pacificlinkpipeline.ca/the-project"},
     {"id": "pl-georgia", "name": "Strait of Georgia (main ferry route crossing)", "lon": -123.21739, "lat": 48.94303, "set": "pacific-link", "letter": "D", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
      "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
     {"id": "pl-arachne", "name": "Arachne Reef (Turn Point, Haro Strait)", "lon": -123.293, "lat": 48.685, "set": "pacific-link", "letter": "E", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],

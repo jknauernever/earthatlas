@@ -33,5 +33,6 @@ export function installHoverTip(map, { layers, html, at, offset = 14 }) {
   const onOut = () => { last = null; hide() }
   map.on('mousemove', onMove)
   map.on('mouseout', onOut)
-  return () => { if (raf) cancelAnimationFrame(raf); map.off('mousemove', onMove); map.off('mouseout', onOut); hide() }
+  map.on('click', onOut)   // a click opens the item's own card; the readout must not linger beside it
+  return () => { if (raf) cancelAnimationFrame(raf); map.off('mousemove', onMove); map.off('mouseout', onOut); map.off('click', onOut); hide() }
 }

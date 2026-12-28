@@ -39,7 +39,9 @@ const WINDOWS = {
   'winter-15d': { label: 'Winter storm: 15 days from Dec 17, 2025', why: 'Starts with the windiest 3 days of a real winter near here and goes on for 15 days.' },
   'summer-15d': { label: 'Normal summer: 15 days from Aug 3, 2025', why: 'Starts with 3 days of normal summer wind near here and goes on for 15 days.' },
 }
-// what follows "2,500 barrels of <oil>" on the page
+// barrels × 42 (2,500, 257,000, 271,600 and 2.2 million barrels)
+const GALS = { federal: '105,000 gallons', valdez: '10.8 million gallons', response: '11.4 million gallons', vlcc: '92.4 million gallons' }
+// what follows "105,000 gallons of <oil>" on the page
 const VOLUMES = {
   federal: 'a smaller spill that U.S. rules say big tankers must plan for', valdez: 'about as much as the Exxon Valdez spilled in Alaska in 1989',
   response: 'the largest spill that Alberta’s plan assumes cleanup crews could handle', vlcc: 'all the oil on one of the biggest kinds of tankers',
@@ -53,7 +55,7 @@ export function plainIndex(j) {
     points: j.points.map((x) => ({ ...x, name: POINTS[x.id] || x.name })),
     windows: j.windows.map((w) => ({ ...w, ...WINDOWS[w.id] })),
     shoreline: j.shoreline.map((l) => { const k = l.id.replace(/^wa-|^bc-(?=orca|protected)/, ''); return { ...l, unit: k === 'orca' || k === 'protected-water' ? 'sqmi' : l.unit, name: (l.region === 'wa' && WA_NAMES[k]) || NAMES[k] || l.name, what: (l.region === 'wa' && WA_WHAT[k]) || WHAT[k] } }),
-    volumes: Object.fromEntries(Object.entries(j.volumes).map(([k, v]) => [k, { ...v, what: VOLUMES[k] }])),
+    volumes: Object.fromEntries(Object.entries(j.volumes).map(([k, v]) => [k, { ...v, barrels: v.short, short: GALS[k], what: VOLUMES[k] }])),
     oil: oil(j.oil), oils: Object.fromEntries(Object.entries(j.oils || {}).map(([k, o]) => [k, oil(o)])),
   }
 }

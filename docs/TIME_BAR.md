@@ -136,7 +136,7 @@ import DateWindowBar from '../components/timebar/DateWindowBar.jsx'
 ### A timeline that is not dates
 
 Pass your own `ticks` (`[{ pct, label }]`) and `formatHover`. You can also put
-clickable `markers` on the timeline and a `note` line under it. `/spillrisk`
+clickable `markers` on the timeline and a `note` line under it. Markers never block the thumb: the timeline itself shows their text and handles the click. `/spillrisk`
 does this for hours since a spill and its response milestones.
 
 ### Props worth knowing

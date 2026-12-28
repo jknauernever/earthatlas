@@ -2,7 +2,7 @@
 // Drag the hand; click a ring to open it into the three places.
 import { useRef, useState } from 'react'
 import { useChartTip } from '../../components/ChartTip.jsx'
-import { Detail, amountOf, mainRow, REGIONS, RegionTabs, Rights, THEMES, tipOf } from './model.jsx'
+import { Detail, noneIn, amountOf, mainRow, REGIONS, RegionTabs, Rights, THEMES, tipOf } from './model.jsx'
 import s from './designs.module.css'
 
 const C = 230, SWEEP = 300, R0 = 212
@@ -15,7 +15,7 @@ export default function SpillClock({ index, sc, h, maxH, onSeek }) {
   const t = THEMES.find((x) => x.id === open), A = (x) => (x / maxH) * SWEEP
   const rings = t ? REGIONS.map((g) => ({ key: g.id, name: g.short, t, r: mainRow(index, sc, t, g.id), pick: () => setRegion(g.id), on: g.id === region }))
     : THEMES.map((x) => ({ key: x.id, name: x.name, t: x, r: mainRow(index, sc, x, region), pick: () => setOpen(x.id), on: true }))
-  const step = t ? 40 : 128 / THEMES.length, thick = step - 3
+  const step = t ? 120 / REGIONS.length : 128 / THEMES.length, thick = step - 3
   const wedge = (r, inner, to) => {   // the ring's thickness at each hour = share reached
     let d = `M${pt(inner, 0)}`
     const n = Math.max(1, Math.ceil(A(to) / 2))
@@ -50,7 +50,7 @@ export default function SpillClock({ index, sc, h, maxH, onSeek }) {
               <path d={arc(mid, 0, SWEEP)} fill="none" stroke={g.t.color} strokeOpacity={g.r ? 0.16 : 0.06} strokeWidth={thick} />
               {g.r && <><path d={wedge(g.r, inner, maxH)} fill={g.t.color} opacity=".32" /><path d={wedge(g.r, inner, h)} fill={g.t.oil} /></>}
               {g.r?.firstMid != null && <circle cx={pt(inner, A(g.r.firstMid)).split(' ')[0]} cy={pt(inner, A(g.r.firstMid)).split(' ')[1]} r="3.5" fill="#fff" />}
-              <text className={s.ringName} x={C - 9} y={C - mid + 4} style={g.name.length > 30 ? { fontSize: 10.5 } : undefined}>{g.name}{!g.r && ' (no data)'}</text>
+              <text className={s.ringName} x={C - 9} y={C - mid + 4} style={g.name.length > 30 ? { fontSize: 10.5 } : undefined}>{g.name}{!g.r && ` (${noneIn(region)})`}</text>
             </g>
           )
         })}
@@ -60,10 +60,10 @@ export default function SpillClock({ index, sc, h, maxH, onSeek }) {
         <circle data-hand="1" cx={pt(R0 + 2, A(h)).split(' ')[0]} cy={pt(R0 + 2, A(h)).split(' ')[1]} r="9" fill="#fff" className={s.hand} />
         <text x={C} y={C + (more ? 2 : 10)} className={s.clockBig}>{big}<tspan className={s.clockUnit}> {unit}</tspan></text>
         {more && <text x={C} y={C + 25} className={s.clockUnit}>{more}</text>}
-        <text x={C} y={C + (more ? 44 : 34)} className={s.clockSub}>since the spill</text>
+        <text x={C} y={C + (more ? 44 : 34)} className={s.clockSub}>after the spill</text>
       </svg>
       {t ? <Detail noPhoto t={t} region={region} onRegion={setRegion} {...{ index, sc, h, maxH, onSeek }} />
-        : <><div className={s.amounts}>{rings.map((g) => <div key={g.key}><span>{g.name}</span><b>{g.r ? amountOf(g.r, h) : 'no data'}</b></div>)}</div><p className={s.small}>The numbers around the edge are days. A white dot shows when oil first gets there. The pale part shows what is still to come.</p></>}
+        : <><div className={s.amounts}>{rings.map((g) => <div key={g.key}><span>{g.name}</span><b>{g.r ? amountOf(g.r, h) : noneIn(region)}</b></div>)}</div><p className={s.small}>The numbers around the edge are days. A white dot shows when oil first gets there. The pale part shows what is still to come.</p></>}
       <Rights />
     </section>
   )

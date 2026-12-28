@@ -31,7 +31,7 @@ const LAND = {
   fire: ['#efa7a0', (c) => <path fillRule="evenodd" d="M1-15C3-8 11-5 11 4A11 10 0 0 1-11 4C-11-1-8-4-7-8-4-7-3-5-3-3 0-6 2-10 1-15ZM0 2C-1 5-4 6-4 9A4 4 0 0 0 4 9C4 6 1 5 0 2Z" fill={c} />],
   ferry: ['#cfd9ea', (c) => <g fill={c}><path d="M-10-3V-9H-3V-14H3V-9H10V-3Z" /><path d="M-18-1H18L13 7H-13Z" /><path d="M-15 12q3.750-4 7.500 0t7.500 0 7.500 0 7.500 0" fill="none" stroke={c} strokeWidth="2.800" strokeLinecap="round" /></g>],
 }
-export const LandIcon = ({ id, near }) => { const [color, draw] = LAND[id.replace(/^(wa|bc)-/, '')] || LAND.homes; return <svg className={s.dIcon} viewBox="-20 -17 40 34" aria-hidden="true">{draw(near ? NEAR : color)}</svg> }
+export const LandIcon = ({ id, near }) => { const [color, draw] = LAND[id.replace(/^(wa|bc|map)-/, '')] || LAND.homes; return <svg className={s.dIcon} viewBox="-20 -17 40 34" aria-hidden="true">{draw(near ? NEAR : color)}</svg> }
 /** Small windows and phones show one word each (Josh 2026-12-27); the full name is in the mouseover and the details */
 export const WORD = { orca: 'Orca', kelp: 'Kelp', herring: 'Herring', eelgrass: 'Eelgrass', salmon: 'Salmon', beach: 'Smelt', shellfish: 'Shellfish', shore: 'Shoreline', protected: 'Protected' }
 /** Design 1's version: the oil's color crosses the icon from the left, as far as the share it has reached, as the 20 shapes do. */

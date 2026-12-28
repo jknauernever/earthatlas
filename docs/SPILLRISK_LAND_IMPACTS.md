@@ -8,7 +8,7 @@ Question from Josh: are oiled shores "uninhabitable"? Finding: evidence supports
 | Tasman Spirit, Karachi 2003, 37,000 t, PMC1484477 | Mean symptom score (48 symptoms) weeks after | shoreline homes 14.5; 2 km 4.5; 20 km 3.8. Nothing measured between 0 and 2 km |
 | Sea Empress, Wales 1996, PMC1756874 (abstract) | Headache OR 2.35, sore eyes 1.96, sore throat 1.70 | exposed coastal towns vs. unexposed; no distances |
 | Prestige, Spain 2002, PMC2194772 (search summary only) | Coastal residents not worse physically | coast vs. inland towns |
-| Kalamazoo dilbit, 2010, EPA on-scene coordinator report sec. 6.2.2 | Voluntary evacuation, ~61 homes, Jul 29 - Aug 18 2010; benzene triggers 200 / 60 ppb | mapped zone near the creek, no set distance |
+| Kalamazoo dilbit, 2010, EPA on-scene coordinator report sec. 6.2.2 | Voluntary evacuation, ~61 homes, Jul 29 - Aug 18 2010; benzene triggers 200 / 60 ppb | mapped zone, no distance given; measured by us on Figure 94 (p. 155): it ended **0.51 miles** from the oiled creek and river, and 90% of it was within 0.3. Scale from three OpenStreetMap points (creek mouth, creek and A Drive North at I-69), all within 2 m |
 | Kalamazoo buyout (news; 2010) | Enbridge offered to buy homes | within 200 ft of the river |
 | Burrard Inlet dilbit model, Levelton for Metro Vancouver, 2015 (8,000-16,000 m3) | Benzene above the mild-effects level (PAC-1) over 7-42 km2; below it after 6 h | areas, not distances |
 | BP spill and home prices, Cano-Urbina, Clapp & Willardsen 2019 (working paper Table 5) | ZIP codes on the surveyed coast -8.3%; widening the coast to 1 / 5 / 10 / 25 mi: -7.5 / -5.2 / -4.4 / -1.5% | significant 2010-2015, not clearly by 2016 |
@@ -40,8 +40,8 @@ Map: `prep_land_mask.py` + `land_bands()` write one small picture per scenario (
 
 ## Property card (2026-12-27, localhost)
 Click a lot: `propertyEffects.js` lists what past spills did to homes that close to oiled shore, each with its source link, by the spot clicked: within 0.1 mile (Karachi symptoms),
-0.7 miles (Korea asthma, PTSD; Kalamazoo voluntary evacuation, PDF p. 154; BP home prices, 1-mile column -7.5%), 2.6 miles (Korea area 2; BP 5-mile column -5.2%).
-Dollar figure = that percent of the county's assessed land + building value. Only lots the county lists as homes get the effects. Past spills, never a forecast for one home. Figures re-read in the papers this day.
+0.5 miles (Kalamazoo voluntary evacuation, PDF p. 154-155), 0.7 miles (Korea asthma, PTSD; BP home prices, 1-mile column -7.5%), 2.6 miles (Korea area 2; BP 5-mile column -5.2%).
+Every effect leads with its distance from the oil. Dollar figure = that percent of the county's assessed land + building value. Only lots the county lists as homes get the effects. Past spills, never a forecast for one home. Figures re-read in the papers this day.
 Not shown, no study found that fits a single property: well water, crops, insurance, permanent loss of use.
 
 ## Washington State and B.C. rows (2026-12-27, localhost)
@@ -67,3 +67,14 @@ Recount only some layers: `bake_scenarios.py --layers id,id --workers 5` (about 
 - **Building outlines:** Microsoft Global ML Building Footprints (ODbL, February 2026), `scripts/spillrisk/build_buildings.py`: 27 files, 144 MB in; 544,172 buildings within 2.65 miles of a shore any test oiled, outside San Juan County; 27 MB of tiles as national dataset `salish-buildings/2026-02-03`, zoom 13-15. ODbL: a published copy must stay under ODbL with credit. Published with `scripts/national/publish.mjs salish-buildings 2026-02-03`.
 - **Trap:** a raster overlay added before the photo hook runs was mistaken for the satellite photo on the light, dark and outdoors styles (`photoSlot` in `src/lib/localAerials.js`), so photos covered the map. Fixed there.
 - **Property mouseover** lists the same effects as the click card, one line each with the spill studied (`effectsPreview` in `propertyEffects.js`, same list as the card). Links are only in the card: a mouseover cannot be clicked.
+
+Card wording (Josh 2026-12-27): only what could happen, how close, one short line, then the source. Left off the card on purpose, keep in mind if asked: the Michigan evacuation was voluntary (about 61 homes, Jul 29 to Aug 18 2010), its distance is our measurement, and the South Korea residents living closest also did the most cleanup. "Other toxic fumes": EPA report p. 151, benzene was the most toxic of the VOCs released.
+
+## Official guidance on distances (read 2026-12-27; county study + DOT guide added to the click card's evacuation and home price rows, county lines on San Juan County lots only)
+- **San Juan County, Oil Spill Risk Consequences Assessment** (Earth Economics; https://www.sjcmrc.org/media/fukkvpda/spill-conseq-assmnt-and-ertv-cost-eval-w-factsheet-sjc-final.pdf). 4-million-gallon dilbit spill at Turn Point. PDF p. 22: evacuation of beachfront residents if vapors foul the air (no distance). PDF pp. 34-35: counts parcels within 500 m (0.31 mi) inland of oiled shore, value down 4-10% for 3-30 months; other parcels on oiled islands down 1.75-3.5%. PDF p. 43: health.
+- **DOT Emergency Response Guidebook, Guide 128, crude oil** (https://m.cameochemicals.noaa.gov/erg_guides/en/Guide_128.pdf; 2020 copy; same distances in the 2024 edition, quoted at https://cameochemicals.noaa.gov/chemical/11018, which the card links). Large spill: consider evacuating at least 1,000 ft downwind. Tank/rail car/tank truck on FIRE: isolate, and consider evacuating, 1/2 mile all directions. Transport incidents, first phase only.
+- **Same guide, UN3494 toxic sour crude**: large spill, protect 0.5 mi downwind at night, 0.3 by day (https://cameochemicals.noaa.gov/unna/3494). We have NOT shown Pacific Link's oil is in this class.
+- **WAC 173-182-535**: spill plans must say how evacuation zones are set. **NWACP Section 9418** (https://nrt.org/sites/175/files/Section%209418.pdf): air monitoring sets the zones. Neither gives a distance.
+- **EPA/Enbridge 2010 decision tree**: recommend evacuation at 200 ppb benzene (https://archive.epa.gov/region5/enbridgespill/data/web/pdf/enbridge_evacuation_tree_201008.pdf).
+- **NOAA Bakken guide**: a modeled 50,000 bbl spill on water kept benzene above 0.5 ppm for ~16 hours. Bakken is lighter than dilbit; gives no distance.
+- No agency distance found for 0.7 or 2.6 miles: those come only from the South Korea study. Ecology's GRP page has no human distances. EPA RMP's 0.1-25 miles is a tool's output limits, not a guideline.

@@ -9,9 +9,12 @@
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .stats > div { background: rgba(255, 255, 255, 0.05); border-radius: 6px; padding: 5px 7px; }
 .stats b { display: block; font-size: 16px; color: #fff; }
+.stats small { display: block; margin-top: 1px; font-size: 9.5px; line-height: 1.25; color: rgba(255, 255, 255, 0.5); }
 .stats span { font-size: 10.5px; color: rgba(255, 255, 255, 0.6); line-height: 1.25; display: block; }
-.budget { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.08); margin-top: 8px; }
+.budget { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.08); margin-top: 8px; }
 .budget span { display: block; height: 100%; }
+.zones { display: inline-flex; gap: 2px; }
+.zones span { width: 12px; height: 13px; background: var(--fill); border-right: 2px dotted var(--edge); }
 .ramp { display: inline-flex; gap: 1px; }
 .ramp span { width: 9px; height: 11px; display: inline-block; border-radius: 1px; }
 .shades { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; font-size: 10.5px; color: rgba(255, 255, 255, 0.75); }
@@ -24,6 +27,8 @@
 .tip b { color: #111827; }   /* shared white hover frame (.ea-hover-tip): dark text */
 .tip .dim { color: #6b7280; }
 .tip div { font-size: 12px; }
+.tip .tipLead { font-size: 15px; }
+.tip .fine, .place .fine { margin-top: 3px; font-size: 10px; line-height: 1.35; color: #6b7280; }
 .markLink { background: none; border: 0; padding: 0; color: #7dd3fc; cursor: pointer; font: inherit; font-weight: 600; }
 
 /* Time bar: the shared EarthAtlas bar (components/timebar); only its place on this page is set here. */
@@ -44,6 +49,13 @@
 .pick { display: flex; gap: 5px; margin: 6px 0; }
 .pick button { flex: 1 1 auto; white-space: nowrap; }
 .pick:last-child { margin-bottom: 0; }
+/* what the route shows: small one-click lights, lit in their map color */
+.parts { display: flex; gap: 5px; margin: -1px 0 6px; }
+.part, .partOn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 7px; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer; color: rgba(255, 255, 255, 0.5); }
+.part:hover { color: #fff; }
+.partOn { color: #fff; font-weight: 600; background: color-mix(in srgb, var(--part) 13%, transparent); border-color: color-mix(in srgb, var(--part) 50%, transparent); }
+.partOn svg { color: var(--part); }
 .budgetKey { display: flex; flex-wrap: wrap; gap: 2px 11px; margin-top: 5px; font-size: 11.5px; color: rgba(255, 255, 255, 0.85); }
 .budgetKey i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
 
@@ -68,18 +80,6 @@
 .placeR button { padding: 2px 8px; }
 .placeR button[aria-pressed="true"] { background: #0f172a; color: #fff; border-color: #0f172a; }
 
-/* the card for one property (propertyEffects.js) */
-.lot { max-height: min(400px, 48vh); overflow-y: auto; }
-.lot ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.lot li { padding: 6px 0; border-top: 1px solid #e5e7eb; }
-.lot li > b, .lot li > span, .lot li > a { display: block; }
-.lot li > b { color: #b01227; }
-.lot a { color: #0369a1; }
-.lotHour { font-size: 20px; color: #b01227; margin-right: 4px; }
-.lotHead { display: block; margin-top: 6px; color: #111827; }
-.lotTipHead { margin-top: 5px; font-weight: 700; }
-.lotPreview { margin: 2px 0 4px; padding: 0; list-style: none; font-size: 12px; } .lotPreview li { margin: 2px 0; line-height: 1.3; } .lotPreview b { color: #b01227; } .lotPreview span { color: #6b7280; }
-.lotFoot { font-size: 11px; color: #6b7280; }
 
 /* the place picker's pill, at the top of the map between the left panel and the design panels */
 .searchWrap { display: contents; }
@@ -121,3 +121,7 @@
   font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; cursor: pointer;
   background: rgba(255, 229, 0, 0.2); border: 1px solid rgba(255, 229, 0, 0.75); color: #ffee70;
 }
+
+/* the ruler, right under the layers button (index.css .ea-below-clip + 44) */
+.ruler { top: calc(242px + var(--ea-avatar-inset, 0px)); right: 10px; }
+@media (max-width: 768px) { .ruler { top: calc(194px + env(safe-area-inset-top, 0px) + var(--ea-avatar-inset, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); } }

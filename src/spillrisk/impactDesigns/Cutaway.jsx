@@ -3,7 +3,7 @@
 // reaches it. Click one: the strip gives way to a side panel with its details, so the map stays open.
 import { useState } from 'react'
 import { useChartTip } from '../../components/ChartTip.jsx'
-import { ASHORE, asideOf, Detail, amountOf, elapsed, mainRow, num, OIL, RangeKey, REGIONS, RegionTabs, restOf, Rights, THEMES, tipOf, unitOf } from './model.jsx'
+import { ASHORE, asideOf, Detail, noneIn, amountOf, elapsed, mainRow, num, OIL, REGIONS, RegionTabs, restOf, Rights, THEMES, tipOf, unitOf } from './model.jsx'
 import { FillIcon, FISH, MiniText, MoreButton, ORCA, PlaceMenu, SHELL } from './mini.jsx'
 import { InfoLine } from '../../components/panel/index.js'
 import s from './designs.module.css'
@@ -45,12 +45,12 @@ function Scene({ index, sc, h, region, only, onOpen, className }) {
         const k = f > 0 ? Math.max(1, Math.round(f * N)) : 0
         const press = onOpen ? { tabIndex: 0, role: 'button', onClick: () => onOpen(z.id), onKeyDown: (e) => { if (e.key === 'Enter') onOpen(z.id) } } : {}
         return (
-          <g key={z.id} transform={z.dx ? `translate(${z.dx} 0)` : undefined} className={s.zone} aria-label={`${t.name}: ${r ? amountOf(r, h) : 'no data'}`} {...press} {...(r ? tip(tipOf(r, h, t.name)) : {})}>
+          <g key={z.id} transform={z.dx ? `translate(${z.dx} 0)` : undefined} className={s.zone} aria-label={`${t.name}: ${r ? amountOf(r, h) : noneIn(region)}`} {...press} {...(r ? tip(tipOf(r, h, t.name)) : {})}>
             <rect className={s.hit} x={z.x - 6} y="-35" width={z.w + 6} height="224" rx="8" />
             {Array.from({ length: N }, (_, i) => z.shape(i, !r ? '#475569' : i < k ? t.oil : t.color))}
             {z.over}
             {!z0 && <>{nameLines(t.name).map((l, i, all) => <text key={l} x={z.lx} y={(all.length > 1 ? -24 : -15) + i * 16} className={s.zName}>{l}</text>)}
-              <text x={z.lx} y="17" className={s.zPct}>{r ? <>{num(r.at(h).mid, r.unit)}<tspan className={s.zAmt}> {unitOf(r)}</tspan></> : 'no data'}</text>
+              <text x={z.lx} y="17" className={s.zPct}>{r ? <>{num(r.at(h).mid, r.unit)}<tspan className={s.zAmt}> {unitOf(r)}</tspan></> : noneIn(region)}</text>
               <text x={z.lx} y="34" className={s.zAmt}>{!r ? `for ${REGIONS.find((g) => g.id === region).short}` : restOf(r, h)}</text>
               {r && asideOf(t, region) && <text x={z.lx} y="50" className={s.zAmt}>({asideOf(t, region)})</text>}</>}
           </g>
@@ -68,7 +68,6 @@ export default function Cutaway({ index, sc, h, maxH, onSeek }) {
       <header className={s.head}><div><h2>{t.name}</h2></div><button type="button" className={s.btn} onClick={() => setOpen(null)}>Back</button></header>
       <Scene {...{ index, sc, h, region }} only={open} className={s.sceneIn} />
       <Detail noPhoto t={t} region={region} onRegion={setRegion} {...{ index, sc, h, maxH, onSeek }} />
-      <p className={s.small}><RangeKey /></p>
       <Rights />
     </section>
   )
@@ -77,7 +76,7 @@ export default function Cutaway({ index, sc, h, maxH, onSeek }) {
       <header className={s.stripHead}>
         <h2>What lives where the oil goes</h2>
         <div className={s.stripKey}><InfoLine about="How to read this drawing" info="Each drawing is cut into 20 shapes. When oil reaches 1 out of 20 parts of the kelp, 1 kelp plant changes color. Once a shape changes, it stays that way. The drawing is not to scale. Click any part to learn more.">
-          <b>{h ? `After ${elapsed(h)}` : 'Hour 0'}</b><span><i style={{ background: OIL }} />Floating oil got here</span><span><i style={{ background: ASHORE }} />Oil washed up here</span>
+          <b>{h ? `${elapsed(h)} after the spill` : 'The moment of the spill'}</b><span><i style={{ background: OIL }} />Floating oil got here</span><span><i style={{ background: ASHORE }} />Oil washed up here</span>
         </InfoLine></div>
         <RegionTabs region={region} onRegion={setRegion} />
       </header>

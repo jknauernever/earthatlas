@@ -198,6 +198,14 @@ export default function TimeBar({
   const ticks = ownTicks || dateTicks
   const [hover, setHover] = useState(null) // { pct, text }: the white box over the timeline
   const dragging = useRef(false)
+  // Markers never take the mouse themselves: they sit close together and would block the thumb (Josh 2026-12-27). The timeline finds the
+  // one under the pointer, shows its text, and a click that did not drag opens it. They stay buttons for the keyboard.
+  const pressAt = useRef(null)
+  const markerAt = (e) => {
+    const r = e.currentTarget.getBoundingClientRect(), off = (m) => Math.abs(r.left + 8 + (r.width - 16) * m.pct / 100 - e.clientX)
+    const m = markers.reduce((best, x) => (!best || off(x) < off(best) ? x : best), null)
+    return m && off(m) <= 5 ? m : null
+  }
   const tipText = (t) => (formatHover ? formatHover(t) : timeLabel({ at: t / 1000, timeZone }))
   const span = max - min
   const pct = span > 0 ? Math.max(0, Math.min(100, ((shownValue - min) / span) * 100)) : 100
@@ -253,7 +261,9 @@ export default function TimeBar({
       </div>
 
       <div className={styles.timeline}
-        onPointerMove={(e) => { if (dragging.current) return; const r = e.currentTarget.getBoundingClientRect(); const k = Math.max(0, Math.min(1, (e.clientX - r.left - 8) / (r.width - 16))); setHover({ pct: k * 100, text: tipText(min + k * span) }) }}
+        onPointerMove={(e) => { if (dragging.current) return; const r = e.currentTarget.getBoundingClientRect(); const k = Math.max(0, Math.min(1, (e.clientX - r.left - 8) / (r.width - 16))); setHover({ pct: k * 100, text: (!e.buttons && markerAt(e)?.title) || tipText(min + k * span) }) }}
+        onPointerDown={(e) => { pressAt.current = e.clientX }}
+        onPointerUp={(e) => { const from = pressAt.current; pressAt.current = null; if (from != null && Math.abs(e.clientX - from) < 3) markerAt(e)?.onClick?.() }}
         onPointerLeave={() => { if (!dragging.current) setHover(null) }}>
         <div className={styles.track}>
           {ticks.map((tk, i) => <i key={i} className={styles.tick} style={{ left: `${tk.pct}%` }} />)}
@@ -272,7 +282,7 @@ export default function TimeBar({
               onChange={(e) => onSeek(Number(e.target.value))} aria-label="Move through time" aria-valuetext={typeof label === 'string' ? label : undefined} />}
         {markers.map((m, i) => (
           <button key={i} type="button" className={m.past ? styles.markerPast : styles.marker} style={{ left: `calc(8px + (100% - 16px) * ${m.pct / 100})`, '--mk': m.color }}
-            title={m.title} aria-label={m.title} onClick={m.onClick} />
+            aria-label={m.title} onClick={m.onClick} />
         ))}
         {hover && span > 0 && <span className={styles.tip} style={{ left: `clamp(${hover.text.length * 3.2 + 10}px, calc(8px + (100% - 16px) * ${hover.pct / 100}), calc(100% - ${hover.text.length * 3.2 + 10}px))` }}>{hover.text}</span>}
       </div>

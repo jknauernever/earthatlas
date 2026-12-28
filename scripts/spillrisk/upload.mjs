@@ -20,7 +20,7 @@ const DIR = 'public/spillrisk-data/v2'
 const BASE = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com'
 
 const index = JSON.parse(readFileSync(join(DIR, 'scenarios.json')))
-const files = ['scenarios.json', 'addresses.json', ...index.files.map((id) => `${id}.json`), ...(index.bands || [])]
+const files = ['scenarios.json', 'addresses.json', ...index.files.map((id) => `${id}.json`), ...(index.bands || []), ...(index.nearby || []).map((id) => `${id}.json`)]
 for (const f of files) statSync(join(DIR, f))   // throws if a listed scenario is missing
 const extra = readdirSync(DIR).filter((f) => f.endsWith('.json') && !files.includes(f))
 if (extra.length) console.log('not listed in scenarios.json, skipped:', extra.join(', '))

@@ -1,7 +1,8 @@
 """Spill scenarios: which ~100 m map squares are land, for the "near shore with oil on it" shading (bake_scenarios.py land_bands).
 
 A Web Mercator grid, so the picture lines up with the map. Land: the same OpenStreetMap coast the oil model uses.
-usage: data/spillrisk/env/bin/python -I scripts/spillrisk/prep_land_mask.py    out: data/spillrisk/impact/land_mask.npz
+usage: data/spillrisk/env/bin/python -I scripts/spillrisk/prep_land_mask.py    out: data/spillrisk/impact/land_mask.npz, and src/spillrisk/landMask.png for
+the page (landEdges.js tells a zone's inland edge from its shore with it; the grid numbers there must match these)
 """
 import math, os
 import numpy as np
@@ -25,4 +26,5 @@ for r in rings:
         draw.polygon([((x - WEST) / STEP, (TOP - my(y)) / STEP) for x, y in r], fill=1)
 a = np.asarray(im)
 np.savez_compressed(os.path.join(ROOT, 'data/spillrisk/impact/land_mask.npz'), land=a, step=STEP, west=WEST, top=TOP)
+im.save(os.path.join(ROOT, 'src/spillrisk/landMask.png'), optimize=True)
 print(a.shape, f'{a.mean():.0%} land')

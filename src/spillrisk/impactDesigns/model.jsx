@@ -1,5 +1,7 @@
 // PROTOTYPES (Josh 2026-12-26: "show me at least four design options" for the impacts). Localhost only: SpillriskApp loads this
 // folder in dev builds only. Shared by the five designs: the themes, their rows per region, and small pieces.
+import { useLit } from '../habitatShapes.js'
+import { after as when, elapsed } from '../elapsed.js'
 import { useChartTip } from '../../components/ChartTip.jsx'
 import { amountAt, couldBe, num, unitWord } from '../scenarioData.js'
 export { couldBe, num }
@@ -34,12 +36,14 @@ export const THEMES = [
   { id: 'protected', crop: [1.1, '50% 20%'], by: 'Chris Teren', name: 'Protected shoreline', color: '#3f9d5a', oil: ASHORE, img: 'preserve.jpg', main: { sjc: 'protected-shore', wa: 'wa-protected-shore', bc: 'bc-protected-shore' }, extra: { sjc: ['protected-water'], wa: ['wa-protected-water'] },
     why: 'This is shore along parks, wildlife refuges, preserves and other land that is managed for nature.', whySrc: [S.PADUS_URL, 'U.S. Geological Survey'] },
 ]
+for (const t of THEMES) t.main.map = `map-${t.id}`   // counted in the browser: mapView.js
 export const themeOf = (id) => THEMES.find((t) => t.id === id)
 export const HABITATS = THEMES.filter((t) => t.id !== 'shore' && t.id !== 'protected')
 export const REGIONS = [
+  { id: 'map', name: 'Current map', short: 'Current map', note: 'changes as you move it' },
   // San Juan County is part of Washington's numbers (Josh 2026-12-26), so the two match while only the county has oil
   { id: 'sjc', name: 'San Juan County', short: 'San Juan County', at: [-123.02, 48.57, 9.3], note: 'part of Washington State' },
-  { id: 'wa', name: 'Washington State', short: 'Washington State', at: [-123.4, 48.3, 7.7] },
+  { id: 'wa', name: 'Washington State', short: 'WA State', at: [-123.4, 48.3, 7.7] },
   { id: 'bc', name: 'Southern British Columbia', short: 'B.C.', at: [-123.9, 48.75, 7.8] },
 ]
 const link = (href, text) => <a className={s.link} href={href} target="_blank" rel="noopener noreferrer">{text}</a>
@@ -54,7 +58,10 @@ export const SOURCE = {
   shellfish: { sjc: link(S.WA_SHELLFISH_URL, 'Washington Department of Health'), wa: link(S.WA_SHELLFISH_URL, 'Washington Department of Health') },
   shore: { sjc: 'f', wa: <>{link(S.WA_SHORE_TYPES_URL, 'Beach Strategies')}, {link(S.WA_SHOREZONE_URL, 'ShoreZone')}</>, bc: link(S.BC_SHOREZONE_URL, 'ShoreZone') },
 }
+/** What to say where a place has no row: nobody mapped it there, or none of it is in view */
+export const noneIn = (region) => (region === 'map' ? 'none mapped here' : 'no data')
 export function Src({ theme, region }) {
+  if (region === 'map') return <><Src theme={theme} region="wa" /> <Src theme={theme} region="bc" /></>
   const x = SOURCE[theme]?.[region]
   if (!x) return null
   const friends = <><img src={FRIENDS_LOGO} alt="" className={s.logo} />{link(FRIENDS_PAGE, 'Friends of the San Juans')}</>
@@ -75,9 +82,9 @@ export const restOf = (r, h) => { const up = couldBe(r.at(h), r.unit); return up
 /** "417 of 772 acres (54%)", or "0 miles (could be up to 61)" when only some tests reach it (Josh 2026-12-26) */
 export const amountOf = (r, h) => { const a = r.at(h), up = couldBe(a, r.unit); return up ? `${num(a.mid, r.unit)} ${unitOf(r)} (could be up to ${up})` : `${num(a.mid, r.unit)} of ${num(r.total, r.unit)} ${unitOf(r)} (${pctText(r.f(h))})` }
 export const pctText = (f) => (f <= 0 ? '0%' : f < 0.005 ? '<1%' : `${Math.round(f * 100)}%`)
-export const when = (h) => (h < 48 ? `hour ${h}` : `day ${(h / 24).toFixed(1).replace('.0', '')}`)
+export { after as when } from '../elapsed.js'
 /** "30 hours", then "12 days 11 hours", as on the spill clock */
-export const elapsed = (h) => { const n = (v, u) => `${v} ${u}${v === 1 ? '' : 's'}`; return h < 48 ? n(h, 'hour') : `${n(Math.floor(h / 24), 'day')}${h % 24 ? ` ${n(h % 24, 'hour')}` : ''}` }
+export { elapsed } from '../elapsed.js'
 export const cap = (t) => t[0].toUpperCase() + t.slice(1)
 
 /** One row (layer × this scenario): at(h) = {mid, lo, hi} in its unit, f(h) = share of everything mapped. first = null if never. */
@@ -86,7 +93,7 @@ export function rowOf(index, sc, id) {
   if (!layer) return null
   const by = sc.shoreline.find((x) => x.id === id)?.by_hour || []
   const mid = by.find((b) => b[1] > 0)
-  return { ...layer, by, first: by[0]?.[0] ?? null, firstMid: mid ? mid[0] : null, at: (h) => amountAt(by, h), f: (h) => amountAt(by, h).mid / layer.total }
+  return { ...layer, by, first: by[0]?.[0] ?? null, firstMid: mid ? mid[0] : null, at: (h) => amountAt(by, h), f: (h) => amountAt(by, h).mid / (layer.total || 1) }
 }
 export const mainRow = (index, sc, t, region) => (t.main[region] ? rowOf(index, sc, t.main[region]) : null)
 export function extraRows(index, sc, t, region) {
@@ -96,9 +103,9 @@ export function extraRows(index, sc, t, region) {
 export const tipOf = (r, h, name) => {
   const a = r.at(h), u = unitOf(r)
   return { head: `${name || r.name}, by ${when(h)}`, rows: [
-    { color: OIL, label: 'Best estimate', value: `${num(a.mid, r.unit)} ${u} · ${pctText(a.mid / r.total)}`, on: true },
+    { color: OIL, label: 'Best estimate', value: `${num(a.mid, r.unit)} ${u} · ${pctText(a.mid / (r.total || 1))}`, on: true },
     { label: 'Could be', value: `${num(a.lo, r.unit)} to ${num(a.hi, r.unit)} ${u}` },
-  ], foot: `${r.what ? `${r.what} ` : ''}Out of ${num(r.total, r.unit)} ${u} on our map${r.first == null ? ' · oil never gets here' : ` · oil could get here as early as ${when(r.first)}`}` }
+  ], foot: `${r.what ? `${r.what} ` : ''}Out of ${num(r.total, r.unit)} ${u} ${r.region === 'map' ? 'in this view' : 'on our map'}${r.first == null ? ' · oil never gets here' : ` · oil could get here as early as ${when(r.first)}`}` }
 }
 
 // ─── Shared pieces ───
@@ -143,6 +150,7 @@ export function Detail({ t, region, onRegion, index, sc, h, maxH, onSeek, noPhot
     <div className={s.detail}>
       <div>
         {!noPhoto && <><div className={s.photo}><Photo t={t} /></div><div className={s.credit}>{credit(t)}</div></>}
+        <LitKey t={t} />
         <Why t={t} />
       </div>
       <div>
@@ -150,7 +158,7 @@ export function Detail({ t, region, onRegion, index, sc, h, maxH, onSeek, noPhot
           const x = mainRow(index, sc, t, g.id), a = x?.at(h)
           return (
             <button key={g.id} type="button" className={g.id === region ? s.placeOn : s.place} onClick={() => onRegion(g.id)}>
-              <span>{g.name}{(t.only?.[g.id] || g.note) && <small> ({t.only?.[g.id] ? `mapped in ${t.only[g.id]}` : g.note})</small>}</span>{x ? <em><b>{num(a.mid, x.unit)}</b> of {num(x.total, x.unit)} {unitOf(x)} ({couldBe(a, x.unit) ? `could be up to ${couldBe(a, x.unit)}` : pctText(x.f(h))})</em> : <em>no data found</em>}
+              <span>{g.name}{(t.only?.[g.id] || g.note) && <small> ({t.only?.[g.id] ? `mapped in ${t.only[g.id]}` : g.note})</small>}</span>{x ? <em><b>{num(a.mid, x.unit)}</b> of {num(x.total, x.unit)} {unitOf(x)} ({couldBe(a, x.unit) ? `could be up to ${couldBe(a, x.unit)}` : pctText(x.f(h))})</em> : <em>{g.id === 'map' ? 'none mapped here' : 'no data found'}</em>}
               {x && <RangeBar r={x} h={h} color={t.oil} name={`${t.name}, ${g.name}`} />}
             </button>
           )
@@ -158,13 +166,15 @@ export function Detail({ t, region, onRegion, index, sc, h, maxH, onSeek, noPhot
       </div>
       <div>
         {r ? <><div className={s.small}>{r.name}, {REGIONS.find((g) => g.id === region).name}. {r.first == null ? '' : <>Oil could get here as early as <b>{when(r.first)}</b>.</>} <Src theme={t.id} region={region} />{t.aside2?.[region] && <> {t.aside2[region]}</>}</div>
-          <Growth r={r} h={h} maxH={maxH} color={t.oil} onSeek={onSeek} height={60} /><div className={s.axis}><span>spill</span><span>{maxH > 96 ? `day ${maxH / 24}` : `hour ${maxH}`}</span></div></> : <div className={s.quiet}>No one has mapped this here yet, as far as we know.</div>}
+          <Growth r={r} h={h} maxH={maxH} color={t.oil} onSeek={onSeek} height={60} /><div className={s.axis}><span>spill</span><span>{elapsed(maxH)}</span></div><p className={s.small}><RangeKey color={t.oil} /></p></> : <div className={s.quiet}>{region === 'map' ? 'We have none mapped in this view. Move the map to look elsewhere.' : 'No one has mapped this here yet, as far as we know.'}</div>}
         <TypeList rows={extra} h={h} color={t.oil} />
       </div>
     </div>
   )
 }
-export const RangeKey = () => <span className={s.key}><i style={{ background: ASHORE }} /> best estimate <b style={{ background: ASHORE }} /> how low or high it could be</span>
+export const RangeKey = ({ color = ASHORE }) => <span className={s.key}><i style={{ background: color }} /> <span>best estimate</span> <b style={{ background: color }} /> <span>could be this low or high</span></span>
+/** What the bright shapes on the map are, while a habitat is open */
+export const LitKey = ({ t }) => { useLit(t.id, t.name); return <p className={s.lit}><i /> {t.name} on the map</p> }
 /** Lovel's wording, final: do not edit (Josh 2026-12-26) */
 export const Rights = () => (
   <div className={s.rights}><strong>Impacts that can’t be measured</strong>

@@ -50,8 +50,8 @@ def areas(g):
     return cells
 
 
-def touching(lines, protected, inside=None, outside=None):
-    """miles per cell of these lines within NEAR metres of the protected land, in ~10 m pieces"""
+def near_protected(lines, protected, inside=None, outside=None):
+    """the ~10 m pieces of these lines within NEAR metres of the protected land: their midpoints and miles"""
     c, i = shapely.get_coordinates(shapely.segmentize(shapely.get_parts(np.array(lines)), 0.0001), return_index=True)
     ok = i[1:] == i[:-1]
     mid, d = ((c[1:] + c[:-1]) / 2)[ok], np.diff(c, axis=0)[ok]
@@ -62,8 +62,14 @@ def touching(lines, protected, inside=None, outside=None):
     mid, mi = mid[keep], mi[keep]
     land = shapely.transform(shapely.get_parts(np.array(protected)), lambda q: q * (KX, KY))
     hit = np.unique(shapely.STRtree(land).query(shapely.points(mid * (KX, KY)), predicate='dwithin', distance=NEAR)[0])
+    return mid[hit], mi[hit]
+
+
+def touching(*a):
+    """their miles per cell"""
+    mid, mi = near_protected(*a)
     cells = {}
-    for (x, y), v in zip(mid[hit].tolist(), mi[hit].tolist()):
+    for (x, y), v in zip(mid.tolist(), mi.tolist()):
         k = f'{math.floor(y / DLAT)},{math.floor(x / DLON)}'
         cells[k] = cells.get(k, 0) + v
     return cells

@@ -87,7 +87,7 @@ These points sit beside the ten, as their own set (`"set": "pacific-link"` in `p
 - **On the map:** crimson (`shoreColors.js`) = oil has come ashore there in any run by that hour, and it never goes away. The
   shade is the barrels in its ~550 m spot (middle of the ten runs): <10, 10+, 100+, 1,000+, 10,000+, the same scale for every
   spill (Josh, 2026-12-26: replaced the barrel circles, which hid the shore). How many runs reached it is in the mouseover.
-  Rust = floating oil only (`OIL_MAP` on the map, the lighter `OIL` in the dark panels; `shoreColors.js`).
+  Rust = floating oil only, the same color on the map, the icon, the bar and the charts; `OIL_STEPS` sets how solid each chance is (`shoreColors.js`).
 - **Barrels per spot:** the most each run has had ashore in the cell so far, then the middle, lowest and highest of the ten.
   Never add spots together: the model floats beached oil off again (1-hour half-life) and lands it elsewhere, so the same
   barrels can count in two spots. Runs 2-10 exist at one volume; their shares are applied to the other (run 1 at both volumes
@@ -182,3 +182,36 @@ Units on the page: kelp and herring in acres; orca habitat and marine protected 
 Planned site shapes (zoom 11+): `scripts/spillrisk/build_planned_site.py` -> `src/spillrisk/plannedSite.json`, magenta, from Figures 2.2 and 2.3 of Alberta's submission. Sizes come from the drawings; positions are our estimate (dock at the edge of the bank beyond the planned Terminal 2; tank site angle assumed).
 
 No calendar dates on the page (Josh 2026-12-27): time is hours and days since the spill. The real dates of the wind and currents are only in the spill's (i).
+
+The page opens on Arachne Reef, Pacific Link route (Josh 2026-12-27). Links always carry `p`; an older link with a view or hour but no `p` still means Haro Strait.
+
+The tanker route is an outlined lane (bright yellow edges, almost clear middle, edges over the oil), not a filled band: filled yellow over dark water matched the mustard land zones (Josh 2026-12-27).
+The route and the docks and terminals turn on and off separately (two lights under the route buttons, two icon-bar buttons; `route=lane`, `route=docks` or `route=0` in the URL). A lit route button turns both off; spill dots show while either is on.
+Bold dots mark the inland edge of both land zones (`landEdges.js`: traced from the zones' picture for the hour shown; `landMask.png` tells land from water so the shore gets no dots; amber near and pale amber far on dark maps, two browns on pale ones).
+Oil on shore always leads with the best estimate; the range, test count and earliest hour follow in very small text (`.fine`, `.stats small`).
+
+## Later version: cleanup resources (Josh 2026-12-27; nothing built)
+Washington Ecology "Spills Maps": https://gis.ecology.wa.gov/portal/apps/experiencebuilder/experience/?id=591270509d254f189fb63d4c2d0af340&page=Page&views=GRPs
+Marked public; open service https://gis.ecology.wa.gov/serverext/rest/services/SPPR/Spills_map_series/MapServer (layer ids; statewide counts 2026-12-27):
+101 planned booms 2,149 · 105 response strategies 2,051 · 103 staging areas 274 · 102 boat launches 281 · 104 notification strategies 194 · 134 response equipment 10,214 records · 137 emergency tug call-outs 88 · 140 potential spill origins 300 · 106/141 GRP sectors/plans · 130 reported spills to water 4,929 · 126 pipelines · 132 regulated facilities. Washington only, no B.C. Never show contact names/phones.
+
+## One card for any spot, and gallons (Josh 2026-12-27)
+- `src/spillrisk/placeCard.js` replaces the property popup and the "place you love" popup. One click on the map (home, beach, island) or a search opens it; the pin drags; up close it finds the lot under the pin. No pick mode, no radius buttons: it uses the closest band with oil (`nearestOil`); a searched area keeps its own radius.
+- Countdown until oil lands, then how long it has been there. Sources sit behind (i) buttons. No oil = a calm blue-gray card.
+- It opens on the impacts (big numbers); "Show distances" flips it to a chart of how far inland each harm reached in past spills. Josh chose these two; the People design is gone.
+- The page shows U.S. gallons (files stay in barrels, `GALLONS = 42`). Shore color steps are now 500 / 5,000 / 50,000 / 500,000 gallons. Barrels remain only in the (i) and sources, next to the gallons, because the rules and submissions use them.
+
+Pointing at a lot shows the card in small: address, countdown, evacuation strip and one number per impact (`lotTip` in placeCard.js), in the card's red. The shared hover readout (src/lib/mapHoverTip.js) now hides on a click.
+
+Every time on the page uses one format (`src/spillrisk/elapsed.js`): hours up to two days, then days and hours, always "after the spill." The mouseover and card say where we are in the spill first, then when oil lands.
+
+## Shore and water tab, current map, ruler (Josh 2026-12-27)
+- `scripts/spillrisk/bake_nearby.py` (about 50 s for all 28; run it again after `bake_scenarios.py`, which rewrites `scenarios.json` without its `nearby` list) writes `nearby.json`, `lots-sjc.json`, `land.json`, and per scenario `--water.json` and `--land.json`. `upload.mjs` sends every file in `scenarios.json`'s `nearby` list. Publishing needs a new data stamp.
+- `nearby.js` counts any area from ~550 m squares: `tally` (water and shore), `tallyLand` (0.7 and 2.6 miles). Zoomed far in, a square on the edge of the view is in or out as a whole.
+- Place card tab "Shore and water" (`NearTab.jsx`): habitat within 1 mile (2.6 if oil reaches nothing in 1), what past spills did to it with a source, and what we hold on the lot. No owner names. Josh turned down a 300 m version. Say the distance in full: "6.4 miles of shoreline within 2.6 miles of this property".
+- "Current map" is the first place in the right-hand box (`impactDesigns/mapView.js`): region `map`, recounted after each move. Herring is acres in Washington and miles of shore in B.C., never added: Washington's when any is in view.
+- Ruler under the layers button: `components/MeasureControl.jsx` over `lib/measureTool.js` (from /fire). The page's clicks and mouseovers wait while it is on. `ml=` in the link keeps the line.
+
+Opening a habitat (right-hand box, or "Show on map" in the place card) lights up its shapes on the map in mint: `src/spillrisk/habitatShapes.js`, tiles from `scripts/spillrisk/build_habitat_shapes.py <version>` (30 s; run after the habitat inputs change). The script runs prep_shoreline.py's and prep_protected.py's own rules, so what lights up is what is counted. **Before publishing:** upload `national/salish-habitats/2026-12-27/tiles.pmtiles` to Blob (5.6 MB). On-land items (homes, parks, roads) do not light up yet.
+
+Land items light up too (Josh 2026-12-27): in "On land" (designs 4 and 5), click a name. Same script and `habitatShapes.js`; homes, property values and roads are in their own tile file, `salish-land`. B.C. homes are known by neighborhood only, so they are never drawn. Filled shapes are striped, because a flat tint over open water (orca habitat) looked like water. The 9 sq mi sliver between the U.S. and Canadian orca maps is closed for drawing only; counts are unchanged.

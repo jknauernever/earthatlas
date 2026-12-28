@@ -2,6 +2,10 @@
 // scenario is two files: <point>--<window>.json (cells, what is reached) and <point>--<window>--<volume>.json
 // (the oil budget and barrels ashore, over all ten runs). Cells are packed per hour and unpacked only when that hour is shown.
 
+// A re-bake goes live by uploading under a new stamp and changing DATA_STAMP.
+const DATA_STAMP = '20261227-2'   // upload this stamp BEFORE pushing: the page cannot read older files
+export const DATA = import.meta.env.DEV ? '/spillrisk-data/v2/' : `https://fxj3imydg9misw9w.public.blob.vercel-storage.com/spillrisk/${DATA_STAMP}/`
+
 /** Units: miles of shore; acres for kelp and herring; square miles for the very large areas (orca habitat, marine protected areas: Josh
  * 2026-12-27). The baked amounts of 'sqmi' layers are acres (plainIndex() renames the unit), so num() divides. */
 const SQMI = 640
@@ -39,8 +43,10 @@ export function cellsGeojson(sc, h, least = 1) {
   eachCell(sc, h, (i, k) => { if (k >= least) features.push({ type: 'Feature', properties: { k, n: sc.members }, geometry: square(sc, i) }) })
   return { type: 'FeatureCollection', features }
 }
-/** Shades of oil ashore: barrels in the ~550 m spot (middle of the ten runs), each step ten times the last. */
-export const BARREL_STEPS = [10, 100, 1000, 10000]
+/** The files count barrels; the page shows U.S. gallons, because few people know what a barrel is (Josh 2026-12-27). */
+export const GALLONS = 42
+/** Shades of oil ashore in the ~550 m spot (middle of the ten runs): 500, 5,000, 50,000 and 500,000 gallons, in the files' barrels. */
+export const BARREL_STEPS = [500, 5000, 50000, 500000].map((g) => g / GALLONS)
 /** Where oil comes ashore, for the whole scenario, in squares four times finer (~140 m). Cumulative: once oiled, a shore stays
  * oiled. f1 = the hour any run first put oil ashore there; t0…t3 = the hour its spot's barrels pass each step; top = the most
  * barrels it ends with (drawn last, so small heavy spots are not covered). The map only compares these with the hour shown. */
@@ -80,6 +86,33 @@ function spotOf(sc, n) {
   if (!spots.has(cells)) spots.set(cells, new Map(sc.coast_bbl.by_hour.map((_, i) => [`${cells[2 * i]},${cells[2 * i + 1]}`, i])))
   const k = Math.round(sc.grid.dlat / sc.coast.dlat)
   return spots.get(cells).get(`${Math.floor(sc.coast.cells[2 * n] / k)},${Math.floor(sc.coast.cells[2 * n + 1] / k)}`)
+}
+const members = new WeakMap()   // per scenario: '~550 m cell' -> the hour each test first put oil on its shore
+/** How many tests had oil on shore by hour h in the same ~550 m spot barrelsNear counts, and the earliest hour any did. */
+export function testsNear(sc, n, h) {
+  const k = Math.round(sc.grid.dlat / sc.coast.dlat), key = (i) => `${Math.floor(sc.coast.cells[2 * i] / k)},${Math.floor(sc.coast.cells[2 * i + 1] / k)}`
+  if (!members.has(sc)) {
+    const all = new Map()
+    sc.coast.first.forEach((hs, i) => {
+      const id = key(i), t = all.get(id) || all.set(id, Array(sc.members).fill(Infinity)).get(id)
+      hs.forEach((x, j) => { const m = +sc.coast.runs[i][j]; if (x < t[m]) t[m] = x })
+    })
+    members.set(sc, all)
+  }
+  const t = members.get(sc).get(key(n))
+  return { tests: t.filter((x) => x <= h).length, first: Math.min(...t) }
+}
+const firsts = new WeakMap()
+/** The hour oil first lands on any shore: our best estimate (the middle test), or null when that is never. */
+export function firstAshore(sc) {
+  if (!firsts.has(sc)) {
+    const t = Array(sc.members).fill(Infinity), m = sc.members / 2
+    sc.coast.first.forEach((hs, n) => hs.forEach((h, i) => { const k = +sc.coast.runs[n][i]; if (h < t[k]) t[k] = h }))
+    t.sort((a, b) => a - b)
+    const mid = (t[m - 1] + t[m]) / 2
+    firsts.set(sc, Number.isFinite(mid) ? Math.round(mid) : null)
+  }
+  return firsts.get(sc)
 }
 /** Miles or acres reached by hour h, over the ten runs: { mid, lo, hi }. by_hour lists only the hours something changes. */
 export function amountAt(byHour, h) {

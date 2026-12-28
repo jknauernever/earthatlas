@@ -5,7 +5,9 @@ export const ASHORE = '#e01235'
 export const SHADES_ON_DARK = ['rgba(242,163,168,.35)', 'rgba(242,117,127,.6)', '#f03e52', '#d90f31', '#a00020']
 export const SHADES_ON_LIGHT = ['rgba(238,143,144,.4)', 'rgba(232,110,114,.65)', '#dd4a50', '#b01227', '#6e0716']
 
-// Floating oil: rust, because orange looked cheerful (Josh 2026-12-27). The dark step is for the map; the dark panels need a lighter, browner one
-// to be seen and to stay apart from crimson, also for color-blind readers.
+// Floating oil: rust, because orange looked cheerful. One color on the map, the icon, the bar and the charts (Josh 2026-12-27, after testing
+// many others: no purple, no lines around the oil, and the seafloor colors stay as they are).
 export const OIL_MAP = '#8a2f0b'
-export const OIL = '#c08552'
+export const OIL = OIL_MAP
+/** How solid a square is when few (2-3 of 10), some (4-6) or most (7+) tests had oil there. */
+export const OIL_STEPS = [0.62, 0.79, 0.95]

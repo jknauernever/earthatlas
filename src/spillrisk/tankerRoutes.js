@@ -1,4 +1,4 @@
-// The general path tankers take, as one wide see-through swoosh per route set (Josh 2026-12-27: not an exact line), with arrows at
+// The general path tankers take, as one wide outlined lane per route set (Josh 2026-12-27: not an exact line), with arrows at
 // both ends and the oil terminals. routes.json comes from scripts/spillrisk/build_routes.py.
 import routes from './routes.json'
 import site from './plannedSite.json'
@@ -47,6 +47,13 @@ function nameBorder(map) {
 }
 /** On top of the oil, so the words stay readable. */
 export function addRouteLabels(map) {
+  // The lane's edges, over the oil so the lane still reads through it. An outline, not a filled band: a see-through yellow band over dark
+  // water turned the same mustard as the land zones (Josh 2026-12-27). Filled = land near oil; outlined = where ships go.
+  // Crisp zoomed out; from zoom 10 the edges widen and blur, so up close it reads as a general path and not a charted lane (Josh 2026-12-27).
+  const soften = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops]
+  map.addLayer({ id: 'sr-route-glow', type: 'line', source: 'sr-route', layout: { 'line-join': 'round' }, paint: { 'line-width': soften(10, 11, 12, 30, 14, 70), 'line-blur': soften(10, 9, 12, 26, 14, 62) } })
+  map.addLayer({ id: 'sr-route-case', type: 'line', source: 'sr-route', layout: { 'line-join': 'round' }, paint: { 'line-width': 5, 'line-opacity': soften(10, 1, 11.5, 0) } })
+  map.addLayer({ id: 'sr-route-edge', type: 'line', source: 'sr-route', layout: { 'line-join': 'round' }, paint: { 'line-width': soften(10, 2.5, 12, 11, 14, 26), 'line-blur': soften(10, 0, 12, 10, 14, 25), 'line-opacity': soften(10, 1, 12, 0.85, 14, 0.6) } })
   nameBorder(map)
   map.addLayer({ id: 'sr-route-name', type: 'symbol', source: 'sr-route-line', layout: {
     'symbol-placement': 'line-center', 'text-max-angle': 60, 'text-offset': [0, 1.9], 'text-allow-overlap': true, 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 10, 14], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-letter-spacing': 0.04 } })
@@ -64,16 +71,19 @@ export function addRouteLabels(map) {
     'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': ['case', ['get', 'plan'], 1.25, 0.9], 'text-justify': 'auto' } })
 }
 export const ROUTE_COLOR = '#ffe500'
-/** set = null when the route is turned off (Josh 2026-12-27) */
-export function syncRoute(map, set, pale) {
-  const r = routes[set], ink = pale ? '#1e293b' : '#ffffff', halo = pale ? 'rgba(255,255,255,.9)' : 'rgba(10,14,23,.85)'
+/** lane = the route itself, docks = terminals, docks, their names and the planned site: each turns off alone (Josh 2026-12-27) */
+export function syncRoute(map, set, pale, { lane: showLane, docks }) {
+  const r = showLane && routes[set], ink = pale ? '#1e293b' : '#ffffff', halo = pale ? 'rgba(255,255,255,.9)' : 'rgba(10,14,23,.85)'
   map.getSource('sr-route').setData(fc(r ? [{ type: 'Feature', properties: { set }, geometry: r.shape }] : []))
   map.getSource('sr-route-line').setData(fc(r ? [{ type: 'Feature', properties: { name: LINE[set] }, geometry: { type: 'LineString', coordinates: r.line } }] : []))
-  map.getSource('sr-term').setData(fc((TERMS[set] || []).map(([name, lon, lat, about]) => ({ type: 'Feature', properties: { name, about, plan: set === 'pacific-link' }, geometry: { type: 'Point', coordinates: [lon, lat] } }))))
-  map.getSource('sr-plan')?.setData(set === 'pacific-link' ? site : fc([]))
-  map.setPaintProperty('sr-route', 'fill-color', pale ? '#f2b800' : ROUTE_COLOR)   // bright yellow, a little see-through (Josh 2026-12-27)
-  // fades as you zoom in: up close it would look like an exact lane
-  map.setPaintProperty('sr-route', 'fill-opacity', ['interpolate', ['linear'], ['zoom'], 9, 0.72, 12, 0.3])
+  map.getSource('sr-term').setData(fc((docks && TERMS[set] || []).map(([name, lon, lat, about]) => ({ type: 'Feature', properties: { name, about, plan: set === 'pacific-link' }, geometry: { type: 'Point', coordinates: [lon, lat] } }))))
+  map.getSource('sr-plan')?.setData(docks && set === 'pacific-link' ? site : fc([]))
+  const lane = pale ? '#f2b800' : ROUTE_COLOR
+  map.setPaintProperty('sr-route', 'fill-color', lane)
+  map.setPaintProperty('sr-route', 'fill-opacity', pale ? 0.2 : 0.1)
+  map.setPaintProperty('sr-route-glow', 'line-color', lane); map.setPaintProperty('sr-route-glow', 'line-opacity', pale ? 0.3 : 0.45)
+  map.setPaintProperty('sr-route-case', 'line-color', pale ? 'rgba(30,41,59,.75)' : 'rgba(10,14,23,.6)')
+  map.setPaintProperty('sr-route-edge', 'line-color', lane)
   for (const id of ['sr-route-name', 'sr-term-name', 'sr-plan-name', 'sr-border-name'].filter((x) => map.getLayer(x))) { map.setPaintProperty(id, 'text-color', /term|plan/.test(id) && set === 'pacific-link' ? (pale ? '#b8008f' : '#ff7ae6') : ink); map.setPaintProperty(id, 'text-halo-color', halo); map.setPaintProperty(id, 'text-halo-width', 1.5) }
 }
 export function terminalTip(feats, esc, styles) {

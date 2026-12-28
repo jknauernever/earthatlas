@@ -1,0 +1,76 @@
+/* The card for one spot (placeCard.js): near-black with crimson, because it is a warning. The popup frame itself is shared (index.css). */
+.popup.popup.popup :global(.mapboxgl-popup-content) { background: #17090d; box-shadow: 0 10px 34px rgba(0, 0, 0, .6), 0 0 0 1px rgba(224, 18, 53, .55); }
+.popup.popup.popup :global(.mapboxgl-popup-tip) { border-top-color: #17090d; border-bottom-color: #a90d28; }
+.popup.popup.popup :global(.mapboxgl-popup-close-button), .popup.popup.popup :global(.mapboxgl-popup-close-button:hover) { color: #fff; }
+.card { position: relative; width: 320px; max-width: 100%; box-sizing: border-box; color: #fff; background: #17090d; font: 13px/1.35 'DM Sans', sans-serif; border-radius: 8px; overflow-x: hidden; }
+.card button { font: inherit; cursor: pointer; } .card button:focus-visible, .card a:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.name { padding: 9px 34px 0 14px; font-weight: 600; background: #a90d28; }
+.plain { margin: 0; padding: 4px 14px 14px; background: #a90d28; }
+.calm .name, .calm .plain { background: #17303f; }
+.now { position: relative; padding: 3px 14px 11px; background: #a90d28; }
+.now span { display: block; color: #ffdce1; }
+.now b { display: block; font-size: 31px; line-height: 1.08; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.card .jump { margin-top: 7px; padding: 4px 11px; border: 0; border-radius: 14px; background: #fff; color: #a90d28; font-weight: 700; font-size: 12px; }
+.oil { position: relative; padding: 7px 40px 7px 14px; background: #5d0a1a; }
+.lead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px 8px; color: #e9c9cf; font-size: 12px; }
+.card .flip { flex: none; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 13px; background: none; color: #fff; font-size: 12px; font-weight: 600; } .card .flip:hover { background: #fff; color: #17090d; }
+.i { position: relative; flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid rgba(255, 255, 255, .55); border-radius: 50%; background: none; color: #fff; font: italic 700 11px/1 Georgia, serif !important; }
+.i::after { content: ''; position: absolute; inset: -9px; } .i:hover { background: #fff; color: #17090d; }
+.oil .i { position: absolute; right: 14px; top: 7px; }
+
+.leave { display: flex; align-items: center; gap: 11px; margin: 0 14px 8px; padding: 9px 11px; border-radius: 6px; background: #ffb300; color: #1f0d00; }
+.leave > svg { flex: none; width: 30px; height: 30px; } .leave > div { flex: 1; } .leave b { display: block; font-size: 16px; line-height: 1.15; } .leave .i { border-color: #1f0d00; color: #1f0d00; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px; }
+.tile { position: relative; padding: 9px 10px 10px; border-radius: 6px; background: #341019; }
+.tile > svg { width: 22px; height: 22px; color: #ff8093; } .tile b { display: block; font-size: 25px; line-height: 1.1; font-weight: 700; letter-spacing: -.01em; } .tile span { display: block; font-size: 12px; color: #f3dade; }
+.tile .i { position: absolute; top: 9px; right: 9px; } .wide { grid-column: 1 / -1; display: flex; align-items: center; gap: 11px; } .wide > svg { width: 30px; height: 30px; flex: none; } .wide b { font-size: 21px; padding-right: 20px; }
+
+.rowHead { display: flex; align-items: center; gap: 7px; } .rowHead b { flex: 1; font-weight: 600; } .rowHead em { font-style: normal; font-weight: 700; font-size: 16px; }
+.dist { position: relative; padding: 24px 14px 2px; background: linear-gradient(90deg, rgba(224, 18, 53, .3), rgba(224, 18, 53, 0) 60%); }
+.scale { position: absolute; top: 2px; left: 4%; right: 4%; height: 16px; font-size: 11px; color: #e9c9cf; } .scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .scale span:first-child { transform: none; color: #ff8093; font-weight: 700; } .scale span:last-child { transform: translateX(-100%); }
+.row, .rowOff { margin-bottom: 9px; } .rowOff { opacity: .38; }
+.track { position: relative; height: 9px; margin-top: 3px; border-radius: 5px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.track i { position: absolute; inset: 0 auto 0 0; background: #ff2b4d; border-radius: 0 5px 5px 0; } .track .far { background: #8f2436; }
+.you { position: absolute; top: 18px; bottom: 6px; width: 0; border-left: 2px dashed #ffb300; pointer-events: none; } .you svg { position: absolute; top: -17px; left: -12px; width: 20px; height: 20px; padding: 1px; border-radius: 50%; background: #ffb300; color: #1f0d00; }
+
+
+.foot { padding: 9px 14px 11px; font-size: 11px; color: #cfaeb4; } .card a { color: #ffb3c0; }
+.panel { position: absolute; inset: 0; z-index: 1; padding: 10px 14px; background: #17090d; overflow-y: auto; } .panel[hidden] { display: none; }
+.panel h4 { margin: 8px 0 2px; font-size: 17px; } .panel em { font-style: normal; color: #ffb300; font-weight: 600; } .panel p { margin: 9px 0 1px; } .panel small { color: #cfaeb4; font-size: 12px; }
+.card .back { padding: 3px 10px 3px 7px; border: 1px solid rgba(255, 255, 255, .4); border-radius: 12px; background: none; color: #fff; font-size: 12px; }
+@media (max-width: 600px) { .card { width: 100%; } }
+
+/* pointing at a lot: the card's red header, small (the shared white hover frame turns red around it) */
+:global(.mapboxgl-popup.ea-hover-tip .mapboxgl-popup-content):has(.hover) { background: #a90d28; padding: 8px 12px; }
+:global(.mapboxgl-popup.ea-hover-tip):has(.hover) :global(.mapboxgl-popup-tip) { border-top-color: #17090d; border-bottom-color: #a90d28; }
+.hover { color: #fff; font: 12px/1.35 'DM Sans', sans-serif; } .hover strong, .hover span, .hover b, .hover em { display: block; }
+.hover span { color: #ffdce1; } .hover b { font-size: 21px; line-height: 1.15; letter-spacing: -.01em; } .hover em { margin-top: 7px; font-style: normal; font-size: 11px; color: #e9c9cf; }
+:global(.mapboxgl-popup.ea-hover-tip .mapboxgl-popup-content):has(.calmHover) { background: #17303f; }
+:global(.mapboxgl-popup.ea-hover-tip):has(.calmHover) :global(.mapboxgl-popup-tip) { border-top-color: #17303f; border-bottom-color: #17303f; }
+.hover > div { margin: 8px -12px 0; } .hLeave { display: flex; align-items: center; gap: 8px; padding: 5px 12px; background: #ffb300; color: #1f0d00; font-size: 13.5px; font-weight: 700; } .hLeave svg { width: 20px; height: 20px; }
+.hover .hBody { margin-bottom: -8px; padding: 9px 12px 8px; background: #17090d; border-radius: 0 0 8px 8px; } .hLeave + .hBody.hBody { margin-top: 0; }
+.hFigs { display: flex; gap: 16px; } .hFigs > div { flex: 1 0 auto; } .hFigs svg { display: block; width: 18px; height: 18px; color: #ff8093; }
+.hFigs i { display: block; font-style: normal; font-size: 18px; line-height: 1.2; font-weight: 700; white-space: nowrap; } .hFigs small { display: block; font-size: 11px; color: #f3dade; white-space: nowrap; }
+/* where we are in the spill: the words, then the same line as the time bar (white dot = now, yellow mark = oil lands) */
+.hover .when.when, .when { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: #fff; }
+.hover .line.line, .line { position: relative; height: 3px; margin: 7px 0 9px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
+.line i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #fff; } .line u, .line s { position: absolute; top: 50%; transform: translate(-50%, -50%); } .line u { width: 9px; height: 9px; border-radius: 50%; background: #fff; } .line s { width: 4px; height: 13px; border-radius: 1px; background: #ffb300; }
+
+/* two tabs: health and home, then the shore and water nearby */
+.tabs { display: flex; padding: 0 14px; background: #5d0a1a; } .oil + .tabs { border-top: 1px solid rgba(255, 255, 255, .12); }
+.tabs button { flex: 1; padding: 8px 4px 7px; border: 0; border-bottom: 3px solid transparent; background: none; color: #f3c9d0; font-weight: 600; } .tabs button[aria-selected=true] { color: #fff; border-color: #ffb300; } .tabs button:hover { color: #fff; }
+.nearHead { padding: 10px 14px 4px; font-weight: 600; } .nearHead small { display: block; font-weight: 400; font-size: 12px; color: #e9c9cf; }
+.near { list-style: none; margin: 0; padding: 0 14px; } .near li { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 9px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .13); } .near li:first-child { border-top: 0; }
+.nearIcon { flex: none; width: 28px; } .nearIcon svg { display: block; width: 28px; height: 24px; }
+.nearText { flex: 1; min-width: 0; } .nearText > b { display: block; font-size: 14px; line-height: 1.2; } .nearText em { display: block; font-style: normal; font-size: 12px; font-weight: 600; color: #ffb300; } .nearText p { margin: 2px 0 0; font-size: 12px; line-height: 1.35; color: #f3dade; }
+.nearNum { flex: none; width: 64px; text-align: right; } .nearNum b { display: block; font-size: 20px; line-height: 1.05; font-variant-numeric: tabular-nums; } .nearNum span { display: block; font-size: 11px; line-height: 1.3; color: #e9c9cf; }
+.near .i { margin-top: 2px; } .nearSrc { flex-basis: 100%; margin-top: 7px; padding: 8px 10px; border-radius: 6px; background: #341019; font-size: 12px; } .nearSrc img { height: 14px; vertical-align: -2px; margin-right: 4px; }
+.nearNote { margin: 0; padding: 4px 14px 8px; font-size: 12px; color: #e9c9cf; }
+.lotFacts { padding: 9px 14px 2px; border-top: 1px solid rgba(255, 255, 255, .25); } .lotFacts h4 { margin: 0 0 4px; font-size: 14px; } .lotFacts dl { margin: 0 0 5px; } .lotFacts dl div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; } .lotFacts dt { color: #e9c9cf; } .lotFacts dd { margin: 0; text-align: right; font-weight: 600; } .lotFacts small { font-size: 11px; color: #cfaeb4; }
+/* the sentences run under the number, the card's full width */
+.nearMore { grid-column: 2 / -1; flex: 1 0 100%; padding-left: 0; }
+.nearMore p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; }
+.nearMore small { display: block; margin-top: 2px; font-size: 11px; color: #cfaeb4; }
+.nearShow { display: inline-flex; align-items: center; gap: 6px; margin-top: 5px; padding: 3px 9px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; background: none; color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.nearShow i { width: 12px; height: 8px; border: 1.5px solid #5dffd2; border-radius: 2px; } .nearShow[aria-pressed='true'] { border-color: #5dffd2; background: rgba(93, 255, 210, .18); } .nearShow[aria-pressed='true'] i { background: #5dffd2; }
+.hFigs > div { flex: 1 1 0; min-width: 0; } .hFigs small { display: block; white-space: normal; line-height: 1.2; }

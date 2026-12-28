@@ -1,6 +1,7 @@
 // "What the oil reaches" in miles and acres, hour by hour: Washington State (Friends' /shoreline layers in San Juan County plus
 // the state's layers outside it), San Juan County on its own (a part of Washington's numbers) and B.C.'s open layers. One row per layer: the amount
 // reached so far in the middle of the ten runs, the lowest and highest run, and its growth over the whole scenario.
+import { after } from './elapsed.js'
 import { LegendTurndown } from '../components/panel/index.js'
 import { useChartTip } from '../components/ChartTip.jsx'
 import { FRIENDS_LOGO, FRIENDS_LOGO_SRCSET, FRIENDS_PAGE } from '../permits/habitat.js'
@@ -46,7 +47,7 @@ function Region({ region, sc, layers: every, h, onSeek }) {
   const all = rows.find((r) => r.id === region.all)
   return (
     <div className={styles.slRegion}>
-      <div className={styles.lead}>{region.logo && <img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="Friends of the San Juans" className={styles.logo} />}Reached in {region.place} by hour {h}</div>
+      <div className={styles.lead}>{region.logo && <img src={FRIENDS_LOGO} srcSet={FRIENDS_LOGO_SRCSET} alt="Friends of the San Juans" className={styles.logo} />}Reached in {region.place} by {after(h)}</div>
       {!rows.length && <div className={styles.factDim}>{region.none}</div>}
       {all && <Row r={{ ...all, name: 'Shoreline with oil on it' }} sc={sc} h={h} onSeek={onSeek} />}
       {region.sections.map(({ id, label, note }) => {
@@ -75,16 +76,16 @@ function Row({ r, sc, h, onSeek }) {
   const hourAt = (e) => { const b = e.currentTarget.getBoundingClientRect(); return Math.max(0, Math.min(maxH, Math.round(((e.clientX - b.left) / b.width) * maxH))) }
   const show = (e) => {
     const t = hourAt(e), a = amountAt(r.by, t)
-    tip({ head: `${r.name}, by hour ${t}`, rows: [
+    tip({ head: `${r.name}, by ${after(t)}`, rows: [
       { color, label: 'Best estimate', value: `${num(a.mid, r.unit)} ${unit} · ${Math.round((a.mid / r.total) * 100)}%`, on: true },
       { color: `${color}59`, label: 'Could be', value: `${num(a.lo, r.unit)} to ${num(a.hi, r.unit)} ${unit}` },
-    ], foot: `${r.what ? `${r.what} ` : ''}Out of ${num(r.total, r.unit)} ${unit} on our map · oil could get here as early as hour ${r.first}` }).onPointerMove?.(e)
+    ], foot: `${r.what ? `${r.what} ` : ''}Out of ${num(r.total, r.unit)} ${unit} on our map · oil could get here as early as ${after(r.first)}` }).onPointerMove?.(e)
   }
   return (
     <div className={styles.slRow}>
       <div className={styles.slHead}><span>{r.name}</span><span className={styles.slVal}><b>{num(now.mid, r.unit)}</b> of {num(r.total, r.unit)} {unit} ({couldBe(now, r.unit) ? `could be up to ${couldBe(now, r.unit)}` : `${Math.round((now.mid / r.total) * 100)}%`})</span></div>
       <svg className={styles.spark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-        aria-label={`${r.name}: ${num(now.mid, r.unit)} of ${num(r.total, r.unit)} ${unit} by hour ${h}, ${num(now.lo, r.unit)} to ${num(now.hi, r.unit)} at the lowest and highest`}
+        aria-label={`${r.name}: ${num(now.mid, r.unit)} of ${num(r.total, r.unit)} ${unit} by ${after(h)}, ${num(now.lo, r.unit)} to ${num(now.hi, r.unit)} at the lowest and highest`}
         onPointerEnter={show} onPointerMove={show} onPointerLeave={(e) => tip({}).onPointerLeave?.(e)} onClick={(e) => onSeek(hourAt(e))}>
         <rect width={W} height={H} fill="transparent" />
         <path d={path(3) + back()} fill={color} opacity="0.3" />

@@ -32,7 +32,7 @@ import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeS
 import { SEAFLOOR_HUE, seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, InfoLine, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
 import { PACIFIC_LINK_SOURCES, TMX_MODEL_URL, SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
-import { barrelsNear, cellsGeojson, coastGeojson, reachedGeojson } from './scenarioData.js'
+import { DATA, barrelsNear, GALLONS, cellsGeojson, coastGeojson, firstAshore, reachedGeojson, testsNear } from './scenarioData.js'
 import ShorelineImpacts from './ShorelineImpacts.jsx'
 import { plainIndex } from './plainWords.js'
 import { RESPONSE_MARKS, RECOVERY_NOTE } from './responseTimes.js'
@@ -40,14 +40,17 @@ import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
 import TimeBar, { speedGroup } from '../components/timebar/TimeBar.jsx'
 import { usePlayback } from '../components/timebar/usePlayback.js'
-import { circle, placeFrom, usePlaceCard } from './placePicker.js'
-import { FAR_OPACITY, NEAR, syncBands } from './landBands.js'
-import { addPropertyLayers, LOT_HITS, lotInfo, lotTip, syncProperty } from './propertyLayers.js'
-import { closeLot, openLot } from './propertyEffects.js'
+import { circle, placeFrom } from './placePicker.js'
+import MeasureControl, { lineToParam, paramToLine } from '../components/MeasureControl.jsx'
+import { lotTip, SPOT_NAME, usePlaceCard } from './placeCard.js'
+import { after, elapsed } from './elapsed.js'
+import { isLand, LIT_HITS, litAt, syncLit, useLitNow } from './habitatShapes.js'
+import { EDGE, FAR_EDGE, FAR_OPACITY, NEAR, syncBands } from './landBands.js'
+import { addPropertyLayers, LOT_HITS, syncProperty } from './propertyLayers.js'
 import { WA_PARCELS } from './waLots.js'
 import { BC_PARCELS } from './bcLots.js'
-import { addRouteLabels, addRouteLayers, ROUTE_COLOR, ROUTE_LAYERS, routeTip, syncRoute, terminalTip } from './tankerRoutes.js'
-import { OIL, OIL_MAP, ASHORE, SHADES_ON_DARK, SHADES_ON_LIGHT } from './shoreColors.js'
+import { addRouteLabels, addRouteLayers, PLANNED, ROUTE_COLOR, ROUTE_LAYERS, routeTip, syncRoute, terminalTip } from './tankerRoutes.js'
+import { OIL, OIL_MAP, OIL_STEPS, ASHORE, SHADES_ON_DARK, SHADES_ON_LIGHT } from './shoreColors.js'
 import styles from './SpillriskApp.module.css'
 
 installPopupSheet()
@@ -56,9 +59,6 @@ const ImpactDesigns = lazy(() => import('./impactDesigns/ImpactDesigns.jsx'))
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 // Scenario files: public/spillrisk-data/v2 on localhost; Vercel Blob in production (scripts/spillrisk/upload.mjs <stamp>).
-// A re-bake goes live by uploading under a new stamp and changing DATA_STAMP.
-const DATA_STAMP = '20261227'   // upload this stamp BEFORE pushing: the page cannot read the 20261106 files
-const DATA = import.meta.env.DEV ? '/spillrisk-data/v2/' : `https://fxj3imydg9misw9w.public.blob.vercel-storage.com/spillrisk/${DATA_STAMP}/`
 const DEFAULT_VIEW = { center: [-123.05, 48.5], zoom: 8.6 }
 const BASEMAPS = [
   { id: 'satellite', label: 'Satellite', style: 'mapbox://styles/mapbox/satellite-streets-v12' },
@@ -67,12 +67,13 @@ const BASEMAPS = [
   { id: 'outdoors', label: 'Outdoors', style: 'mapbox://styles/mapbox/outdoors-v12' },
 ]
 const basemapStyleFor = (id) => (BASEMAPS.find((b) => b.id === id) || BASEMAPS[0]).style
-const DEFAULT_POINT = 'haro'
+const DEFAULT_POINT = 'pl-arachne'   // the page opens on the Pacific Link route (Josh 2026-12-27)
+const TODAY_POINT = 'haro'           // first shown for today's routes; also what a link saved before then means when it names no spill
 const DEFAULT_WINDOW = 'winter-storm'
-// Oil ashore: any color = oiled; the shade = barrels in the ~550 m spot, under 10 up to 10,000+ (BARREL_STEPS).
+// Oil ashore: any color = oiled; the shade = gallons in the ~550 m spot, under 500 up to 500,000+ gallons (BARREL_STEPS).
 // Squares and outlines overlap, so see-through shades add up a little where they meet. More oil = deeper.
 const shadesFor = (basemap) => (basemap === 'light' || basemap === 'outdoors' ? SHADES_ON_LIGHT : SHADES_ON_DARK)
-const COAST_LABELS = ['<10', '10+', '100+', '1,000+', '10,000+']
+const COAST_LABELS = ['<500', '500+', '5,000+', '50,000+', '500,000+']
 const byBarrels = (h, shades) => ['case', ...[3, 2, 1, 0].flatMap((k) => [['<=', ['get', `t${k}`], h], shades[k + 1]]), shades[0]]
 const SPEEDS = [{ id: 1, label: '1×', ms: 700 }, { id: 2, label: '2×', ms: 350 }, { id: 4, label: '4×', ms: 160 }]
 // The icon bar and the panel rows share these
@@ -82,6 +83,7 @@ const ICONS = {
   coast: <><path d="M3 9c3-4 6-5 9-5s6 1 9 5" /><path d="M3 14c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" /><path d="M3 19c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" /></>,
   place: <><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></>,
   route: <><path d="M4 17C8 7 16 17 20 7" /><path d="M15.500 6.500L20 7l.5 4.500" /><path d="M3.500 12.500L4 17l4.500.5" /></>,
+  docks: <><path d="M3 20h18" /><path d="M4 20V9h7v11" /><path d="M4 13h7" /><path d="M14 20v-6h6v6" /><path d="M4 9c0-3 7-3 7 0" /></>,
   near: <><path d="M3 11l9-7 9 7" /><path d="M6 10v10h12V10" /><path d="M10 20v-6h4v6" /></>,
   seafloor: <><path d="M2 7c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.6 5-1.6" /><path d="M2 20l5-6 4 3 5-7 6 10" /></>,
 }
@@ -93,7 +95,8 @@ const GROUP_GROUPS = [
 function readUrlState() {
   const sp = new URLSearchParams(window.location.search)
   const num = (k) => { const v = sp.get(k); const n = v == null ? NaN : Number(v); return Number.isFinite(n) ? n : null }
-  return { bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'), p: sp.get('p'), w: sp.get('w'), v: sp.get('v'), h: num('h'), ones: sp.get('ones') === '1', near: sp.get('near') === '1', route: sp.get('route') !== '0', place: num('at') != null && num('on') != null ? { lat: num('at'), lng: num('on'), miles: [0.5, 2, 5].includes(num('r')) ? num('r') : 0.5, name: sp.get('pn') || 'The spot you picked' } : null, design: num('design') ?? 4 }   // the Scoreboard opens first (Josh 2026-12-27)
+  return { bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'), p: sp.get('p') || (['lat', 'h', 'w', 'v', 'at'].some((k) => sp.has(k)) ? TODAY_POINT : null), w: sp.get('w'), v: sp.get('v'), h: num('h'), ones: sp.get('ones') === '1', near: sp.get('near') !== '0', route: !['0', 'docks'].includes(sp.get('route')), docks: !['0', 'lane'].includes(sp.get('route')),   // route=0: neither, =docks or =lane: only that one
+     place: num('at') != null && num('on') != null ? { lat: num('at'), lng: num('on'), miles: [0.5, 2, 5].includes(num('r')) ? num('r') : 0.5, name: sp.get('pn') || 'The spot you picked' } : null, design: num('design') ?? 4 }   // the Scoreboard opens first (Josh 2026-12-27)
 }
 function writeUrlQuery(qs) {
   const url = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash
@@ -103,19 +106,16 @@ function writeUrlQuery(qs) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const fmt = (n) => n.toLocaleString('en-US')
 const pct = (x) => `${Math.round(x * 100)}%`
-// barrels, rounded to 2 significant figures (model output, not a measurement)
-const bbl = (x) => { if (x < 1) return '0'; const d = 10 ** Math.max(0, Math.floor(Math.log10(x)) - 1); return fmt(Math.round(x / d) * d) }
-// "2,500 barrels, the federal …" -> what follows the number
+// rounded to 2 significant figures (model output, not a measurement)
+const round2 = (x) => { if (x < 1) return '0'; const d = 10 ** Math.max(0, Math.floor(Math.log10(x)) - 1); return fmt(Math.round(x / d) * d) }
 const countUpTo = (sorted, h) => { let n = 0; for (const v of sorted) { if (v > h) break; n++ } return n }
-const barrels = (x) => (x >= 999500 ? `${+(x / 1e6).toFixed(1)} million` : bbl(x))
+const gallons = (bbl) => { const x = bbl * GALLONS; return x >= 999500 ? `${+(x / 1e6).toFixed(1)} million` : round2(x) }   // from the files' barrels
 // where the oil is: [name, share, color, short name]; parts too small to see are left out
 const budgetParts = (b) => [
   ['Floating', b.floating, OIL, 'floating'], ['On shore', b.ashore, ASHORE, 'on shore'], ['Turned to gas in the air', b.evaporated, '#94a3b8', 'in the air'],
   ['Mixed into the water', b.dispersed, '#38bdf8', 'mixed in water'], ['Drifted off our map', b.off_map, '#64748b', 'off our map'],
 ].filter((x) => x[1] >= 0.005)
 // Time is always time since the spill (Josh 2026-12-27): the real dates of the wind and currents read as a forecast. They are in the spill's (i).
-const daysIn = (h) => { const d = Math.floor(h / 24), r = h % 24; return h < 48 ? '' : `${d} days${r ? ` ${r} hour${r === 1 ? '' : 's'}` : ''}` }
-const alsoDays = (h) => (h < 48 ? '' : ` (${daysIn(h)})`)
 
 const setOf = (pt) => pt?.set || 'today'
 const EMPTY = { type: 'FeatureCollection', features: [] }
@@ -133,6 +133,7 @@ export default function SpillriskApp() {
   const photos = useMapPhotos(mapRef, { mapReady, basemap })
   const seafloor = useSeafloor(mapRef, { mapReady, photo: photos.photo })   // seafloor depth, shared by every site (lib/seafloor.js)
   const [mapView, setMapView] = useState(initialCamera)
+  const rulerRef = useRef(null), [ruler, setRuler] = useState(() => paramToLine(new URLSearchParams(window.location.search).get('ml')))
   const [index, setIndex] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [pointId, setPointId] = useState(initial.p || DEFAULT_POINT)
@@ -142,16 +143,15 @@ export default function SpillriskApp() {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [move, setMove] = useState(null)      // where the oil goes (any volume)
-  const [volData, setVolData] = useState(null)   // the barrels at the chosen volume
+  const [volData, setVolData] = useState(null)   // the gallons at the chosen volume
   const [design, setDesign] = useState(initial.design)   // null = the page as it is
   const [place, setPlace] = useState(initial.place)   // the visitor's own place { lat, lng, miles, name }
   const [navEdge, setNavEdge] = useState(null)        // right edge of the left panel or icon bar; the time bar and designs start there
   const searchRef = useRef(null), isMobile = useIsMobile()
   // the place question folds to its pin and stays folded on the next visit (Josh 2026-12-27)
   const [askSmall, setAskSmall] = useState(() => { try { return localStorage.getItem('ea-spill-ask') === 'small' } catch { return false } })
-  const foldAsk = (v) => { setAskSmall(v); if (v) setPicking(false); try { localStorage.setItem('ea-spill-ask', v ? 'small' : 'full') } catch { /* private window */ } }
-  const [picking, setPicking] = useState(false)       // the next click on the map picks it
-  const [show, setShow] = useState({ oil: true, coast: true, reached: true, ones: initial.ones, near: initial.near, lots: true, route: initial.route })   // ones: floating squares only one test reached
+  const foldAsk = (v) => { setAskSmall(v); try { localStorage.setItem('ea-spill-ask', v ? 'small' : 'full') } catch { /* private window */ } }
+  const [show, setShow] = useState({ oil: true, coast: true, reached: true, ones: initial.ones, near: initial.near, lots: true, route: initial.route, docks: initial.docks })   // ones: floating squares only one test reached
 
   useEffect(() => {
     fetch(DATA + 'scenarios.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json() })
@@ -206,7 +206,7 @@ export default function SpillriskApp() {
     map.on('moveend', () => { const c = map.getCenter(); setMapView({ lat: c.lat, lng: c.lng, zoom: map.getZoom() }) })
     map.on('style.load', () => { addLayers(map); setMapReady(true); syncRef.current?.() })
     map.on('click', (e) => clickRef.current?.(e))
-    const off = installHoverTip(map, { layers: ['sr-points', 'sr-coast', 'sr-oil', 'sr-reached', ...ROUTE_LAYERS, ...LOT_HITS], html: (f, at) => hoverRef.current?.(f, at) || null })
+    const off = installHoverTip(map, { layers: ['sr-points', 'sr-coast', 'sr-oil', 'sr-reached', ...ROUTE_LAYERS, ...LOT_HITS, ...LIT_HITS], html: (f, at) => hoverRef.current?.(f, at) || null })
     return () => { off(); map.remove(); mapRef.current = null; setMapReady(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -216,11 +216,11 @@ export default function SpillriskApp() {
     // tolerance 0: by default Mapbox drops shapes this small when zoomed out (oil ashore vanished below zoom 8)
     for (const id of ['sr-reached', 'sr-oil', 'sr-coast', 'sr-points', 'sr-place']) map.addSource(id, { type: 'geojson', data: EMPTY, tolerance: 0 })
     addRouteLayers(map)
-    map.addLayer({ id: 'sr-reached', type: 'fill', source: 'sr-reached', paint: { 'fill-color': OIL_MAP, 'fill-opacity': 0.2 } })
+    map.addLayer({ id: 'sr-reached', type: 'fill', source: 'sr-reached', paint: { 'fill-antialias': false, 'fill-color': OIL_MAP, 'fill-opacity': 0.2 } })
     // share of runs → opacity of one hue: less likely (1–3 of 10) faint, possible (4–6), likely (7+) deep
-    map.addLayer({ id: 'sr-oil', type: 'fill', source: 'sr-oil', paint: {
+    map.addLayer({ id: 'sr-oil', type: 'fill', source: 'sr-oil', paint: { 'fill-antialias': false,
       'fill-color': OIL_MAP,
-      'fill-opacity': ['step', ['/', ['get', 'k'], ['get', 'n']], 0.42, 0.34, 0.68, 0.67, 0.92],
+      'fill-opacity': ['step', ['/', ['get', 'k'], ['get', 'n']], OIL_STEPS[0], 0.34, OIL_STEPS[1], 0.67, OIL_STEPS[2]],
     } })
     // oil ashore, all runs, cumulative; the hour moves its filter and shades (sync). The outline keeps ~140 m squares visible zoomed out.
     map.addLayer({ id: 'sr-coast', type: 'fill', source: 'sr-coast', layout: { 'fill-sort-key': ['get', 'top'] }, paint: { 'fill-color': ASHORE, 'fill-antialias': false, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 1, 15, 0.45] } })   // see-through up close, so homes show
@@ -240,12 +240,12 @@ export default function SpillriskApp() {
   const sync = () => {
     const map = mapRef.current
     if (!map || !map.getSource('sr-oil') || !index) return
-    map.getSource('sr-points').setData({ type: 'FeatureCollection', features: (show.route ? shownPoints : []).map((pt, i) => ({
+    map.getSource('sr-points').setData({ type: 'FeatureCollection', features: (show.route || show.docks ? shownPoints : []).map((pt, i) => ({
       type: 'Feature', properties: { id: pt.id, n: pt.letter || i + 1, name: pt.name, sel: pt.id === pointId, td: pt.ships || 0, vol: (pt.volumes || [pt.volume]).map((v) => index.volumes?.[v]?.short).filter(Boolean).join(' or ') },
       geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] } })) })
     map.getSource('sr-place').setData(circle(place))
     const set = point && setOf(point), pale = basemap === 'light' || basemap === 'outdoors', rs = map.getSource('sr-route')
-    if (routeRef.current.rs !== rs || routeRef.current.set !== set || routeRef.current.pale !== pale || routeRef.current.arrows !== show.route) { routeRef.current = { rs, set, pale, arrows: show.route }; syncRoute(map, show.route ? set : null, pale) }
+    if (routeRef.current.rs !== rs || routeRef.current.set !== set || routeRef.current.pale !== pale || routeRef.current.lane !== show.route || routeRef.current.docks !== show.docks) { routeRef.current = { rs, set, pale, lane: show.route, docks: show.docks }; syncRoute(map, set, pale, { lane: show.route, docks: show.docks }) }
     map.getSource('sr-oil').setData(sc && show.oil ? cellsGeojson(sc, h, show.ones ? 1 : 2) : EMPTY)
     // everywhere it goes is loaded once per scenario; the hour only moves the filter
     const rch = map.getSource('sr-reached'), want = show.oil && show.reached ? sc : null   // its checkbox sits inside the "Oil in the water" row
@@ -258,52 +258,53 @@ export default function SpillriskApp() {
       map.setPaintProperty(id, `${kind}-color`, byBarrels(h, shadesFor(basemap)))
     }
     syncProperty(map, show.lots, pale)
-    syncBands(map, { url: sc && `${DATA}${sc.id}--bands.png`, bands: sc?.bands, h, on: show.near })
+    syncBands(map, { url: sc && `${DATA}${sc.id}--bands.png`, bands: sc?.bands, h, on: show.near, pale, dim: !!lit && !isLand(lit) })
+    syncLit(map, lit, pale)
     // zoomed out, outlines of neighboring squares pile up; thin the see-through shades so they stay faint
     map.setPaintProperty('sr-coast-line', 'line-opacity', ['interpolate', ['linear'], ['zoom'], 8, byBarrels(h, [0.2, 0.35, 1, 1, 1]), 11, 1])
   }
   const routeRef = useRef({})
+  const routeLit = show.route || show.docks
   const reachedRef = useRef({})
   const coastRef = useRef({})
+  const lit = useLitNow()   // the habitat that is open, drawn on the map
   const syncRef = useRef(null)
   syncRef.current = sync
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (mapReady) sync() }, [mapReady, index, sc, h, show, pointId, basemap, place])
+  useEffect(() => { if (mapReady) sync() }, [mapReady, index, sc, h, show, pointId, basemap, place, lit])
 
-  usePlaceCard({ mapRef, mapReady, place, setPlace, sc, onSeek: (v) => { setHour(v); setPlaying(false) }, esc, barrels, alsoDays })
-  useEffect(() => {
-    if (!picking || !mapRef.current) return
-    const c = mapRef.current.getCanvas(), was = c.style.cursor, key = (e) => { if (e.key === 'Escape') setPicking(false) }
-    c.style.cursor = 'crosshair'; window.addEventListener('keydown', key)
-    return () => { c.style.cursor = was; window.removeEventListener('keydown', key) }
-  }, [picking])
+  usePlaceCard({ mapRef, mapReady, place, setPlace, sc, h, onSeek: (v) => { setHour(v); setPlaying(false) }, esc, gallons })
 
   clickRef.current = (e) => {
-    if (picking) { setPicking(false); setPlace((p) => ({ lat: e.lngLat.lat, lng: e.lngLat.lng, miles: p?.miles || 0.5, name: 'The spot you picked' })); return }
+    if (rulerRef.current?.isArmed()) return
     const f = mapRef.current.queryRenderedFeatures(e.point, { layers: ['sr-points'] })[0]
     if (f) { pickPoint(f.properties.id); return }
-    const lot = sc && show.lots && mapRef.current.getLayer('sr-walots-hit') && mapRef.current.queryRenderedFeatures(e.point, { layers: LOT_HITS })[0]
-    if (lot?.properties.apn) openLot(mapRef.current, { p: lot.properties, ...lotInfo(lot.properties), lngLat: e.lngLat, sc, esc, styles, alsoDays })
+    if (sc) setPlace({ lat: e.lngLat.lat, lng: e.lngLat.lng, miles: 0.5, name: SPOT_NAME })   // one click anywhere opens the card (Josh 2026-12-27: too many clicks)
   }
-  useEffect(() => closeLot, [sc, show.lots])   // its hours belong to one spill
   hoverRef.current = (feats, at) => {
+    if (rulerRef.current?.isArmed()) return null
     const pt = feats.find((f) => f.layer.id === 'sr-points')
     if (pt) return `<div class="${styles.tip}"><b>${pt.properties.n}. ${esc(pt.properties.name)}</b><div>${esc(pt.properties.vol)} spilled</div>${pt.properties.td ? `<div>${fmt(pt.properties.td)} large tankers passed here in 2025</div>` : ''}<div class="${styles.dim}">Click to see this spill</div></div>`
     const term = terminalTip(feats, esc, styles)
     if (term) return term
+    const at1 = lit && litAt(feats), named = at1 ? `<div class="${styles.tip}"><b>${esc(at1[0])}</b>${at1[1] ? `<div>${esc(at1[1])}</div>` : ''}</div>` : ''
     const oil = feats.find((f) => f.layer.id === 'sr-oil')
     const cst = sc && feats.find((f) => f.layer.id === 'sr-coast')
-    const cstN = cst ? countUpTo(sc.coast.first[cst.properties.n], h) : 0
-    const range = (r) => (!r || !r.hi ? '' : `<div><b>Could be ${r.lo === r.hi ? fmt(r.hi) : `${fmt(r.lo)} to ${fmt(r.hi)}`} barrels</b> on shore around this spot so far</div><div>Best estimate: ${fmt(r.b)} barrels</div>`)
-    const when = `hour ${h}${alsoDays(h)}`
-    // a property goes first: its card also says when oil gets close (waterfront homes sit inside the oil squares)
-    const lot = lotTip(feats, at, sc, esc, styles, cst ? `<div>Oil reached this spot in ${cstN} of our ${sc.members} tests so far</div>` : '')
+    const when = after(h)
+    // Oil on shore: our best estimate leads, everything that qualifies it follows in very small text (Josh 2026-12-27).
+    const ashore = (where) => {
+      const r = barrelsNear(sc, cst.properties.n, h), got = r?.b >= 1, { tests, first } = testsNear(sc, cst.properties.n, h)
+      return { lead: got ? `About ${gallons(r.b)} gallons` : 'Probably no oil here yet', where: got ? `on shore around ${where} by ${when}` : `by ${when}`,
+        fine: `<div class="${styles.fine}">Our best estimate. ${r?.hi >= 1 && r.lo !== r.hi ? `Could be ${got ? `${gallons(r.lo)} to ${gallons(r.hi)}` : `up to ${gallons(r.hi)} gallons`}. ` : ''}Oil got here in ${tests} of our ${sc.members} tests, as early as ${after(first)}.</div>` }
+    }
+    // a property goes first (waterfront homes sit inside the oil squares)
+    const lot = lotTip(feats, at, sc, h, esc)
     if (lot) return lot
-    if (cst) return `<div class="${styles.tip}"><b>Oil reached this shore in ${cstN} of our ${sc.members} tests</b><div>by ${when}</div>${range(barrelsNear(sc, cst.properties.n, h))}<div class="${styles.dim}">Could get here as early as hour ${cst.properties.f1}${alsoDays(cst.properties.f1)}</div></div>`
-    if (oil) return `<div class="${styles.tip}"><b>Oil floated here in ${oil.properties.k} of our ${oil.properties.n} tests</b><div>at ${when}</div></div>`
+    if (cst) { const { lead, where, fine } = ashore('this spot'); return `${named}<div class="${styles.tip}"><b class="${styles.tipLead}">${lead}</b><div>${where}</div>${fine}</div>` }
+    if (oil) return `${named}<div class="${styles.tip}"><b>Oil floated here in ${oil.properties.k} of our ${oil.properties.n} tests</b><div>at ${when}</div></div>`
     const rch = feats.find((f) => f.layer.id === 'sr-reached')
-    if (rch) return `<div class="${styles.tip}"><b>Floating oil has been here</b><div>${show.ones ? 'Could get here as early as' : 'First here in 2 or more tests at'} hour ${rch.properties.fh}${alsoDays(rch.properties.fh)}</div></div>`
-    return routeTip(feats, styles)
+    if (rch) return `${named}<div class="${styles.tip}"><b>Floating oil has been here</b><div>${show.ones ? 'Could get here as early as' : 'First here in 2 or more tests'} ${after(rch.properties.fh)}</div></div>`
+    return named || routeTip(feats, styles)
   }
 
   // Fly to a newly picked point
@@ -331,19 +332,20 @@ export default function SpillriskApp() {
     writePhoto(sp, photos.photo)
     writeSeafloor(sp, seafloor)
     if (mapView) { sp.set('lat', mapView.lat.toFixed(4)); sp.set('lng', mapView.lng.toFixed(4)); sp.set('z', mapView.zoom.toFixed(1)) }
-    if (pointId !== DEFAULT_POINT) sp.set('p', pointId)
+    sp.set('p', pointId)   // always named, so a link keeps its spill if the opening one changes
     if (win && win.id !== windowsOf(point)[0].id) sp.set('w', win.id)
     if (point?.volumes && volKey !== point.volumes[0]) sp.set('v', volKey)
     if (h) sp.set('h', String(h))
+    if (ruler) sp.set('ml', lineToParam(ruler))
     if (place) { sp.set('at', place.lat.toFixed(5)); sp.set('on', place.lng.toFixed(5)); sp.set('r', String(place.miles)); sp.set('pn', place.name) }
     if (show.ones) sp.set('ones', '1')
-    if (show.near) sp.set('near', '1')
-    if (!show.route) sp.set('route', '0')
+    if (!show.near) sp.set('near', '0')   // on unless turned off (Josh 2026-12-27)
+    if (!show.route || !show.docks) sp.set('route', show.route ? 'lane' : show.docks ? 'docks' : '0')
     if (design) sp.set('design', String(design))
     writeUrlQuery(sp.toString())
     if (mapReady && !playing) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, pointId, win?.id, volKey, h, mapReady, playing, design, place, show.ones, show.near, show.route])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, pointId, win?.id, volKey, h, mapReady, playing, design, place, ruler, show.ones, show.near, show.route, show.docks])
 
   useEffect(() => {
     const prev = document.title
@@ -384,33 +386,29 @@ export default function SpillriskApp() {
       <div className={styles.searchWrap} ref={searchRef}><MapSearch className={q.searchBox}>
         <GeoSearch placeholder="Search a place in the Salish Sea…"
           proximity={() => { const c = mapRef.current?.getCenter(); return c ? { lng: c.lng, lat: c.lat } : undefined }}
-          onSelect={(r) => { setPicking(false); setPlace(placeFrom(r)); flyToSearchResult(mapRef.current, r) }} />
+          onSelect={(r) => { setPlace(placeFrom(r)); flyToSearchResult(mapRef.current, r) }} />
       </MapSearch></div>
       {/* Always on the map (Josh 2026-12-27): it was too easy to miss in the left panel */}
-      {sc && askSmall && !picking && (
+      {sc && askSmall && (
         <button type="button" className={`${styles.ask} ${styles.askMin}`} aria-label="Would oil reach a place you love? Open" title="Would oil reach a place you love?" onClick={() => foldAsk(false)}>
           <svg className={styles.askIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS.place}</svg>
         </button>
       )}
-      {sc && (!askSmall || picking) && (
-        <section className={picking ? styles.askOn : styles.ask} style={{ '--ask-right': `${{ 2: 552, 3: 552, 4: 390, 5: 390 }[design] || 84}px` }} aria-label="Would oil reach a place you love?">
+      {sc && !askSmall && (
+        <section className={styles.ask} style={{ '--ask-right': `${{ 2: 552, 3: 552, 4: 390, 5: 390 }[design] || 84}px` }} aria-label="Would oil reach a place you love?">
           <svg className={styles.askIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS.place}</svg>
-          {/* on a phone the words are the button; the other choices show once it is tapped */}
-          <button type="button" className={styles.askText} onClick={() => setPicking(true)}>
-            <b>{picking ? `Now ${isMobile ? 'tap' : 'click'} any shore on the map` : place ? place.name : 'Would oil reach a place you love?'}</b>
-            <span>{picking ? 'We will tell you when oil could get there.' : isMobile ? (place ? 'Drag the pin, or tap here to pick another place.' : 'Tap here to pick a beach, bay or island.') : place ? 'Drag the pin to move it, or pick another place.' : 'Pick a beach, bay or island to see when oil could get there.'}</span>
-          </button>
-          <span className={styles.askBtns}>
-            {!picking && <button type="button" onClick={() => setPicking(true)}>Click on the map</button>}
-            <button type="button" onClick={openSearch}>Search by name</button>
-            {picking ? <button type="button" onClick={() => setPicking(false)}>Cancel</button> : place && <button type="button" onClick={() => setPlace(null)}>Clear</button>}
+          <span className={styles.askText}>
+            <b>Would oil reach a place you love?</b>
+            <span>{place ? 'Drag the pin, or ' : ''}{place ? (isMobile ? 'tap' : 'click') : isMobile ? 'Tap' : 'Click'} any home, beach or island on the map.</span>
           </span>
+          <span className={styles.askBtns}><button type="button" onClick={openSearch}>Search by name</button></span>
           <button type="button" className={styles.askFold} aria-label="Shrink to a pin" title="Shrink to a pin" onClick={() => foldAsk(true)}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </section>
       )}
       <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={`${q.basemapMenu} ea-below-clip ${styles.overPanels}`} />
+      <MeasureControl {...{ mapRef, mapReady }} toolRef={rulerRef} initialLine={ruler} onLine={setRuler} className={styles.ruler} />
       <div className={styles.credits}><ImageryLine photos={photos} mapRef={mapRef} raise={-4} /></div>
 
       {ImpactDesigns && design && <Suspense fallback={null}><ImpactDesigns {...{ design, setDesign, index, sc, h, maxH, point }} nearOn={show.near} onNear={() => setShow((s) => ({ ...s, near: !s.near }))} map={mapRef.current}
@@ -419,19 +417,19 @@ export default function SpillriskApp() {
       {/* Time bar: play the scenario hour by hour; response milestones marked on the track */}
       {sc && (
         <TimeBar dense className={styles.timebarPos} glide={glide}
-          label={`Hour ${h}`} sub={`since the spill${alsoDays(h)}`}
+          label={elapsed(h)} sub="after the spill"
           playing={playing} onToggle={() => { if (h >= maxH) setHour(0); setPlaying((v) => !v) }}
           onStep={(dir, big) => { setPlaying(false); setHour(Math.max(0, Math.min(maxH, h + dir * (big ? 6 : 1)))) }} stepTitle="one hour"
           min={0} max={maxH} step={1} value={h} onSeek={(v) => { setHour(v); setPlaying(false) }}
           ticks={maxH > 96
-            ? Array.from({ length: Math.floor(maxH / 72) + 1 }, (_, k) => ({ pct: ((k * 72) / maxH) * 100, label: k ? `Day ${k * 3}` : '0' }))
-            : Array.from({ length: Math.floor(maxH / 24) + 1 }, (_, k) => ({ pct: ((k * 24) / maxH) * 100, label: k ? `Hour ${k * 24}` : '0' }))}
-          formatHover={(v) => `Hour ${Math.round(v)}`}
+            ? Array.from({ length: Math.floor(maxH / 72) + 1 }, (_, k) => ({ pct: ((k * 72) / maxH) * 100, label: k ? elapsed(k * 72) : '0' }))
+            : Array.from({ length: Math.floor(maxH / 24) + 1 }, (_, k) => ({ pct: ((k * 24) / maxH) * 100, label: k ? elapsed(k * 24) : '0' }))}
+          formatHover={(v) => elapsed(Math.round(v))}
           markers={marks.map((m) => ({ pct: (m.h / maxH) * 100, past: h >= m.h, color: m.kind === 'rule' ? '#38bdf8' : '#f87171',
-            title: `Hour ${m.h}: ${m.label} (${m.src})`, onClick: () => { setHour(m.h); setPlaying(false) } }))}
+            title: `${elapsed(m.h)}: ${m.label} (${m.src})`, onClick: () => { setHour(m.h); setPlaying(false) } }))}
           note={lastMark
-            ? <><span className={lastMark.kind === 'rule' ? styles.kRule : styles.kRecord}>{lastMark.kind === 'rule' ? 'By hour' : 'In a real spill, by hour'} {lastMark.h}:</span> {lastMark.label}</>
-            : <><span className={styles.kNone}>No cleanup gear has to be here yet.</span>{nextMark ? <> The first is due by hour {nextMark.h}.</> : null}</>}
+            ? <><span className={lastMark.kind === 'rule' ? styles.kRule : styles.kRecord}>{lastMark.kind === 'rule' ? 'Within' : 'In a real spill, after'} {elapsed(lastMark.h)}:</span> {lastMark.label}</>
+            : <><span className={styles.kNone}>No cleanup gear has to be here yet.</span>{nextMark ? <> The first is due within {elapsed(nextMark.h)}.</> : null}</>}
           groups={[speedGroup(speed, setSpeed)]}
         />
       )}
@@ -443,6 +441,7 @@ export default function SpillriskApp() {
           { id: 'coast', name: 'Oil on shore', icon: ICONS.coast, hue: ASHORE, on: show.coast, onClick: () => setShow((s) => ({ ...s, coast: !s.coast })) },
           { id: 'near', name: 'Land near the oil', icon: ICONS.near, hue: NEAR, on: show.near, onClick: () => setShow((s) => ({ ...s, near: !s.near })) },
           { id: 'route', name: 'Tanker route', icon: ICONS.route, hue: ROUTE_COLOR, on: show.route, onClick: () => setShow((s) => ({ ...s, route: !s.route })) },
+          { id: 'docks', name: 'Docks and terminals', icon: ICONS.docks, hue: PLANNED, on: show.docks, onClick: () => setShow((s) => ({ ...s, docks: !s.docks })) },
           ...(seafloor.available ? [{ id: 'seafloor', name: 'Seafloor depth', icon: ICONS.seafloor, hue: SEAFLOOR_HUE, on: !!seafloor.on, onClick: seafloor.toggle }] : []),
         ]}>
         <div className={`${p.panelBody} ${styles.navBody}`}>
@@ -454,20 +453,28 @@ export default function SpillriskApp() {
               {hasSets && (
                 <div className={styles.pick}>
                   {['pacific-link', 'today'].map((s) => (
-                    <button key={s} type="button" aria-pressed={setOf(point) === s && show.route} className={setOf(point) === s && show.route ? styles.routeOn : p.chip}
-                      title={setOf(point) === s && show.route ? 'Click to take this route off the map' : 'Show this route on the map'}
+                    <button key={s} type="button" aria-pressed={setOf(point) === s && routeLit} className={setOf(point) === s && routeLit ? styles.routeOn : p.chip}
+                      title={setOf(point) === s && routeLit ? 'Click to take this route off the map' : 'Show this route on the map'}
                       onClick={() => {   // a lit route turns off, like any layer (Josh 2026-12-27); the spill stays
-                        if (setOf(point) === s) return setShow((x) => ({ ...x, route: !x.route }))
-                        setShow((x) => ({ ...x, route: true }))
-                        pickPoint(s === 'today' ? DEFAULT_POINT : index.points.find((x) => setOf(x) === s).id)
+                        if (setOf(point) === s) return setShow((x) => ({ ...x, route: !routeLit, docks: !routeLit }))
+                        if (!routeLit) setShow((x) => ({ ...x, route: true, docks: true }))
+                        pickPoint(s === 'today' ? TODAY_POINT : DEFAULT_POINT)
                       }}>{index.sets?.[s]?.label || s}</button>
+                  ))}
+                </div>
+              )}
+              {hasSets && (
+                <div className={styles.parts} role="group" aria-label="Show on the map">
+                  {[['route', 'Tanker route', ROUTE_COLOR], ['docks', 'Docks and terminals', PLANNED]].map(([k, name, hue]) => (
+                    <button key={k} type="button" aria-pressed={show[k]} className={show[k] ? styles.partOn : styles.part} style={{ '--part': hue }} title={`${show[k] ? 'Hide' : 'Show'} ${name}`}
+                      onClick={() => setShow((x) => ({ ...x, [k]: !x[k] }))}><DockIcon size={14}>{ICONS[k]}</DockIcon>{name}</button>
                   ))}
                 </div>
               )}
               {/* Only the choices show; what they mean and every source sit behind the (i) (Josh 2026-12-26: too many words) */}
               <InfoLine about="About this spill" info={vol && win && <>
                 <p><strong>Where:</strong> {point.src ? <>accident spot {point.letter} in {ext(point.url, point.src)}.</> : <>{ext(MARINECADASTRE_URL, `${fmt(point.ships)} large tankers`)} passed here in 2025.</>}</p>
-                <p><strong>How much:</strong> {vol.short}, {vol.what} ({ext(vol.url, vol.src)}).{point.src && <> It {ext(TMX_MODEL_URL, 'leaks out over 13 hours')}.</>}</p>
+                <p><strong>How much:</strong> {vol.short} (that is {vol.barrels}), {vol.what} ({ext(vol.url, vol.src)}).{point.src && <> It {ext(TMX_MODEL_URL, 'leaks out over 13 hours')}.</>}</p>
                 <p><strong>What kind:</strong> {ext(oil.url, oil.name)}, {oil.what}.</p>
                 <p><strong>Weather:</strong> real wind and currents from {win.label.split(': ')[1].replace('15 days', 'the 15 days starting').replace('starting from', 'starting')}. This is not a forecast. It {win.hours ? 'starts with' : 'is'} {ext(win.buoy_url, season(win.id) === 'summer' ? '3 days of normal summer wind' : 'the windiest 3 days of winter')}. It uses {ext(SSCOFS_ARCHIVE_URL, 'NOAA’s best picture of the currents')} on those days.</p>
               </>}>
@@ -478,7 +485,7 @@ export default function SpillriskApp() {
               {point?.volumes && (
                 <div className={styles.pick}>
                   {point.volumes.map((v) => (
-                    <button key={v} type="button" className={v === volKey ? p.chipOn : p.chip} onClick={() => setVolumeId(v)} title={`${index.volumes[v].short}, ${index.volumes[v].what}`}>{v === 'vlcc' ? 'Full tanker: 2.2 million' : index.volumes[v].short}</button>
+                    <button key={v} type="button" className={v === volKey ? p.chipOn : p.chip} onClick={() => setVolumeId(v)} title={`${index.volumes[v].short}, ${index.volumes[v].what}`}>{v === 'vlcc' ? 'Full tanker: 92.4 million' : index.volumes[v].short}</button>
                   ))}
                 </div>
               )}
@@ -496,13 +503,13 @@ export default function SpillriskApp() {
           {sc && (
             <div className={p.section}>
               <div className={styles.stats}>
-                <div><b>{shore.first_min == null ? 'Never' : shore.first_min === shore.first_max ? `Hour ${shore.first_min}` : `Hour ${shore.first_min}–${shore.first_max}`}</b><span>oil first reaches shore{shore.members_reaching < sc.members ? ` (in ${shore.members_reaching} of ${sc.members} tests)` : ''}</span></div>
-                <div title={mostHi > 0 ? `Could be ${barrels(mostLo * sc.amount_bbl)} to ${barrels(mostHi * sc.amount_bbl)}` : undefined}><b>{barrels(mostAshore * sc.amount_bbl)}</b><span>most barrels on shore so far</span></div>
+                <div><b>{shore.first_min == null ? 'Never' : firstAshore(sc) == null ? 'Might not' : elapsed(firstAshore(sc))}</b><span>{firstAshore(sc) == null ? 'reach any shore' : 'for oil to first reach shore'}</span>{shore.first_min != null && (shore.first_min !== shore.first_max || shore.members_reaching < sc.members) && <small>could be {shore.first_min === shore.first_max ? elapsed(shore.first_min) : `${shore.first_max < 48 ? shore.first_min : elapsed(shore.first_min)} to ${elapsed(shore.first_max)}`}{shore.members_reaching < sc.members ? `, in ${shore.members_reaching} of ${sc.members} tests` : ''}</small>}</div>
+                <div><b>{gallons(mostAshore * sc.amount_bbl)}</b><span>most gallons on shore so far</span>{mostHi > 0 && <small>could be {gallons(mostLo * sc.amount_bbl).replace(mostLo * sc.amount_bbl * GALLONS >= 999500 ? ' million' : '', '')} to {gallons(mostHi * sc.amount_bbl)}</small>}</div>
               </div>
               {bud && (
                 <InfoLine about="How we worked this out" info={<>
-                  <p><strong>At hour {h}:</strong> {budgetParts(bud).map(([label, x]) => `${barrels(x * sc.amount_bbl)} barrels ${label.toLowerCase()}`).join(', ')}.</p>
-                  {mostHi > 0 && <p><strong>Most on shore at one time so far:</strong> could be {barrels(mostLo * sc.amount_bbl)} to {barrels(mostHi * sc.amount_bbl)} barrels.</p>}
+                  <p><strong>{after(h)}:</strong> {budgetParts(bud).map(([label, x]) => `${gallons(x * sc.amount_bbl)} gallons ${label.toLowerCase()}`).join(', ')}.</p>
+                  {mostHi > 0 && <p><strong>Most on shore at one time so far:</strong> could be {gallons(mostLo * sc.amount_bbl)} to {gallons(mostHi * sc.amount_bbl)} gallons.</p>}
                   <p>No one can know the exact wind and currents. So we tested this spill {sc.members} times and changed them a little each time. The numbers you see are our best estimate: the middle result. “Could be” gives the lowest and highest.</p>
                   <p>EarthAtlas ran these tests with {ext(PYGNOME_URL, 'NOAA’s oil spill model')}. NOAA did not run or check them. They show what happens if no one cleans up the oil.</p>
                 </>}>
@@ -515,18 +522,18 @@ export default function SpillriskApp() {
 
           {sc && (
             <div className={p.section}>
-              <DatasetRow look="lit" storageKey="spillrisk.oil" name="Oil in the water" icon={<DockIcon size={16}>{ICONS.oil}</DockIcon>} hue={OIL} on={show.oil} onToggle={() => setShow((s) => ({ ...s, oil: !s.oil }))}
-                legend={<LegendSwatchRow swatch={<span className={styles.ramp}><span style={{ background: OIL_MAP, opacity: 0.5 }} /><span style={{ background: OIL_MAP, opacity: 0.75 }} /><span style={{ background: OIL_MAP, opacity: 0.85 }} /></span>}>Chance of oil here: low, medium, high</LegendSwatchRow>}
+              <DatasetRow look="lit" storageKey="spillrisk.oil" name="Oil in the water" icon={<span style={{ display: 'inline-flex', color: show.oil ? '#fff' : undefined }}><DockIcon size={16}>{ICONS.oil}</DockIcon></span>} hue={OIL} on={show.oil} onToggle={() => setShow((s) => ({ ...s, oil: !s.oil }))}
+                legend={<LegendSwatchRow swatch={<span className={styles.ramp}>{OIL_STEPS.map((o) => <span key={o} style={{ background: `color-mix(in srgb, ${OIL_MAP} ${o * 100}%, #1e536b)` }} />)}</span>}>Chance of oil here: low, medium, high</LegendSwatchRow>}
                 controls={<><label className={styles.check}><input type="checkbox" checked={show.ones} onChange={() => setShow((s) => ({ ...s, ones: !s.ones }))} /> Also show spots only 1 of our 10 tests reached</label><label className={styles.check}><input type="checkbox" checked={show.reached} onChange={() => setShow((s) => ({ ...s, reached: !s.reached }))} /> Also show, faintly, everywhere it has been</label></>}
-                info={<>Each square is about 1,800 feet wide. Its color shows the chance that oil is floating there at this hour. We tested the spill ten times, each with slightly different wind and currents. Low means oil was there in 2 or 3 tests, medium means 4 to 6, and high means 7 or more. Spots only 1 test reached are hidden unless you turn them on. The miles, acres and barrels still count all 10 tests. {ext(PYGNOME_URL, 'NOAA PyGNOME')}</>} />
+                info={<>Each square is about 1,800 feet wide. Its color shows the chance that oil is floating there at this hour. We tested the spill ten times, each with slightly different wind and currents. Low means oil was there in 2 or 3 tests, medium means 4 to 6, and high means 7 or more. Spots only 1 test reached are hidden unless you turn them on. The miles, acres and gallons still count all 10 tests. {ext(PYGNOME_URL, 'NOAA PyGNOME')}</>} />
               <DatasetRow look="lit" storageKey="spillrisk.coast" name="Oil on shore" icon={<DockIcon size={16}>{ICONS.coast}</DockIcon>} hue={ASHORE} on={show.coast} onToggle={() => setShow((s) => ({ ...s, coast: !s.coast }))}
                 legend={<div className={styles.shades}>
                   {shadesFor(basemap).map((c, i) => <span key={c}><i style={{ background: c }} />{COAST_LABELS[i]}</span>)}
-                  <em>barrels around each spot</em>
+                  <em>gallons around each spot</em>
                 </div>}
-                info={<>Red marks every shore that oil reached in at least one of our ten tests. Once a shore has oil, it stays red. The shade shows how many barrels landed around that spot, in an area about 1,800 feet wide. Point at a spot to see more. Please don’t add spots together. Waves can lift oil off one shore and drop it on another, so the same barrel can count twice. Our tests set no limit on how much oil a shore can hold. {ext(PYGNOME_URL, 'NOAA PyGNOME')}</>} />
+                info={<>Red marks every shore that oil reached in at least one of our ten tests. Once a shore has oil, it stays red. The shade shows how many gallons landed around that spot, in an area about 1,800 feet wide. Point at a spot to see more. Please don’t add spots together. Waves can lift oil off one shore and drop it on another, so the same oil can count twice. Our tests set no limit on how much oil a shore can hold. {ext(PYGNOME_URL, 'NOAA PyGNOME')}</>} />
               <DatasetRow look="lit" storageKey="spillrisk.near" name="Land near the oil" icon={<DockIcon size={16}>{ICONS.near}</DockIcon>} hue={NEAR} on={show.near} onToggle={() => setShow((s) => ({ ...s, near: !s.near }))}
-                legend={<LegendSwatchRow swatch={<span className={styles.ramp}><span style={{ background: NEAR }} /><span style={{ background: NEAR, opacity: FAR_OPACITY }} /></span>}>Within 0.7 miles, within 2.6 miles</LegendSwatchRow>}
+                legend={<LegendSwatchRow swatch={<span className={styles.zones}><span style={{ '--edge': EDGE, '--fill': NEAR }} /><span style={{ '--edge': FAR_EDGE, '--fill': `color-mix(in srgb, ${NEAR} ${FAR_OPACITY * 100}%, transparent)` }} /></span>}>Within 0.7 miles, within 2.6 miles</LegendSwatchRow>}
                 controls={<label className={styles.check}><input type="checkbox" checked={show.lots} onChange={() => setShow((s) => ({ ...s, lots: !s.lots }))} /> Show lots, buildings and house numbers up close</label>}
                 info={<>The mustard color marks land close to a shore with oil on it, in at least half of our ten tests. After a 2007 tanker spill in South Korea, {ext('https://pmc.ncbi.nlm.nih.gov/articles/PMC3780322/', 'people living closest got sick most')}. Being near does not mean a place is harmed. Lots: {ext('https://gis.sanjuancountywa.gov/arcgis/rest/services', 'San Juan County')}, {ext(WA_PARCELS, 'Washington State')}, {ext(BC_PARCELS, 'British Columbia')}. British Columbia’s open lot map has no addresses or values.</>} />
             </div>
@@ -543,10 +550,10 @@ export default function SpillriskApp() {
 
           {sc && !design && (
             <div className={p.section}>
-              <div className={styles.lead}>Other places oil could reach by hour {h} <span className={styles.dim}>(likely = in 7 or more of our 10 tests)</span></div>
+              <div className={styles.lead}>Other places oil could reach by {after(h)} <span className={styles.dim}>(likely = in 7 or more of our 10 tests)</span></div>
               {reachedGroups.length === 0 && <div className={styles.factDim}>{sc.impacts.length
                 ? 'No protected areas or places at-risk animals need so far.'
-                : `In all ${maxH} hours, this oil reaches no U.S. protected areas or places at-risk animals need. This list does not cover British Columbia.`}</div>}
+                : `In all ${elapsed(maxH)}, this oil reaches no U.S. protected areas or places at-risk animals need. This list does not cover British Columbia.`}</div>}
               {GROUP_GROUPS.map(({ layer, label }) => {
                 const gs = reachedGroups.filter((g) => g.layer === layer)
                 if (!gs.length) return null
@@ -555,7 +562,7 @@ export default function SpillriskApp() {
                     {gs.map((g) => (
                       <div key={g.group} className={styles.imp}>
                         <div><b>{g.group === 'Data not available' ? 'Protected area with no name on file' : g.group}</b>{layer === 'padus' ? '' : `: ${fmt(g.n)} ${g.n === 1 ? 'place' : 'places'}`}{g.nl ? <span className={styles.likely}> · {fmt(g.nl)} likely</span> : null}</div>
-                        <div className={styles.factDim}>Could be reached as early as hour {g.first[0]} · {ext(g.url, g.src)}</div>
+                        <div className={styles.factDim}>Could be reached as early as {after(g.first[0])} · {ext(g.url, g.src)}</div>
                       </div>
                     ))}
                   </LegendTurndown>
@@ -567,10 +574,10 @@ export default function SpillriskApp() {
           {marks.length > 0 && (
             <div className={p.section}>
               <LegendTurndown storageKey="spillrisk.response" label={`How soon would help come? (${marks.length})`}>
-                <div className={styles.factDim}>Hours are counted from when someone <i>reports</i> the spill. <span className={styles.kRule}>Blue</span>: the longest that Washington and U.S. rules let ship owners plan to take. <span className={styles.kRecord}>Red</span>: how long it took in real Salish Sea spills.</div>
+                <div className={styles.factDim}>Time is counted from when someone <i>reports</i> the spill. <span className={styles.kRule}>Blue</span>: the longest that Washington and U.S. rules let ship owners plan to take. <span className={styles.kRecord}>Red</span>: how long it took in real Salish Sea spills.</div>
                 {marks.map((m) => (
                   <div key={m.id} className={styles.imp}>
-                    <div><button type="button" className={m.kind === 'rule' ? styles.markLink : styles.markLinkRec} onClick={() => { setHour(m.h); setPlaying(false) }}>Hour {m.h}</button> {m.label}</div>
+                    <div><button type="button" className={m.kind === 'rule' ? styles.markLink : styles.markLinkRec} onClick={() => { setHour(m.h); setPlaying(false) }}>{elapsed(m.h)}</button> {m.label}</div>
                     <div className={styles.factDim}>{m.detail} {ext(m.url, m.src)}</div>
                   </div>
                 ))}
@@ -594,11 +601,11 @@ export default function SpillriskApp() {
 function BudgetBar({ bud, amount, h }) {
   const tip = useChartTip()
   const parts = budgetParts(bud)
-  const rows = (on) => parts.map(([label, x, color]) => ({ color, label, value: `${pct(x)} · ${barrels(x * amount)} barrels`, on: label === on }))
+  const rows = (on) => parts.map(([label, x, color]) => ({ color, label, value: `${pct(x)} · ${gallons(x * amount)} gallons`, on: label === on }))
   return (
     <div className={styles.budget}>
       {parts.map(([label, x, color]) => (
-        <span key={label} style={{ width: pct(x), background: color }} {...tip({ head: `Where the oil is, hour ${h}`, rows: rows(label), foot: `of ${fmt(amount)} barrels spilled (best estimate)` })} />
+        <span key={label} style={{ width: pct(x), background: color }} {...tip({ head: `Where the oil is, ${after(h)}`, rows: rows(label), foot: `of ${gallons(amount)} gallons spilled (best estimate)` })} />
       ))}
     </div>
   )

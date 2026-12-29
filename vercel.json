@@ -575,6 +575,10 @@
       "schedule": "45 * * * *"
     },
     {
+      "path": "/api/cron/gh-dispatch?wf=floods",
+      "schedule": "12 * * * *"
+    },
+    {
       "path": "/api/cron/gh-dispatch?wf=watchdog",
       "schedule": "23 * * * *"
     }

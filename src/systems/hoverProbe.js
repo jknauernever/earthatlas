@@ -35,6 +35,7 @@ function fromPopupEvent(def, ev) {
 // Probed in the order they're drawn, topmost first, so the thing you can see
 // is the thing you get.
 const PROBES = [
+  { inst: 'floods', on: 'floods', probe: (i, x, y) => i.hoverAt?.(x, y) }, // gauges, drawn water, warning areas
   {
     inst: 'storms',
     on: 'storms',

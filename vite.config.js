@@ -428,6 +428,24 @@ function stormsProxyPlugin() {
   }
 }
 
+// Dev middleware: serve /api/flood-gauges by running the Edge handler itself, like /api/storms.
+function floodGaugesProxyPlugin() {
+  return {
+    name: 'flood-gauges-proxy',
+    configureServer(server) {
+      server.middlewares.use('/api/flood-gauges', async (req, res) => {
+        res.setHeader('content-type', 'application/json')
+        try {
+          const { default: handler } = await server.ssrLoadModule('/api/flood-gauges.js')
+          const out = await handler(new Request(`https://localhost/api/flood-gauges${req.url.replace(/^\//, '')}`))
+          res.statusCode = out.status
+          res.end(await out.text())
+        } catch (err) { res.statusCode = 502; res.end(JSON.stringify({ error: String(err).slice(0, 200) })) }
+      })
+    },
+  }
+}
+
 // Dev middleware for the endpoints that range-read a local bake and so cannot
 // be mirrored by a fetch: Climate TRACE facility MVT + per-source detail, the
 // precipitation raster pyramids (GSMaP, MRMS), /shiptraffic's vessel tracks, /ships' tracks, /risks' flood scenarios and parcel boundaries,
@@ -970,6 +988,7 @@ export default defineConfig(({ mode }) => {
     hmsSmokeProxyPlugin(),
     inciwebProxyPlugin(),
     stormsProxyPlugin(),
+    floodGaugesProxyPlugin(),
     traceTilesPlugin(),
     nationalDevPlugin(),
     fireHistoryProxyPlugin(),

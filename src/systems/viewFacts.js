@@ -15,6 +15,7 @@
  */
 
 import { getGlobeGeometry } from './globeGeom.js'
+import { amount, floodLevel, floodSnap, levelAt } from './floodsData.js'
 
 const SAMPLE_COLS = 22
 const SAMPLE_ROWS = 14
@@ -193,6 +194,23 @@ function quakeFacts(def, payload, map, w, h, tolDeg) {
   }
 }
 
+// River flooding at the moment on the time bar, for the gauges in view.
+function floodFacts(def, field, map, w, h, tolDeg) {
+  const t = floodSnap.get().t ?? field.end
+  const now = field.gauges.map((g) => ({ g, v: levelAt(g, t, field.t0, field.hours) })).map((x) => ({ ...x, l: floodLevel(x.g, x.v) })).filter((x) => x.l > 0)
+  const inView = now.filter((x) => eventVisible(map, x.g, w, h, tolDeg))
+  const n = (l) => inView.filter((x) => x.l === l).length
+  return {
+    id: def.id, name: def.name, in_view: inView.length, us_total: now.length,
+    major: n(3), moderate: n(2), minor: n(1),
+    time_shown_utc: `${new Date(t).toISOString().slice(0, 16)}Z`, is_newest_data: t >= field.end - 1,
+    highest: inView.sort((a, b) => b.l - a.l || (b.v - b.g.th[0]) - (a.v - a.g.th[0])).slice(0, 4).map((x) => ({
+      river: x.g.river, place: `${x.g.name}, ${x.g.st}`, above_flood_level_by: amount(x.v - x.g.th[0], x.g.u), category: ['', 'minor', 'moderate', 'major'][x.l],
+    })),
+    flood_note: 'US river gauges at or above their official flood level at time_shown_utc. Coverage is the United States only: say nothing about flooding elsewhere. Counts are gauges, and one river can have several. The cause is not in these facts: do not guess what weather was behind it. Do not predict what rivers will do next.',
+  }
+}
+
 // Climate TRACE facilities: summarized by the overlay from exactly what it
 // drew (see TraceFacilitiesOverlay.summarize) — the facilities visible at this
 // zoom, valued in the month on the time bar.
@@ -314,6 +332,7 @@ export function buildViewFacts(map, activeLayers) {
     if (def.kind === 'vector') f = vectorFacts(def, payload, samples)
     else if (def.kind === 'scalar') f = scalarFacts(def, payload, samples, c)
     else if (def.id === 'quakes') f = quakeFacts(def, payload, map, w, h, tolDeg)
+    else if (def.id === 'floods') f = floodFacts(def, payload, map, w, h, tolDeg)
     else if (def.id === 'hotspots') f = hotspotFacts(def, payload, map, w, h, tolDeg)
     else if (def.id === 'emissions') f = emissionsFacts(def, payload)
     else if (def.kind === 'raster') f = { id: def.id, name: def.name, note: 'satellite vegetation-loss alerts from the past 30 days are overlaid; no aggregate statistics available client-side' }

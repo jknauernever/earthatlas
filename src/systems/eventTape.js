@@ -15,12 +15,15 @@ export class EventTape {
     dayLabel = true,
     kindLabel = null,
     steadyLabel = null,
+    // A feed that is baked, not live (Flooding), ends at its newest data, and past a few hours says "Latest", not "Now".
+    endMs = null,
+    liveBadge = false,
   } = {}) {
-    this._labels = { frameKind, dayLabel, kindLabel, steadyLabel }
+    this._labels = { frameKind, dayLabel, kindLabel, steadyLabel, liveBadge }
     const step = stepH * 3.6e6
     // The last frame is NOW itself (not a rounded tick), so "Now" means the
     // past 24 h rather than a partial UTC day that may have just begun.
-    const end = Date.now()
+    const end = endMs ?? Date.now()
     const start = end - windowDays * 8.64e7
     this.step_ms = step
     this.index = { step_ms: step }
@@ -45,7 +48,7 @@ export class EventTape {
   /** Per-frame caveat resolver, e.g. "so far today" on a partial day. */
   setNoteFor(fn) { this._noteFor = fn || null }
   metaAt(t = this.t) {
-    const { frameKind, dayLabel, kindLabel, steadyLabel } = this._labels
+    const { frameKind, dayLabel, kindLabel, steadyLabel, liveBadge } = this._labels
     const note = this._noteFor ? this._noteFor(t) : null
     return {
       valid_ms: t,
@@ -58,6 +61,7 @@ export class EventTape {
       dayLabel,
       ...(kindLabel ? { kindLabel } : {}),
       ...(steadyLabel ? { steadyLabel } : {}),
+      ...(liveBadge ? { liveBadge } : {}),
       ...(note ? { note } : {}),
     }
   }

@@ -4,6 +4,7 @@
 #   1. opens (or adds to) one issue per data workflow whose recent runs failed, assigned to Josh (GitHub emails him),
 #      and closes it with a note when that workflow's latest run succeeds again;
 #   2. opens an issue when published data goes stale (GFW tracks, the /ships changelog numbers);
+#      Hourly data (river flooding) is timed in hours: a flood map that has quietly stopped is worse than none;
 #   3. opens an issue when the aisstream recorder stops (live snapshot 20+ minutes old), closed when it records again.
 #      Also one when its disk is 70 %+ full. The fast path (restart + phone alert within 10 min) is api/cron/aisstream-guard.js.
 # Issues carry the label "data-alert" so Claude sessions can list them too: gh issue list --label data-alert
@@ -245,6 +246,30 @@ jobs:
                       gh('issue', 'edit', str(iss['number']), '--remove-assignee' if cause or pause else '--add-assignee', ASSIGNEE)
               else:
                   resolve(title, f'Fresh again: {what} {day}.')
+
+          # 2b. Hourly data, timed in hours. river levels: every hour (floods-bake.yml), so 4 hours = several runs missed.
+          for name, url, max_h, wf in [
+              ('river flooding (/inmotion)', 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/floods.json', 4, 'floods-bake.yml'),
+          ]:
+              title = f'Data stale: {name}'
+              cause = failing_alerts.get(wf)
+              try:
+                  made = dt.datetime.fromtimestamp(get(url)['fetched_ms'] / 1000, dt.timezone.utc)
+              except Exception as e:
+                  alert(title, [f'Could not read {url}: {e}'], f'read-error-{now.date()}')
+                  continue
+              hours = (now - made).total_seconds() / 3600
+              if hours > max_h:
+                  lines = [f'Last updated **{made:%Y-%m-%d %H:%M} UTC** ({hours:.0f} hours ago; alert after {max_h}). Visitors see river levels up to that time.', url,
+                           f'Check the runs of {wf}: `gh run list --workflow {wf}`. If there are none, Vercel is not starting it (api/cron/gh-dispatch?wf=floods).']
+                  if cause:
+                      lines.append(f'Caused by the open failure alert #{cause} ({wf}); that issue is where Josh gets told.')
+                  alert(title, lines, f'stale-{made:%Y-%m-%dT%H}', assign=not cause)
+                  iss = open_issue(title)
+                  if iss:
+                      gh('issue', 'edit', str(iss['number']), '--remove-assignee' if cause else '--add-assignee', ASSIGNEE)
+              else:
+                  resolve(title, f'Fresh again: updated {made:%Y-%m-%d %H:%M} UTC.')
 
           # 3. The aisstream recorder (Fly.io app earthatlas-aisstream, scripts/ships/aisstream): it rewrites the live snapshot
           #    every 60 s. Stale for 20+ minutes = not recording (machine down, aisstream outage, or uploads failing).

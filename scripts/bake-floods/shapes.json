@@ -1,0 +1,4 @@
+{
+  "about": "Gauges whose flooded area /inmotion draws. shapes.py prepares each one from NOAA's foot-by-foot flood map library.",
+  "gauges": ["LNCP1", "MNVN4", "BKWN4"]
+}

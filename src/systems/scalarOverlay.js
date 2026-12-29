@@ -450,6 +450,7 @@ export class ScalarOverlayLayer {
   _clear() {
     this._ctx.setTransform(1, 0, 0, 1, 0, 0)
     this._ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    this.canvas.dispatchEvent(new Event('wash'))
   }
 
   // ── Globe mode: mercator image draped by Mapbox ─────────────────────────
@@ -545,6 +546,7 @@ export class ScalarOverlayLayer {
     this._w = w
     this._h = h
     this._paintedAt = Date.now()
+    canvas.dispatchEvent(new Event('wash'))   // for washLayer.js, which reads the canvas at the map's next frame
     this._repaintWhenDecoded()
 
     const geo = getGlobeGeometry(map, w, h)

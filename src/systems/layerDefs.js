@@ -15,6 +15,9 @@ import { loadSystemsJson, systemsAssetBase } from './windField.js'
 import { traceCardShell, traceCardBody, displayName } from './traceCard.js'
 import { loadTraceIndex, peekTraceDetail, loadTraceDetail, traceMixHtml, traceMixFacts, measureInfo, MEASURE_SUFFIX, AIR_CAVEAT_SHORT, MonthTape, SECTOR_STYLE, sectorStyle, seriesChartSvg, subsectorWord, tonnesWord, monthWord, CONFIDENCE_WORDS, TRACE_URL, TRACE_RELEASE } from './traceData.js'
 import { stageColor, stageWord, CAT_COLORS, TYPE_WORDS, WW_MEANING, windWord, whenLabel } from './stormsOverlay.js'
+import { EventTape } from './eventTape.js'
+import { loadFloods, floodPopup } from './floodsData.js'
+import FloodLegend from './FloodLegend.jsx'
 import { FUNGI_MEASURES, DEFAULT_FUNGI, FUNGI_COVERAGE, SPUN_URL, loadFungiField, fungiPopup } from './fungiData.js'
 
 // Per-layer  +  (24×24 monoline, stroke=currentColor) come from
@@ -448,6 +451,38 @@ export const LAYERS = [
         meta: `10 m wind · model run ${fmtRun(meta.run_ms)}`,
       }
     },
+  },
+  {
+    // US river flooding: a week of every gauge that flooded, the official warning areas, and NOAA's foot-by-foot flood shapes
+    // for a few gauges. Data: scripts/bake-floods; words and numbers: floodsData.js; map: floodsOverlay.js.
+    id: 'floods',
+    hue: '#2fb4ff',
+    iconSvg: '<path d="M3 11 12 4l9 7"></path><path d="M6 9.5V14"></path><path d="M18 9.5V14"></path><path d="M2 17c2 0 2-1.5 4-1.5S8 17 10 17s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"></path><path d="M2 21c2 0 2-1.5 4-1.5S8 21 10 21s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"></path>',
+    group: 'water',
+    kind: 'events',
+    param: 'fl',
+    defaultOn: false,
+    name: 'Flooding',
+    sub: 'US rivers, past 7 days',
+    sourceName: 'NOAA',
+    sourceUrl: 'https://water.noaa.gov/',
+    sourceAlso: [{ name: 'Iowa State (warning archive)', url: 'https://mesonet.agron.iastate.edu/' }],
+    load: loadFloods,
+    stamp: (meta) => `${meta.count} US river gauges in flood`,
+    // One pass: a flood is a story that ends at the newest reading.
+    timeline: {
+      windowDays: 7, rateHoursPerSec: 8, maxPasses: 1,
+      makeTape: (f) => new EventTape(f.events, {
+        stepH: 3, windowDays: 6.9, endMs: f.end, liveBadge: Date.now() - f.end > 3 * 3.6e6,
+        frameKind: 'river gauge readings', dayLabel: false, kindLabel: 'river levels at this time', steadyLabel: 'river levels, hour by hour',
+      }),
+    },
+    LegendView: FloodLegend,
+    legendNote:
+      'Colored dots are river gauges at or above the flood level set for that spot. A yellow triangle means the river has passed the "action" level, NOAA\'s sign that flooding may be close. Zoom in to see NOAA\'s other gauges: green is below flood level. Where NOAA has not set a flood level, the color shows how far the river is above its own normal, the middle reading of the past 30 days, in equal steps: green is under 50% above, yellow 50 to 100%, orange 100 to 150%, red 150 to 200%, and purple 200% or more. That is not a flood rating. Brown is NOAA\'s low water, and gray means no recent reading. The other colors are NOAA\'s own. The small bar beside a gauge covers the last 10 feet below flood level: full means flooding. Red outlined areas are official flood warnings, shown for the hours they were in force. The blue water is a NOAA estimate for the river level at that moment, not a photo, and it includes the normal river. NOAA maps it foot by foot; we glide between those maps. Below its lowest map, we widen the river from its normal width (USGS outline), so that part is our estimate. A river is highlighted only once it passes its action level. A small triangle beside a gauge means NOAA forecasts flooding there next, or worse flooding than now, in the color of the flooding expected. The dotted line along a river is the edge of NOAA\'s map at that forecast peak, in the color of the flooding expected. Where no flooding is forecast, it is the edge at flood level, in the color of the gauge. We have these shapes for about half of the rivers that flooded this week, because NOAA has not mapped the others foot by foot. A few gauges are left out because their readings and flood levels do not match.',
+    explain:
+      'Watch a week of flooding move across the country. A dot appears when a river climbs over its flood level, grows and changes color as the water gets higher, and shrinks away as it drains. Rain falls first; rivers often crest a day or more later, and later still downstream.',
+    popupEvent: floodPopup,
   },
   {
     id: 'currents',

@@ -43,6 +43,7 @@ import { formatAiText } from './aiFormat.js'
 import { EventPingLayer } from './eventPings.js'
 import { FireEventsOverlay, fireEventName } from './fireEventsOverlay.js'
 import { StormsOverlay } from './stormsOverlay.js'
+import { FloodsOverlay } from './floodsOverlay.js'
 import { TraceFacilitiesOverlay } from './traceFacilitiesOverlay.js'
 import MeasurePicker from './MeasurePicker.jsx'
 import FungiPicker from './FungiPicker.jsx'
@@ -272,6 +273,11 @@ function factChip(f) {
     return f.in_view
       ? `${f.name}: ${f.in_view} in view · biggest M${f.max_magnitude}`
       : `${f.name}: none in view (${f.global_count} worldwide this month)`
+  }
+  if (f.id === 'floods') {
+    return f.in_view
+      ? `${f.name}: ${f.in_view} gauges in flood in view · ${f.major} major, ${f.moderate} moderate, ${f.minor} minor`
+      : `${f.name}: no gauges in flood in view (${f.us_total} in the US)`
   }
   if (f.id === 'hotspots') {
     return `${f.name}: ${f.detections_in_view.toLocaleString()} detections in view` +
@@ -912,7 +918,8 @@ export default function SystemsApp() {
       const sectionHtml = (p) => {
         // `ai` carries the full technical facts for the narrator even when
         // the visible text is plain-language.
-        aiItems.push({ what: p.head, value: `${p.big} (${p.alt})`, detail: p.ai || p.meta })
+        // noAi: the numbers stand alone (Flooding: the narrator invented the rain behind a flood and when it crested).
+        if (!p.noAi) aiItems.push({ what: p.head, value: `${p.big} (${p.alt})`, detail: p.ai || p.meta })
         // A layer-built card (traceCard.js — escapes all upstream text itself)
         // replaces the standard head/big/meta layout and widens the popup.
         if (p.cardHtml) { wideCard = true; return `<div class="${styles.popupSection}">${p.cardHtml}</div>` }
@@ -1011,7 +1018,7 @@ export default function SystemsApp() {
           // Second argument lets an event layer say something that depends on
           // what ELSE is on — Storms uses it to reconcile its advisory wind
           // with the Wind layer's model wind when both are showing.
-          if (ev) sections.push(sectionHtml(def.popupEvent(ev, { layerOn: stateRef.current.layerOn })))
+          if (ev) sections.push(sectionHtml(def.popupEvent(def.id === 'floods' ? { ...ev, click: true } : ev, { layerOn: stateRef.current.layerOn })))
           continue
         }
         // Analyst-drawn smoke plumes ride the smoke layer: a click inside one
@@ -1233,7 +1240,7 @@ export default function SystemsApp() {
           // Facility cards carry their own sourced "why it matters here"; the
           // narrator kept inventing specifics there (cargo types, rail links),
           // so they get no AI paragraph. Other layers keep theirs.
-          (wideCard ? '' : `<div class="${styles.popupAnalysis}" data-sys-ai>Adding context…</div>`) + '</div>',
+          (wideCard || !aiItems.length ? '' : `<div class="${styles.popupAnalysis}" data-sys-ai>Adding context…</div>`) + '</div>',
         )
         .addTo(map)
       if (wideCard) popupRef.current.getElement()?.querySelector(`.${styles.popup}`)?.style.setProperty('width', 'min(460px, calc(100vw - 24px))')
@@ -1311,7 +1318,7 @@ export default function SystemsApp() {
       // (by anyone) share one cached generation. Failure just removes the
       // pending line — the deterministic facts above it stand alone.
       const popup = popupRef.current
-      if (wideCard) return // no narration for facility cards (see setHTML above)
+      if (wideCard || !aiItems.length) return // no narration for facility cards (see setHTML above) or numbers-only sections
       const reqId = ++popupAiReqRef.current
       // Ground the location for the narrator: hemisphere-lettered coordinates
       // (models misread signed decimals — 4.6°E once became "near Ullapool",
@@ -1476,6 +1483,16 @@ export default function SystemsApp() {
         }
       }
       inst[def.id]?.setVisible(!!layerOn[def.id])
+    }
+
+    // Flooding is made HERE, not in its own effect further down: the time bar below is only built for a layer that already
+    // has an instance, and nothing would run this effect again. Rebuilt after the refresh poller destroys it (dataEpoch).
+    if (layerOn.floods && layerStatus.floods === 'ok' && !inst.floods) {
+      try {
+        inst.floods = new FloodsOverlay(map, fieldsRef.current.floods, canvasEls.current.scalar)
+      } catch (err) {
+        console.error('[systems] floods overlay init failed:', err)
+      }
     }
 
     // Raster overlays (vegetation loss, clouds, rain): live inside the map
@@ -2323,6 +2340,21 @@ export default function SystemsApp() {
     // reload brings it back. The main instance effect already lists it.
   }, [mapReady, layerOn, layerStatus, dataEpoch])
 
+  // ─── Flooding: US river gauges, warning areas and drawn water, in the map's own layers (floodsOverlay.js). It follows
+  // whichever replay owns the time bar, so rain or quakes on the same bar never leave the rivers behind at another moment.
+  // The instance itself is made in the lifecycle effect above, which needs it to build the time bar.
+  useEffect(() => {
+    const on = !!layerOn.floods
+    const inst = instancesRef.current
+    inst.floods?.setVisible(on)
+    const owner = replay || eventReplay || fireReplay
+    if (!on || !inst.floods) return undefined
+    if (!owner) { inst.floods.setTime(null); return undefined }
+    const follow = (c) => { const f = instancesRef.current.floods; if (!f) return; f.setTime(c.atLive ? null : c.t); if (c.layerId === 'floods') f.pace(c) }
+    follow(owner)
+    return owner.subscribe(follow)
+  }, [mapReady, layerOn, layerStatus, dataEpoch, replay, eventReplay, fireReplay])
+
   // ─── Emission sources: Climate TRACE facilities, own canvas overlay over
   // our PMTiles (see traceFacilitiesOverlay.js). `nearest()` feeds the
   // generic events click path; the monthly tape is wired by the timeline
@@ -2797,7 +2829,7 @@ export default function SystemsApp() {
   const getClipMap = useCallback(() => mapRef.current, [])
   const clipBeforeRecord = useCallback(() => popupRef.current?.remove(), [])
   const getClipOverlays = useCallback(
-    () => OVERLAY_KEYS.map((k) => canvasEls.current[k]).filter(Boolean),
+    () => OVERLAY_KEYS.map((k) => canvasEls.current[k]).filter((c) => c && !c.dataset.inMap),   // inMap: the map itself draws it (washLayer.js)
     [],
   )
   const getClipBrand = useCallback(() => {
@@ -3163,7 +3195,7 @@ export default function SystemsApp() {
       {/* Basemap picker */}
       <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
       {/* Lifted above the replay transport bar while it shows (it spans the bottom centre, over the line's spot). */}
-      <ImageryLine photos={photos} mapRef={mapRef} className={(replay || eventReplay || fireReplay) ? styles.imageryLineAboveBar : ''} />
+      <ImageryLine photos={photos} mapRef={mapRef} />
 
       {/* Share this view — link + per-view social card */}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
@@ -3299,6 +3331,7 @@ export default function SystemsApp() {
                       )}
                     </div>
                   )}
+                  {status === 'ok' && def.LegendView && <def.LegendView />}
                   {status === 'ok' && def.legendRows && (
                     <div className={styles.legendRows}>
                       {def.legendRows.map((row) => (
@@ -3321,7 +3354,7 @@ export default function SystemsApp() {
                   )}
                 </>
               )
-              const hasLegend = status === 'ok' && !!(lens.legend || def.legendRows)
+              const hasLegend = status === 'ok' && !!(lens.legend || def.legendRows || def.LegendView)
               return (
                 <DatasetRow
                   key={def.id}

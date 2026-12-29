@@ -1,0 +1,63 @@
+# Hourly river flooding for /inmotion's Flooding layer: the past 7 days of US river levels, NOAA forecast peaks and flood
+# warnings, plus a flood map for each newly flooding river (scripts/bake-floods).
+#
+# Started every hour by Vercel (api/cron/gh-dispatch?wf=floods), because GitHub's own schedule skips many runs; the schedule
+# below is the fallback. No secrets beyond CRON_SECRET: files go up with one-file passes from api/cron/floods-upload-token.js.
+#
+# An ordinary run makes about 10 requests to NOAA and Iowa State and takes a minute or two. Once a day it reads every gauge's
+# week again (about 300 requests). A new river costs about 11 requests, once; the first two or three runs prepare the most.
+# The week is published before the river maps are worked on, so slow maps never hold up river levels.
+#
+# "dry_run" does everything except upload.
+name: floods-bake
+
+on:
+  schedule:
+    - cron: '12 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Do everything except upload
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: floods-bake
+  cancel-in-progress: false
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLOODS_DIR: ${{ github.workspace }}/floods-out
+      FLOODS_TOKEN_URL: https://earthatlas.org/api/cron/floods-upload-token
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Last published files
+        run: node scripts/bake-floods/publish.mjs pull
+      - name: This week's river levels, forecasts and warnings
+        run: node scripts/bake-floods/bake.mjs
+      - name: Publish the week
+        run: node scripts/bake-floods/publish.mjs week
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/bake-floods/requirements.txt
+      - run: pip install --quiet -r scripts/bake-floods/requirements.txt
+      - name: Flood maps for new rivers
+        run: python scripts/bake-floods/shapes.py --week --limit 60
+      - name: Publish new flood maps
+        run: node scripts/bake-floods/publish.mjs shapes
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}

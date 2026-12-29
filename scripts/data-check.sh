@@ -133,6 +133,15 @@ for name, url, key, limit in (
     except Exception as e:
         problems.append(f'{name}: could not read {url} ({e})')
 
+url = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/floods.json'   # hourly, so timed in hours
+try:
+    hours = (now.timestamp() - fetch(url)['fetched_ms'] / 1000) / 3600
+    fresh.append(f'River flooding (/inmotion) updated {hours:.1f} hours ago')
+    if hours > 4:
+        problems.append(f'STALE: river flooding (/inmotion) {hours:.0f} hours (limit 4)')
+except Exception as e:
+    problems.append(f'River flooding (/inmotion): could not read {url} ({e})')
+
 # Services: does the site answer, and what do the providers' public status feeds say
 UA = {'User-Agent': 'data-check'}
 def get(url, timeout=20):

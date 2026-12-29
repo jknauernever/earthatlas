@@ -78,16 +78,21 @@ export function clipSupport() {
 // H.264 level must cover 1080p30 (level 4.0); prefer High profile, walk down.
 const AVC_LADDER = ['avc1.640028', 'avc1.4d4028', 'avc1.42e028']
 
-async function pickAvcCodec() {
+async function pickAvcCodec(width, height) {
   for (const codec of AVC_LADDER) {
     try {
       const { supported } = await VideoEncoder.isConfigSupported({
-        codec, width: OUT_W, height: OUT_H, bitrate: BITRATE, framerate: FPS,
+        codec, width, height, bitrate: BITRATE, framerate: FPS,
       })
       if (supported) return codec
     } catch { /* try the next profile */ }
   }
   return null
+}
+
+/** The video's frame: a tall screen recorded with its windows makes a tall video; everything else is 1080p wide. */
+export function videoSize(canvas, withWindows) {
+  return withWindows && canvas.clientHeight > canvas.clientWidth * 1.15 ? { width: OUT_H, height: OUT_W, footer: 104 } : { width: OUT_W, height: OUT_H }
 }
 
 export class ClipRecorder {
@@ -104,10 +109,17 @@ export class ClipRecorder {
    *                 logoUrl:   a partner logo burned into the top-left corner; ClipStudio sets it from the
    *                            host's brand (lib/brand.js). "Powered by EarthAtlas" is always drawn top-right.
    *   onProgress  — (elapsedSec, totalSec, phase 'record'|'finish') => void
-   *   width, height — the frame size. Video is always 1920×1080; only capturePhoto() passes others.
+   *   windows     — () => the page's windows over the map (clipDomLayer's findWindows). When given, the WHOLE map area
+   *                 is fitted into the frame with every window and popup on it, and the credits sit in a strip below
+   *                 the picture (`footer` px tall) so they cover nothing. Without it: the center of the map, cropped.
+   *   popups      — false leaves popups out (the "Map only" choice)
+   *   width, height — the frame size. Video is 1920×1080, or 1080×1920 for a tall screen recorded with its windows.
    */
-  constructor({ basemap, overlays, getBrand, onProgress, width = OUT_W, height = OUT_H }) {
+  constructor({ basemap, overlays, getBrand, onProgress, width = OUT_W, height = OUT_H, windows = null, popups = true, footer = 64 }) {
     this._src = basemap
+    this._windows = windows
+    this._popups = popups
+    this._footer = windows ? footer : 0
     this._overlays = overlays || []
     this._getBrand = getBrand
     this._onProgress = onProgress || (() => {})
@@ -129,7 +141,7 @@ export class ClipRecorder {
     this._brand = this._getBrand()
     this._qr = await makeQrCanvas(this._brand.shareUrl)
     this._logo = await loadLogo(this._brand.logoUrl)
-    this._dom = this._src.container ? createDomLayer(this._src.container(), this._src.domSelector) : null
+    this._dom = this._src.container ? createDomLayer(this._src.container(), this._src.domSelector, { windows: this._windows, popups: this._popups }) : null
     this._liveFrames = Math.round(seconds * FPS)
     this._seconds = seconds
     this._frame = 0
@@ -142,7 +154,7 @@ export class ClipRecorder {
       this._resolve = resolve
       this._reject = reject
       this._interval = 1000 / FPS
-      this._next = performance.now()
+      this._next = this._began = performance.now()
       // Composite inside the basemap's paint callback (buffer readable there);
       // the rAF pump guarantees paints keep coming while the camera is idle.
       this._offFrame = this._src.onFrame(() => this._tick())
@@ -188,8 +200,11 @@ export class ClipRecorder {
     if (this._encoder && this._encoder.encodeQueueSize > 10) return
 
     this._composite()
-    this._emitFrame()
-    this._frame++
+    // The video runs at the speed things happened: on a slow computer a picture is held for the frames that were
+    // missed, so a 15 second take is always 15 seconds long.
+    const due = Math.min(this._liveFrames, Math.max(this._frame + 1, Math.floor((now - this._began) * FPS / 1000) + 1))
+    if (this._support.engine === 'webcodecs') while (this._frame < due) { this._emitFrame(); this._frame++ }
+    else { this._emitFrame(); this._frame = due }
     this._onProgress(this._frame / FPS, this._seconds, 'record')
     if (this._frame >= this._liveFrames) this._finish()
   }
@@ -220,7 +235,7 @@ export class ClipRecorder {
       } catch { /* keep the starting view's code */ }
       // End card over the frozen last frame.
       const last = document.createElement('canvas')
-      last.width = OUT_W; last.height = OUT_H
+      last.width = this._w; last.height = this._h
       last.getContext('2d').drawImage(this._canvas, 0, 0)
       const endFrames = Math.round(END_CARD_S * FPS)
       for (let j = 0; j < endFrames; j++) {
@@ -261,7 +276,7 @@ export class ClipRecorder {
 
   // ─── Encoders ─────────────────────────────────────────────────────────────
   async _initWebCodecs() {
-    const codec = await pickAvcCodec()
+    const codec = await pickAvcCodec(this._w, this._h)
     if (!codec) {
       // H.264 unavailable (rare) — fall back to MediaRecorder if it exists.
       const support = clipSupport()
@@ -275,14 +290,14 @@ export class ClipRecorder {
     }
     this._muxer = new Muxer({
       target: new ArrayBufferTarget(),
-      video: { codec: 'avc', width: OUT_W, height: OUT_H },
+      video: { codec: 'avc', width: this._w, height: this._h },
       fastStart: 'in-memory',
     })
     this._encoder = new VideoEncoder({
       output: (chunk, meta) => this._muxer.addVideoChunk(chunk, meta),
       error: (err) => { this._teardownCapture(); this._state = 'idle'; this._reject?.(err) },
     })
-    this._encoder.configure({ codec, width: OUT_W, height: OUT_H, bitrate: BITRATE, framerate: FPS })
+    this._encoder.configure({ codec, width: this._w, height: this._h, bitrate: BITRATE, framerate: FPS })
   }
 
   _initMediaRecorder(support) {
@@ -307,21 +322,32 @@ export class ClipRecorder {
     let cropW = vw, cropH = vh
     if (vw / vh > outAspect) cropW = vh * outAspect
     else cropH = vw / outAspect
-    const cropX = (vw - cropW) / 2
-    const cropY = (vh - cropH) / 2
-    const k = OUT_W / cropW
+    let cropX = (vw - cropW) / 2
+    let cropY = (vh - cropH) / 2
+    let k = OUT_W / cropW
+    if (this._windows) {
+      // Everything on screen: fit it all in, never crop a panel.
+      const areaH = OUT_H - this._footer
+      k = Math.min(OUT_W / vw, areaH / vh)
+      cropX = -(OUT_W - vw * k) / 2 / k
+      cropY = -(areaH - vh * k) / 2 / k
+    }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = 'rgb(6, 8, 16)' // space color behind the globe's horizon
     ctx.fillRect(0, 0, OUT_W, OUT_H)
 
+    ctx.save()
+    if (this._windows) { ctx.beginPath(); ctx.rect(-cropX * k, -cropY * k, vw * k, vh * k); ctx.clip() }
     this._drawSource(base, cropX, cropY, k, false)
     for (const el of this._overlays) {
       if (el && el.width > 0) this._drawSource(el, cropX, cropY, k, true)
     }
     // Popups, pin markers and click rings: HTML over the map, redrawn here. Never let it cost the take.
     try { this._dom?.draw(ctx, base, cropX, cropY, k) } catch { /* this frame goes without them */ }
+    ctx.restore()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
+    if (this._windows) { this._drawFooter(); return }
     this._drawWatermark()
     this._drawSourceLine()
     this._drawCornerQr()
@@ -348,6 +374,73 @@ export class ClipRecorder {
   }
 
   // ─── Burned-in branding ───────────────────────────────────────────────────
+  // With the page's windows in the picture: credits, partner logo, "Powered by EarthAtlas" and a photo's QR code in
+  // one strip below it. The page's own site chip is already in the picture; only a page without one needs the logo here.
+  _drawFooter() {
+    const ctx = this._ctx
+    const F = 'system-ui, -apple-system, sans-serif'
+    const u = this._w < 1200 ? 1 : this._w / 1920
+    const f = this._footer, y0 = this._h - f, pad = 24 * u, mid = y0 + f / 2
+    ctx.fillStyle = '#0a0e17'
+    ctx.fillRect(0, y0, this._w, f)
+    let right = this._w - pad
+    if (this._cornerQr) {
+      const box = f - 12 * u, x = this._w - 6 * u - box, y = y0 + 6 * u
+      ctx.fillStyle = '#ffffff'; roundRect(ctx, x, y, box, box, 6 * u); ctx.fill()
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(this._cornerQr, x + 5 * u, y + 5 * u, box - 10 * u, box - 10 * u)
+      ctx.imageSmoothingEnabled = true
+      right = x - 18 * u
+    }
+    ctx.textBaseline = 'middle'
+    const parts = [['Powered by ', `400 ${22 * u}px ${F}`, 'rgba(255,255,255,0.78)'], ['Earth', `600 ${22 * u}px ${F}`, '#ffffff'], ['Atlas', `italic 400 ${22 * u}px ${F}`, '#67e8f9']]
+    for (const [text, font, color] of parts.reverse()) {
+      ctx.font = font; ctx.fillStyle = color
+      right -= ctx.measureText(text).width
+      ctx.fillText(text, right, mid)
+    }
+    if (this._logo && !this._brand.pageChip) {
+      const h = Math.min(44 * u, f - 14 * u), w = Math.min(260 * u, h * this._logo.naturalWidth / this._logo.naturalHeight)
+      right -= w + 20 * u
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(this._logo, right, mid - h / 2, w, h)
+    }
+    const size = 17 * u, lh = 23 * u
+    ctx.font = `400 ${size}px ${F}`
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'
+    const lines = this._wrapCredits(right - 26 * u - pad, Math.max(1, Math.floor((f - 10 * u) / lh)))
+    lines.forEach((line, i) => ctx.fillText(line, pad, mid + (i - (lines.length - 1) / 2) * lh))
+  }
+
+  // The credits in the current font, broken between credits; what still does not fit is cut with "…".
+  _wrapCredits(maxW, maxLines) {
+    const ctx = this._ctx, lines = []
+    let rest = this._sourceText().split(' · ')
+    while (rest.length && lines.length < maxLines) {
+      let n = 1
+      if (lines.length < maxLines - 1) {
+        while (n < rest.length && ctx.measureText(rest.slice(0, n + 1).join(' · ')).width <= maxW) n++
+      } else n = rest.length
+      // One long credit on a narrow picture: carry on at a word on the next line
+      if (lines.length < maxLines - 1 && ctx.measureText(rest[0]).width > maxW) {
+        const words = rest[0].split(' ')
+        let m = words.length - 1
+        while (m > 1 && ctx.measureText(words.slice(0, m).join(' ')).width > maxW) m--
+        lines.push(words.slice(0, m).join(' '))
+        rest = [words.slice(m).join(' '), ...rest.slice(1)]
+        continue
+      }
+      let text = rest.slice(0, n).join(' · ')
+      if (ctx.measureText(text).width > maxW) {
+        while (text.length > 4 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -4)
+        text = text.replace(/[\s·,]+$/, '') + '…'
+      }
+      lines.push(text)
+      rest = rest.slice(n)
+    }
+    return lines
+  }
+
   _drawWatermark() {
     const ctx = this._ctx
     const pad = 28
@@ -473,23 +566,9 @@ export class ClipRecorder {
     const maxW = this._w - pad * 2 - 24 - (this._cornerQr ? CORNER_QR + 28 : 0)
     // A clip keeps one line. A photo may be narrow, so its credits wrap (between credits) onto up to three lines.
     const maxLines = this._cornerQr ? 3 : 1
-    const lines = []
-    let rest = this._sourceText().split(' · ')
-    while (rest.length && lines.length < maxLines) {
-      let n = 1
-      if (lines.length < maxLines - 1) {
-        while (n < rest.length && ctx.measureText(rest.slice(0, n + 1).join(' · ')).width <= maxW) n++
-      } else n = rest.length
-      lines.push(rest.slice(0, n).join(' · '))
-      rest = rest.slice(n)
-    }
-    lines.forEach((line, i) => {
-      let text = line
-      // A page with many layers on can outrun the frame: cut at the edge, never run off it.
-      if (ctx.measureText(text).width > maxW) {
-        while (text.length > 4 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -4)
-        text = text.replace(/[\s·,]+$/, '') + '…'
-      }
+    // A page with many layers on can outrun the frame: cut at the edge, never run off it.
+    const lines = this._wrapCredits(maxW, maxLines)
+    lines.forEach((text, i) => {
       const w = ctx.measureText(text).width
       const y = this._h - pad - 26 - (lines.length - 1 - i) * 40
       pill(ctx, pad - 12, y - 7, w + 24, 36)
@@ -514,7 +593,7 @@ export class ClipRecorder {
   }
 
   _drawEndCard(lastFrame, alpha) {
-    const ctx = this._ctx
+    const ctx = this._ctx, OUT_W = this._w, OUT_H = this._h
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.drawImage(lastFrame, 0, 0)
     ctx.fillStyle = `rgba(8, 11, 20, ${0.94 * alpha})`
@@ -562,7 +641,8 @@ export class ClipRecorder {
 
     ctx.fillStyle = 'rgba(255,255,255,0.6)'
     ctx.font = '400 21px system-ui, -apple-system, sans-serif'
-    ctx.fillText(this._sourceText(), cx, OUT_H - 64)
+    const credits = this._wrapCredits(OUT_W - 120, 3)
+    credits.forEach((line, i) => ctx.fillText(line, cx, OUT_H - 64 - (credits.length - 1 - i) * 30))
     ctx.textAlign = 'left'
     this._drawLogo()
     ctx.globalAlpha = 1
@@ -602,12 +682,20 @@ export const PHOTO_SHAPES = [
 const CORNER_QR = 132
 const PHOTO_SETTLE_MS = 450 // popup images are fetched on the first pass and drawn on the second
 
-export async function capturePhoto({ basemap, overlays, getBrand, width, height }) {
-  const rec = new ClipRecorder({ basemap, overlays, getBrand, width, height })
+// With `windows` the photo takes the screen's own shape: everything you see, plus the credits strip below it.
+export function screenPhotoSize(canvas) {
+  const vw = canvas.clientWidth, vh = canvas.clientHeight
+  const width = Math.round(Math.min(3200, Math.max(1080, vw * 2)))
+  const footer = Math.round(104 * (width < 1200 ? 1 : width / 1920))
+  return { width, height: Math.round(width * vh / vw) + footer, footer }
+}
+
+export async function capturePhoto({ basemap, overlays, getBrand, width, height, footer, windows = null, popups = true }) {
+  const rec = new ClipRecorder({ basemap, overlays, getBrand, width, height, footer, windows, popups })
   rec._brand = getBrand()
   rec._cornerQr = await makeQrCanvas(rec._brand.shareUrl)
   rec._logo = await loadLogo(rec._brand.logoUrl)
-  rec._dom = basemap.container ? createDomLayer(basemap.container(), basemap.domSelector) : null
+  rec._dom = basemap.container ? createDomLayer(basemap.container(), basemap.domSelector, { windows, popups }) : null
   const onPaint = () => new Promise((resolve, reject) => {
     let done = false
     const off = basemap.onFrame(() => {

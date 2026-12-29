@@ -22,6 +22,25 @@ First built for /inmotion (2026-08-23), made sitewide on 2026-11-28.
   site keeps its map position, zoom, layers and time settings in the address (conventions §1). An open popup comes
   back only on pages that already keep it in the address.
 
+## Whole screen or Map only (Josh, 2026-12-28)
+
+Both tabs have a **Show** choice, remembered on every site (`localStorage` `ea-clip-show`; Whole screen is the default):
+
+- **Whole screen:** everything on the visitor's screen: the map, side panels, search, time bar, buttons, popups. The
+  whole map area is fitted into the frame, never cropped. Credits, "Powered by EarthAtlas" and a photo's QR code sit in
+  a strip BELOW the picture so they cover nothing. A photo takes the screen's own shape, up to 3200 px wide; a video
+  is 1920×1080, or 1080×1920 when recorded on a tall screen (a phone).
+- **Map only:** the map, its data and its pins, cropped to the frame as before. Popups are left out.
+- **Never recorded:** this tool, and the account button and menu (they show a name and email). Mark anything else
+  that must stay out with `data-ea-clip-skip`.
+- **No page wiring.** `findWindows()` in `clipDomLayer.js` finds whatever sits over the map, five times a second, so
+  windows opened mid-take are recorded. A panel that is slow to paint is repainted less often.
+- **Real speed.** A slow computer holds a picture for the frames it missed, so a 15 second take plays as 15 seconds.
+- **Not drawn exactly:** blur behind glass panels, CSS masks and filters, text in inline SVG charts (uses the
+  computer's own font), password fields, video.
+- **Checked 2026-12-28** (localhost, built-in browser): whole-screen photos on 18 pages; videos on /paclink at desktop
+  and phone size. Not checked: Safari, Firefox, a real phone, a partner's address.
+
 ## Photo (added 2026-11-30)
 
 The same button has a **Photo** tab: a still image instead of a video. No new button, so no page needed wiring.
@@ -50,9 +69,9 @@ The same button has a **Photo** tab: a still image instead of a video. No new bu
 
 | In the video | Not in the video |
 |---|---|
-| The map and everything drawn in it (tracks, areas, heat, tiles) | Side panels, legends, the time bar itself |
-| Popups and hover readouts | CSS gradients, `::before` / `::after` content, form fields, video |
-| `mapboxgl.Marker` pins, including ones Mapbox rotates (ship headings) | A rotation set on an element INSIDE a popup or pin |
+| The map and everything drawn in it (tracks, areas, heat, tiles) | This tool, the account button and menu |
+| With Whole screen: side panels, legends, search, the time bar, popups and hover readouts | Video, frames, CSS masks and filters, password fields |
+| `mapboxgl.Marker` pins, including ones Mapbox rotates (ship headings) | |
 | A ring where the visitor clicks | The mouse cursor |
 | /live's photo thumbnails | A photo from another site whose server refuses sharing (CORS) |
 | /inmotion's own animation layers | |

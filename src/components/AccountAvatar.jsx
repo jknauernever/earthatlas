@@ -116,7 +116,7 @@ export default function AccountAvatar() {
   if (signInIcon) {
     // Map pages keep their view in the address, so the way back is read at click time
     return (
-      <div className={s.box}>
+      <div className={s.box} data-ea-clip-skip="">
         <a className={`${s.avatar} ${s.signIn}`} href={signInHref()} aria-label="Sign in" title="Sign in"
           onClick={(e) => { e.currentTarget.href = signInHref() }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -141,7 +141,7 @@ export default function AccountAvatar() {
   }
   const label = user.name || user.email
   return (
-    <div className={s.box} ref={boxRef}>
+    <div className={s.box} ref={boxRef} data-ea-clip-skip="">
       <button type="button" className={s.avatar} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Signed in as ${label}. Account menu`} title={`Signed in as ${label}`}
         style={user.image && !broken ? undefined : { background: colorOf(user) }}>

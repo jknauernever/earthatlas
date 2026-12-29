@@ -16,7 +16,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ClipRecorder, clipSupport, mapboxBasemapSource, capturePhoto, renderPhotoOverlay, CLIP_LENGTHS, PHOTO_SHAPES } from '../../lib/clipRecorder.js'
+import { ClipRecorder, clipSupport, mapboxBasemapSource, capturePhoto, renderPhotoOverlay, screenPhotoSize, videoSize, CLIP_LENGTHS, PHOTO_SHAPES } from '../../lib/clipRecorder.js'
+import { findWindows } from '../../lib/clipDomLayer.js'
 import { brand as hostBrand } from '../../lib/brand.js'
 import styles from './ClipStudio.module.css'
 
@@ -36,22 +37,10 @@ const CAMERA_HANDLERS = ['dragPan', 'scrollZoom', 'boxZoom', 'dragRotate', 'touc
 // → a function that puts everything back.
 function clearMapChrome(map, keep) {
   const mapEl = map.getContainer()
-  const r = map.getCanvas().getBoundingClientRect()
   const hidden = []
   const hide = (el) => { el.setAttribute('data-ea-photo-hidden', ''); hidden.push(el) }
-  const kept = [mapEl, ...keep].filter(Boolean)
-  const walk = (parent, depth) => {
-    for (const el of parent.children) {
-      if (kept.includes(el) || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(el.tagName)) continue
-      if (kept.some((k) => el.contains(k))) { walk(el, 0); continue }
-      const b = el.getBoundingClientRect()
-      if (!b.width || !b.height) { if (depth < 4) walk(el, depth + 1); continue } // a sizeless wrapper around floating panels
-      const overX = Math.min(b.right, r.right) - Math.max(b.left, r.left)
-      const overY = Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top)
-      if (overX > 2 && overY > 2) hide(el)
-    }
-  }
-  walk(document.body, 0)
+  findWindows(mapEl, map.getCanvas(), keep).forEach(hide)
+  mapEl.querySelectorAll('.mapboxgl-popup').forEach(hide)
   for (const el of mapEl.querySelectorAll('.mapboxgl-ctrl')) {
     if (!el.matches('.mapboxgl-ctrl-attrib, .mapboxgl-ctrl-logo') && !el.querySelector('.mapboxgl-ctrl-logo')) hide(el)
   }
@@ -69,9 +58,16 @@ function readSiteChip() {
     if (!text) return {}
     const cs = getComputedStyle(leaf)
     if (cs.textTransform === 'uppercase') text = text.toUpperCase()
-    return { toolText: text, toolColor: cs.color }
+    return { toolText: text, toolColor: cs.color, pageChip: chip.getBoundingClientRect().width > 0 }
   } catch { return {} }
 }
+
+// What goes in the picture, for photos and videos alike (Josh 2026-12-28); the choice is remembered on every site.
+const SHOW = [
+  { id: 'all', label: 'Whole screen', title: 'The map with every panel, window and popup you see' },
+  { id: 'map', label: 'Map only', title: 'Just the map and what is drawn on it' },
+]
+const SHOW_KEY = 'ea-clip-show'
 
 const fmtSec = (s) => `0:${String(Math.max(0, Math.round(s))).padStart(2, '0')}`
 
@@ -93,6 +89,9 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
   const [copied, setCopied] = useState(false)
   const [guide, setGuide] = useState(null) // { host, box }: the part of the map a photo will show
   const [seconds, setSeconds] = useState(15)
+  const [show, setShowState] = useState(() => { try { return localStorage.getItem(SHOW_KEY) === 'map' ? 'map' : 'all' } catch { return 'all' } })
+  const setShow = (id) => { setShowState(id); try { localStorage.setItem(SHOW_KEY, id) } catch { /* private window */ } }
+  const withWindows = show === 'all'
   const [mode, setMode] = useState(defaultMode)
   const [count, setCount] = useState(3)
   const [elapsed, setElapsed] = useState(0)
@@ -108,6 +107,8 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
   // parent re-renders would tear down (and cancel!) an in-flight recording.
   const getMapRef = useRef(getMap)
   getMapRef.current = getMap
+  // The QR code's small library is fetched when the panel opens, so a photo never waits for it behind map tiles.
+  useEffect(() => { if (ui === 'panel') import('qrcode-generator').catch(() => {}) }, [ui])
   const cleanup = useCallback(() => {
     const l = lockedRef.current
     if (l) {
@@ -123,17 +124,22 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
   useEffect(() => () => { recorderRef.current?.cancel(); cleanup() }, [cleanup])
 
   // Photo tab open (and while the photo is taken): only the map, its popups and pins, and this tool stay on screen.
-  const photoMode = kind === 'photo' && (ui === 'panel' || ui === 'shooting')
+  const photoMode = !withWindows && kind === 'photo' && (ui === 'panel' || ui === 'shooting')
   const keepRef = useRef(null)
   keepRef.current = { getOverlays, getDomRoot, domSelector }
+  // The page's own over-the-map pieces the recorder already draws itself
+  const drawnByRecorder = useCallback(() => {
+    const { getOverlays: ov, getDomRoot: root, domSelector: sel } = keepRef.current
+    try { return [...(ov ? ov() : []), ...(sel ? (root ? root() : document).querySelectorAll(sel) : [])] } catch { return [] }
+  }, [])
+  const pictureOf = useCallback((map) => (withWindows
+    ? { windows: () => findWindows(map.getContainer(), map.getCanvas(), drawnByRecorder(), true) }
+    : { popups: false }), [withWindows, drawnByRecorder])
   useEffect(() => {
     const map = photoMode ? getMapRef.current() : null
     if (!map) return undefined
-    const { getOverlays: ov, getDomRoot: root, domSelector: sel } = keepRef.current
-    let drawn = []
-    try { drawn = [...(ov ? ov() : []), ...(sel ? (root ? root() : document).querySelectorAll(sel) : [])] } catch { /* none */ }
-    return clearMapChrome(map, [launcherRef.current, ...drawn])
-  }, [photoMode])
+    return clearMapChrome(map, [launcherRef.current, ...drawnByRecorder()])
+  }, [photoMode, drawnByRecorder])
 
   const fileName = useCallback((ext) => {
     const brand = getBrand()
@@ -146,7 +152,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
   const record = useCallback(async () => {
     const map = getMap()
     if (!map) return
-    onBeforeRecord?.()
+    if (!withWindows) onBeforeRecord?.()
     setUi('countdown')
     for (const n of [3, 2, 1]) {
       setCount(n)
@@ -172,6 +178,8 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
       basemap: { ...mapboxBasemapSource(map), ...(getDomRoot ? { container: getDomRoot } : {}), domSelector },
       overlays: getOverlays ? getOverlays() : [],
       getBrand,
+      ...videoSize(map.getCanvas(), withWindows),
+      ...pictureOf(map),
       onProgress: (sec, total, phase) => {
         setElapsed(sec)
         if (phase === 'finish') setUi('finishing')
@@ -195,11 +203,11 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
     } finally {
       recorderRef.current = null
     }
-  }, [getMap, getOverlays, getBrand, onBeforeRecord, mode, seconds, cleanup, getDomRoot, domSelector, fileName])
+  }, [getMap, getOverlays, getBrand, onBeforeRecord, mode, seconds, cleanup, getDomRoot, domSelector, fileName, withWindows, pictureOf])
 
   // Photo tab open: outline the part of the map the picture will show (the center of the map, in the chosen shape).
   // The outline lives inside the map's own element, so it sits over the map and under the page's panels and buttons.
-  const showGuide = ui === 'panel' && kind === 'photo'
+  const showGuide = ui === 'panel' && kind === 'photo' && !withWindows
   useEffect(() => {
     const map = showGuide ? getMapRef.current() : null
     if (!map) { setGuide(null); return undefined }
@@ -233,25 +241,26 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
   const takePhoto = useCallback(async () => {
     const map = getMap()
     if (!map) return
-    onBeforeRecord?.()
+    if (!withWindows) onBeforeRecord?.()
     setUi('shooting')
     setCopied(false)
     try {
+      const size = withWindows ? screenPhotoSize(map.getCanvas()) : { width: shape.width, height: shape.height }
       const out = await capturePhoto({
         basemap: { ...mapboxBasemapSource(map), ...(getDomRoot ? { container: getDomRoot } : {}), domSelector },
         overlays: getOverlays ? getOverlays() : [],
         getBrand,
-        width: shape.width,
-        height: shape.height,
+        ...size,
+        ...pictureOf(map),
       })
-      setResult({ ...out, photo: true, width: shape.width, height: shape.height, url: URL.createObjectURL(out.blob), name: fileName(out.ext) })
+      setResult({ ...out, photo: true, width: size.width, height: size.height, url: URL.createObjectURL(out.blob), name: fileName(out.ext) })
       setUi('preview')
     } catch (err) {
       console.error('[clip] photo failed:', err)
       setError(err?.message || 'The photo could not be taken')
       setUi('error')
     }
-  }, [getMap, getOverlays, getBrand, onBeforeRecord, getDomRoot, domSelector, shape, fileName])
+  }, [getMap, getOverlays, getBrand, onBeforeRecord, getDomRoot, domSelector, shape, fileName, withWindows, pictureOf])
 
   const copy = useCallback(async () => {
     if (!result) return
@@ -281,7 +290,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
 
   return (
     <>
-      <div ref={launcherRef} className={className || styles.launcher}>
+      <div ref={launcherRef} data-ea-clip-skip="" className={className || styles.launcher}>
         <button
           type="button"
           className={ui !== 'closed' ? styles.toggleActive : styles.toggle}
@@ -302,18 +311,28 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
                 </button>
               ))}
             </div>
+            {(kind === 'photo' || support.engine) && (
+              <>
+                <div className={styles.fieldLabel}>Show</div>
+                <div className={styles.chipRow}>
+                  {SHOW.map((o) => (
+                    <button key={o.id} type="button" aria-pressed={show === o.id} title={o.title} className={show === o.id ? styles.chipActive : styles.chip} onClick={() => setShow(o.id)}>{o.label}</button>
+                  ))}
+                </div>
+              </>
+            )}
             {kind === 'photo' ? (
               <>
-                <div className={styles.fieldLabel}>Shape</div>
-                <div className={styles.chipRow}>
+                {!withWindows && <div className={styles.fieldLabel}>Shape</div>}
+                {!withWindows && <div className={styles.chipRow}>
                   {PHOTO_SHAPES.map((s) => (
                     <button key={s.id} type="button" className={s.id === shapeId ? styles.chipActive : styles.chip} onClick={() => setShapeId(s.id)} title={`${s.width} × ${s.height}`}>
                       {s.label} <span className={styles.chipSub}>{s.sub}</span>
                     </button>
                   ))}
-                </div>
+                </div>}
                 <button type="button" className={styles.photoBtn} onClick={takePhoto}>Take photo</button>
-                <p className={styles.note}>The picture shows the outlined part of the map, with any open popup. Everything else is hidden until you close this.</p>
+                <p className={styles.note}>{withWindows ? 'The picture shows everything on your screen, except this tool and your account button.' : 'The picture shows the outlined part of the map. Everything else is hidden until you close this.'}</p>
               </>
             ) : !support.engine ? (
               <p className={styles.note}>This browser can&apos;t record video — try Chrome, Edge, or Safari.</p>
@@ -349,20 +368,20 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
       </div>
 
       {guide && createPortal(
-        <div className={styles.guideClip} aria-hidden="true"><div className={styles.guide} style={guide.box}>{furniture && <img className={styles.guideFurniture} src={furniture} alt="" />}</div></div>,
+        <div className={styles.guideClip} data-ea-clip-skip="" aria-hidden="true"><div className={styles.guide} style={guide.box}>{furniture && <img className={styles.guideFurniture} src={furniture} alt="" />}</div></div>,
         guide.host,
       )}
 
       {ui === 'shooting' && (
-        <div className={styles.hud}><span className={styles.hudText}>Taking photo…</span></div>
+        <div className={styles.hud} data-ea-clip-skip=""><span className={styles.hudText}>Taking photo…</span></div>
       )}
 
       {ui === 'countdown' && (
-        <div className={styles.countdown} aria-hidden="true"><span key={count}>{count}</span></div>
+        <div className={styles.countdown} data-ea-clip-skip="" aria-hidden="true"><span key={count}>{count}</span></div>
       )}
 
       {(ui === 'recording' || ui === 'finishing') && (
-        <div className={styles.hud}>
+        <div className={styles.hud} data-ea-clip-skip="">
           <span className={styles.recDotLive} aria-hidden="true" />
           {ui === 'finishing'
             ? <span className={styles.hudText}>Finishing…</span>
@@ -379,7 +398,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
       {/* The two windows go on the page itself, not inside the map: on Explore the map is one block of a longer page
           and its sticky filter bar covered a window drawn inside it. */}
       {ui === 'preview' && result && createPortal(
-        <div className={styles.modalBackdrop} onClick={() => setUi('closed')}>
+        <div className={styles.modalBackdrop} data-ea-clip-skip="" onClick={() => setUi('closed')}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <button type="button" className={styles.modalClose} onClick={() => setUi('closed')} aria-label="Close">×</button>
             <div className={styles.modalTitle}>{result.photo ? 'Your photo is ready' : 'Your clip is ready'}</div>
@@ -410,7 +429,7 @@ export default function ClipStudio({ getMap, getOverlays, getBrand: getPageBrand
       )}
 
       {ui === 'error' && createPortal(
-        <div className={styles.modalBackdrop} onClick={() => setUi('closed')}>
+        <div className={styles.modalBackdrop} data-ea-clip-skip="" onClick={() => setUi('closed')}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <button type="button" className={styles.modalClose} onClick={() => setUi('closed')} aria-label="Close">×</button>
             <div className={styles.modalTitle}>{kind === 'photo' ? 'Couldn\u2019t take the photo' : 'Couldn\u2019t record'}</div>

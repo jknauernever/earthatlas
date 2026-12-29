@@ -154,7 +154,7 @@ credits burned into the picture and an end card whose QR code opens the same vie
 ## 6c. One credit line on the map (required)
 
 Every map page renders `<ImageryLine photos={photos} mapRef={mapRef} />` (`src/components/basemap`). It is the map's
-only credit line (Josh, 2026-11-30): small type, one row, bottom-right.
+only credit line (Josh, 2026-11-30): small type, one row, on the very bottom edge of the window (Josh, 2026-12-28).
 
 - Text: `Photos: <photos on screen> · © Mapbox © OpenStreetMap [© Maxar] · Improve this map`, each part a link.
 - Mapbox's own gray credit box is hidden while the line is on the map. So a source's `attribution` string is no
@@ -163,7 +163,8 @@ only credit line (Josh, 2026-11-30): small type, one row, bottom-right.
 - Sentinel-2 photos read "EOxCloudless <year>". EOX's license gives a longer sentence; the short form is Josh's
   decision (2026-11-30). The full sentence shows on hover and in every site's "How this is sourced" list, which
   `SourcesFooter` adds on its own ("Base map and photos").
-- Over a shared time bar the line lifts itself above the bar when the two would overlap. No `raise` needed.
+- It never floats above a time bar or panel. Anything a page keeps along the bottom starts 16 px up, so the line fits
+  under it.
 - Photo mode of the clip tool hides the line; the photo's own credits take its place.
 - Photos and videos use the same short photo credit (`photoCreditText`).
 

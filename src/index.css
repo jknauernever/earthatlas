@@ -196,6 +196,9 @@ select:focus, input:focus  { border-color: var(--moss); box-shadow: 0 0 0 3px rg
 /* ─── Hide Mapbox logo and info button ─── */
 .mapboxgl-ctrl-logo,
 .mapboxgl-ctrl-attrib-button { display: none !important; }
+/* Maps without the shared credit line (components/basemap ImageryLine): Mapbox's own credit, small and on the bottom edge. */
+.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-attrib.mapboxgl-ctrl-attrib { margin: 0; font-size: 9px; }
+.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-attrib.mapboxgl-ctrl-attrib:not(.mapboxgl-compact) { padding: 0 6px; line-height: 14px; }
 
 /* ─── Signed-in avatar (components/AccountAvatar.jsx) ───
    The avatar owns the top-right corner on every site while someone is signed in; everything that stacks down the

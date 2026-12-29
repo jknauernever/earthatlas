@@ -428,11 +428,20 @@ function dfrRows(dfr, facName) {
 const ORM_API = 'https://permits.ops.usace.army.mil/orm-public-api'
 // The feed is flaky by category: one response holds the district's Section 408 requests, the next has none (seen
 // 2026-10-14). So each category is read on its own and an empty answer is retried; a category that stays empty
-// after six tries is taken as empty (and the publish gate refuses a drop against the live data).
+// after six tries is taken as empty (and the publish gate refuses a drop against the live data). The exception is
+// Section 408: the feed stopped returning any, nationwide (2026-12-28), which blocked every other update. When it has
+// none at all, the ones already live are carried over as last read, keeping their own retrieved date (Josh 2026-12-28).
 const ORM_KINDS = ['issued', 'pending', 'wrda', 'jds', 'nepa_ea', 'nepa_eis', 'emergency', 's408', 'dwhs', '214_other']
-async function ormDistrict() {
-  const features = []
-  for (const kind of ORM_KINDS) {
+const LIVE = (process.env.PERMITS_BLOB_BASE || 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com') + '/permits' // as publish.mjs
+async function liveCorpsRecords(kind) {
+  const live = await getJson(`${LIVE}/permits.json?t=${Date.now()}`)
+  const recs = []
+  for (const p of live.projects.filter((x) => x.source === 'orm-feed' && x.corpsKind === kind)) recs.push(await getJson(`${LIVE}/records/${p.id}.json`))
+  return recs
+}
+export async function ormDistrict(kinds = ORM_KINDS) {
+  const features = [], carried = []
+  for (const kind of kinds) {
     let got = []
     for (let attempt = 1; attempt <= 6; attempt++) {
       const j = await getJson(`${ORM_API}/permits/search?da=true&max=5000&q=${encodeURIComponent(`org:NWS AND vtype:${kind}`)}`)
@@ -441,9 +450,14 @@ async function ormDistrict() {
       if (got.length) break
       await new Promise((r) => setTimeout(r, 1500))
     }
+    if (!got.length && kind === 's408') {
+      carried.push(...await liveCorpsRecords(kind))
+      got = carried.flatMap((r) => r.payload.results.features)
+      console.log(`::warning::The Corps feed returned no Section 408 requests; ${carried.length} carried over from the live data`)
+    }
     features.push(...got)
   }
-  return features
+  return { features, carried }
 }
 const ormBase = (id) => String(id).replace(/-(TTR|DOT)$/, '')
 const ormYmd = (v) => (/^\d{8}$/.test(v || '') ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}` : (v && v !== 'N/A' ? usDate(v) : null))
@@ -472,7 +486,8 @@ export async function ormConsultations(records, raw, today = new Date().toISOStr
   for (const r of records.filter((x) => x.source === 'orm-feed' && recent(x))) {
     const id = r.refs[0].label
     let j
-    try { j = await getJson(`${ORM_API}/permits/search?sa=true&q=identifier:%22${encodeURIComponent(id)}%22`); n++ } catch (e) { console.warn(`  ORM ${id}: ${e.message}`); continue }
+    if (raw.get(r.id).retrieved) j = raw.get(r.id).payload.detail || {} // carried over: the lookup saved with it
+    else try { j = await getJson(`${ORM_API}/permits/search?sa=true&q=identifier:%22${encodeURIComponent(id)}%22`); n++ } catch (e) { console.warn(`  ORM ${id}: ${e.message}`); continue }
     const fs = j.results?.features || []
     if (!fs.length) continue
     const prev = raw.get(r.id)
@@ -487,7 +502,7 @@ export async function ormConsultations(records, raw, today = new Date().toISOStr
   console.log(`  Corps consultations looked up: ${n}`)
 }
 
-function corpsRecords(features, curatedNumbers, docs, raw) {
+export function corpsRecords({ features, carried }, curatedNumbers, docs, raw) {
   const groups = new Map()
   for (const f of features) {
     const [lon, lat] = f.geometry?.coordinates || []
@@ -541,6 +556,7 @@ function corpsRecords(features, curatedNumbers, docs, raw) {
       ...(p.civilWorksProjects ? { civilWorks: p.civilWorksProjects } : {}),
     })
   }
+  for (const r of carried) if (raw.has(r.key)) Object.assign(raw.get(r.key), { payload: r.payload, retrieved: r.retrieved })
   return out
 }
 
@@ -1239,7 +1255,7 @@ async function main() {
     }
     writeFileSync(file, JSON.stringify({
       key, title: d.title, agency: d.agency, copies: d.copies || null, publisher: tags[d.agency]?.[1] || d.agency, sender: SENDER[d.agency] || null, url: d.url || null, look_up: d.look_up || null,
-      home: HOME[d.agency] || null, licence: LICENCE[d.agency] || null, retrieved: r ? baked : null, api: r?.api || d.api || null,
+      home: HOME[d.agency] || null, licence: LICENCE[d.agency] || null, retrieved: r ? r.retrieved || baked : null, api: r?.api || d.api || null,
       rows: r?.rows || [], uses: uses.get(key) || (key.startsWith('doh-class-') ? [{ id: null, name: d.look_up, what: 'Shellfish growing area classification on the map' }] : []),
       payload: r?.payload ?? null,
     }))

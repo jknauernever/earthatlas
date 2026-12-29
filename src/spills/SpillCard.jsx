@@ -307,8 +307,8 @@ export function PipeCard({ a, exposure, species, areas, nrcOnMap, onClose, onBac
         <Row label="Cause">{d?.cause}{d?.cause_d ? ` · ${d.cause_d}` : ''}</Row>
         <Row label="Pipeline">{[...new Set([d?.fac, d?.seg].filter(Boolean))].join(' · ')}</Row>
         <Row label="Water">{d?.wn}</Row>
-        <Row label="Cleanup cost">{money(d?.cost_env)}</Row>
-        <Row label="Emergency cost">{money(d?.cost_em)}</Row>
+        <Row label="Long-term site work">{money(d?.cost_env)}</Row>
+        <Row label="Spill response cost">{money(d?.cost_em)}</Row>
         <Row label="Property damage">{money(d?.cost_prop)}</Row>
         <Row label="NRC reports">{a.nrc.length ? a.nrc.map((n, k) => (
           <span key={n}>{k ? ', ' : ''}{nrcOnMap(n) ? <button type="button" className={s.paLink} onClick={() => onReport(n)}>{n}</button> : n}</span>

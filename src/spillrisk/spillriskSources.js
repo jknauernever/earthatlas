@@ -118,13 +118,23 @@ export const SPILLRISK_SOURCES = [
 export const TMX_MODEL_URL = 'https://docs2.cer-rec.gc.ca/ll-eng/llisapi.dll/fetch/2000/90464/90552/548311/956726/2392873/2451003/2393359/B21%2D9_%2D_V8C_TR_8C_12_TR_S9_01_OF_09_MODEL_MAR_SPILLS_%2D_A3S5G9.pdf?nodeid=2393797&vernum=-2'
 const TMX_SITES_URL = 'https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9'
 const ALBERTA_URL = 'https://open.alberta.ca/dataset/a529e3da-6368-43d7-af43-74b1773be517/resource/6e43e4b4-3dfe-4c28-b723-116b6cab19ea/download/west-coast-oil-pipeline-project-submission-to-mpo.pdf'
-const ROUTE_SOURCE = { name: 'Tanker routes and terminals on the map', href: ALBERTA_URL, publisher: 'EarthAtlas, from the sources named here', licence: 'General paths drawn by EarthAtlas',
-  method: 'General paths, not shipping lanes; do not measure from them. Today’s routes join the places on this page where large tankers were busiest in 2025 (MarineCadastre.gov ship positions). The Pacific Link route joins the accident sites in Trans Mountain’s Table 5.2.2 and ends off Roberts Bank. Alberta’s submission describes the shipping route only as running between Roberts Bank and the western entrance of the Juan de Fuca Strait. Pacific Link terminal: the pipeline end point in Alberta’s submission, Table 3.2. The submission gives no position for the tanker dock, so ours is a guess about 5 km offshore. Today’s docks: U.S. Army Corps of Engineers and B.C. government port lists.' }
+const LANE_SOURCE = { name: 'Ship lanes on both tanker routes', href: 'https://www.fisheries.noaa.gov/inport/item/39986', publisher: 'NOAA Office of Coast Survey', licence: 'U.S. public data, not for navigation',
+  method: 'The official ship lanes (Traffic Separation Schemes), from NOAA’s live chart service, downloaded December 28, 2026. U.S. rules (33 CFR 167.1300 to 167.1332) give the same lanes and directions. We picked the lanes that link the ocean to each dock.' }
+const LANE_CA_SOURCE = { name: 'Ship lanes off Vancouver', href: 'https://open.canada.ca/data/en/dataset/6ab2803a-aace-4e60-83ed-44a7e0ccd1d8', publisher: 'Canadian Hydrographic Service, Vessel Traffic Routes', licence: 'Open Government Licence – Canada',
+  method: 'The last lanes into Burrard Inlet, which NOAA does not chart. Also used to check lane directions.' }
+const LANE_RULE_SOURCE = { name: 'Dotted lines between the lanes', href: 'https://navcen.uscg.gov/sites/default/files/pdf/VTS%20User%20Guides/VTS_PS_UsersManual_(2024).pdf', publisher: 'EarthAtlas, using the U.S. Coast Guard’s Puget Sound ship traffic manual (2024)', licence: 'U.S. public document',
+  method: h('span', null, 'Where there is no lane, the dotted line is the middle of real tanker trips from July to December 2025 (see below). A few stretches had too few trips, and no tanker goes to the planned Pacific Link dock yet, so those are our guess. In U.S. waters east of Discovery Island and New Dungeness, ships must keep the center of a caution zone on their left (', a('https://www.law.cornell.edu/cfr/text/33/165.1303', '33 CFR 165.1303'), '). The manual also says to stay at least 0.3 nautical miles off Turn Point (PDF page 46), that ships over 100 meters try to take turns there (page 45), and that in Rosario Strait a tanker of 40,000 tons or more may not meet or pass a ship over 100 meters (page 53).') }
+const ROUTE_SOURCE = { name: 'Terminals on the map', href: ALBERTA_URL, publisher: 'EarthAtlas, from the sources named here', licence: 'Public documents',
+  method: 'Alberta’s submission describes the shipping route only as running between Roberts Bank and the western entrance of the Juan de Fuca Strait. Pacific Link terminal: the pipeline end point in Alberta’s submission, Table 3.2. The submission gives no position for the tanker dock, so ours is a guess about 5 km offshore. Today’s docks: U.S. Army Corps of Engineers and B.C. government port lists.' }
+
+const TRACK_SOURCE = { name: 'Real tanker trips, 2025', href: 'https://hub.marinecadastre.gov/pages/vesseltraffic', publisher: 'NOAA and BOEM, MarineCadastre.gov', licence: 'Public domain (CC0)',
+  method: 'Ship positions sent by radio (AIS), July to December 2025, joined into lines by EarthAtlas. Only ships that report themselves as tankers and that went to the ocean at least once. Trips break where the signal was lost for 30 minutes. With Pacific Link picked, only trips that rounded Turn Point show, cut off where the planned route turns toward its dock. Stretches where a ship left the route, such as to wait or meet a pilot, are hidden. Those ships really went to or from Vancouver.' }
+
+export const ROUTE_SOURCES = { heading: 'Tanker routes', sources: [LANE_SOURCE, LANE_CA_SOURCE, LANE_RULE_SOURCE, TRACK_SOURCE, ROUTE_SOURCE] }
 
 export const PACIFIC_LINK_SOURCES = {
   heading: 'Pacific Link route',
   sources: [
-    ROUTE_SOURCE,
     { name: 'Accident sites', href: TMX_SITES_URL, publisher: 'Trans Mountain Expansion Project application, Volume 8A, Table 5.2.2', licence: 'Public regulatory filing', licenceHref: TMX_SITES_URL,
       method: 'Positions and letters as printed in the table. It gives no position for C, Roberts Bank, so C sits at the planned tanker dock, an EarthAtlas estimate.' },
     { name: 'Terminal and dock shapes', href: ALBERTA_URL, publisher: 'Government of Alberta, West Coast Oil Pipeline submission, Figures 2.2 and 2.3', licence: 'Government of Alberta', licenceHref: ALBERTA_URL,
@@ -154,5 +164,20 @@ export const SPILLRISK_SOURCES_NOTES = [
   { heading: 'Oil on shore',
     body: 'Once oil lands on a shore in any test, that shore stays red. A stronger red means more oil. In our tests, waves can lift oil off one shore and drop it on another. The same oil can then count in two spots, so please do not add spots together. The number for the most oil on shore at one time covers all shores together. It never counts the same oil twice, and it never goes down. The colored bar shows where the oil is right now, so its “on shore” part can shrink when oil floats away again.' },
   { heading: 'What this map leaves out',
-    body: 'In British Columbia, we do not yet count city and regional parks, places that at-risk animals other than orcas need, smelt and sand lance spawning beaches, or priority shorelines for salmon. In Washington outside San Juan County, we do not yet count priority shorelines for salmon, beaches that could be smelt and sand lance habitat, or most of the kelp in Puget Sound. We do not show oil that sinks or mixes deep into the water. We also do not show any cleanup. In our tests, a bigger spill does not change where the oil goes. It changes how much floats, lands on shore or turns to gas in the air.' },
+    body: 'In British Columbia, we do not yet count city and regional parks, places that at-risk animals other than orcas need, smelt and sand lance spawning beaches, or priority shorelines for salmon. In Washington outside San Juan County, we do not yet count priority shorelines for salmon, beaches that could be smelt and sand lance habitat, or most of the kelp in Puget Sound. We do not show oil that sinks or mixes deep into the water. We also do not show any spill response. In our tests, a bigger spill does not change where the oil goes. It changes how much floats, lands on shore or turns to gas in the air.' },
 ]
+
+// /paclink: the same sources without what only today's tanker routes use (Josh 2026-12-28)
+export const PACLINK_INTRO = h('span', null,
+  'This map shows what could happen if a tanker spilled oil on the planned Pacific Link route. We used ', a(SSCOFS_URL, 'NOAA’s best picture of the wind and currents'),
+  ' on real days in 2025. We put them into ', a(PYGNOME_URL, 'NOAA’s oil spill model'), ', a computer program that works out where oil goes. ',
+  'We followed each spill for 15 days and tested it ten times.')
+const PACLINK_DROP = ['Alaska North Slope crude (ADIOS AD00020)', 'Spill volumes', 'Tanker traffic (where the ten places are)', LANE_CA_SOURCE.name]
+const PACLINK_TEXT = {
+  'PyGNOME 1.1.23': { method: 'Run by EarthAtlas: 5,000 particles per run, 15-minute steps, a 13-hour release, random-walk diffusion 10,000 cm²/s; evaporation, natural dispersion and emulsification. NOAA has not reviewed or endorsed these runs.' },
+  [LANE_SOURCE.name]: { name: 'Ship lanes on the route', method: 'The official ship lanes (Traffic Separation Schemes), from NOAA’s live chart service, downloaded December 28, 2026. U.S. rules (33 CFR 167.1300 to 167.1332) give the same lanes and directions, and Canada’s charts agree. We picked the lanes that link the ocean to the planned dock.' },
+  [ROUTE_SOURCE.name]: { method: ROUTE_SOURCE.method.split(' Today’s docks:')[0] },
+  [TRACK_SOURCE.name]: { method: TRACK_SOURCE.method.replace('With Pacific Link picked, only trips', 'Only trips') },
+}
+export const PACLINK_SOURCES = [...SPILLRISK_SOURCES, ROUTE_SOURCES, PACIFIC_LINK_SOURCES].map((s) => ({ ...s, heading: s === ROUTE_SOURCES ? 'Tanker route' : s.heading,
+  sources: s.sources.filter((x) => !PACLINK_DROP.includes(x.name)).map((x) => ({ ...x, ...PACLINK_TEXT[x.name] })) }))

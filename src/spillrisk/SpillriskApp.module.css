@@ -50,7 +50,7 @@
 .pick button { flex: 1 1 auto; white-space: nowrap; }
 .pick:last-child { margin-bottom: 0; }
 /* what the route shows: small one-click lights, lit in their map color */
-.parts { display: flex; gap: 5px; margin: -1px 0 6px; }
+.parts { display: flex; flex-wrap: wrap; gap: 5px; margin: -1px 0 6px; }
 .part, .partOn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 7px; border-radius: 7px; border: 1px solid transparent;
   background: transparent; font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer; color: rgba(255, 255, 255, 0.5); }
 .part:hover { color: #fff; }

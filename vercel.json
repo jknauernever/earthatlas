@@ -96,6 +96,10 @@
       "destination": "/spillrisk.html"
     },
     {
+      "source": "/paclink",
+      "destination": "/paclink.html"
+    },
+    {
       "source": "/shoreline",
       "destination": "/shoreline.html"
     },

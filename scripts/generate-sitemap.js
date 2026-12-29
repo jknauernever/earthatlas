@@ -75,6 +75,7 @@ addUrl('/risks')
 addUrl('/risks/reports/land-value')
 // Oil spill scenarios (Salish Sea tanker routes)
 addUrl('/spillrisk')
+addUrl('/paclink')   // the same page, Pacific Link route only
 // Shoreline Explorer (San Juan County, Friends of the San Juans)
 addUrl('/shoreline')
 addUrl('/shoreline/reports')

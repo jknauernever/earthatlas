@@ -125,11 +125,22 @@ const ROUTES = [
     url: 'https://earthatlas.org/spillrisk',
     title: 'Oil Spill Scenarios — Salish Sea tanker routes, hour by hour · EarthAtlas',
     description:
-      'See where oil could go, hour by hour, if a tanker spilled it in the Salish Sea. Pick a place, a season and a spill size. The map uses real wind and currents and shows the kelp, beaches, fish and orca waters the oil could reach. It also shows how soon cleanup crews would have to arrive. An EarthAtlas tool.',
+      'See where oil could go, hour by hour, if a tanker spilled it in the Salish Sea. Pick a place, a season and a spill size. The map uses real wind and currents and shows the kelp, beaches, fish and orca waters the oil could reach. It also shows how soon spill response crews would have to arrive. An EarthAtlas tool.',
     image: 'https://earthatlas.org/earthatlas-social.jpg',
     imageAlt: 'EarthAtlas map of a modeled oil spill spreading through the San Juan Islands',
     keywords:
       'oil spill, oil spill model, Salish Sea, San Juan Islands, tanker, Rosario Strait, Haro Strait, PyGNOME, SSCOFS, Southern Resident killer whales, critical habitat, oil spill response time, Exxon Valdez',
+  },
+  {
+    out: 'paclink.html',
+    url: 'https://earthatlas.org/paclink',
+    title: 'Pacific Link Oil Spill Scenarios — hour by hour · EarthAtlas',
+    description:
+      'See where oil could go, hour by hour, if a tanker spilled it on the planned Pacific Link route between Roberts Bank and the ocean. Pick a place, a season and a spill size, up to a full tanker. The map uses real wind and currents and shows the kelp, beaches, fish, orca waters and homes the oil could reach. An EarthAtlas tool.',
+    image: 'https://earthatlas.org/earthatlas-social.jpg',
+    imageAlt: 'EarthAtlas map of a modeled oil spill spreading through the San Juan Islands',
+    keywords:
+      'Pacific Link, oil pipeline, Roberts Bank, oil spill, oil spill model, Salish Sea, San Juan Islands, tanker, VLCC, Turn Point, Haro Strait, Boundary Pass, Southern Resident killer whales',
   },
   {
     out: 'shoreline.html',

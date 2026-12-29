@@ -45,7 +45,7 @@ const GALS = { federal: '105,000 gallons', valdez: '10.8 million gallons', respo
 // what follows "105,000 gallons of <oil>" on the page
 const VOLUMES = {
   federal: 'a smaller spill that U.S. rules say big tankers must plan for', valdez: 'about as much as the Exxon Valdez spilled in Alaska in 1989',
-  response: 'the largest spill at sea that Alberta’s plan assumes cleanup crews could handle', vlcc: 'all the oil on one of the biggest kinds of tankers',
+  response: 'the largest spill at sea that Alberta’s plan assumes spill response crews could handle', vlcc: 'all the oil on one of the biggest kinds of tankers',
 }
 const OILS = { AD00020: { name: 'Alaska North Slope crude', what: 'oil from Alaska' }, AD02070: { name: 'Cold Lake Blend', what: 'a very thick oil from Alberta, thinned so it can flow' } }
 

@@ -45,7 +45,10 @@ export function syncBands(map, { url, bands, h, on, pale, dim }) {
     for (const [id, mix] of LAYERS) map.addLayer({ id, type: 'raster', source: SRC, paint: { 'raster-color-mix': mix, 'raster-color-range': [0, 1], 'raster-color': shade(1), 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } }, 'sr-lots-hit')
   } else if (seen.get(map) !== url) src.updateImage({ url, coordinates: bands.corners })
   seen.set(map, url)
-  const v = 1 + Math.floor(h * bands.scale)
+  // A 15-day spill has more hours than the picture has steps, so some steps hold two hours. A step lights once both have passed: never early,
+  // at most an hour late (Josh 2026-12-28: land was lit at 0 hours). Before the first step nothing shows.
+  const v = Math.floor((h + 1) * bands.scale + 1e-9)
+  if (v < 1) { for (const id of [...edgeIds, ...LAYERS.map(([l]) => l)]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none'); return }
   for (const [id, , full] of LAYERS) {
     const opacity = full * (dim ? 0.35 : 1)   // a habitat is open: its shapes come first
     map.setLayoutProperty(id, 'visibility', 'visible'); map.setPaintProperty(id, 'raster-color', shade(v))

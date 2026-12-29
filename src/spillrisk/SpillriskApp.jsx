@@ -31,7 +31,7 @@ import SiteBrand from '../components/SiteBrand.jsx'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
 import { SEAFLOOR_HUE, seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, InfoLine, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
-import { PACIFIC_LINK_SOURCES, TMX_MODEL_URL, SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
+import { PACIFIC_LINK_SOURCES, PACLINK_INTRO, PACLINK_SOURCES, ROUTE_SOURCES, TMX_MODEL_URL, SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
 import { DATA, barrelsNear, GALLONS, cellsGeojson, coastGeojson, firstAshore, reachedGeojson, testsNear } from './scenarioData.js'
 import ShorelineImpacts from './ShorelineImpacts.jsx'
 import { plainIndex } from './plainWords.js'
@@ -49,6 +49,7 @@ import { EDGE, FAR_EDGE, FAR_OPACITY, NEAR, syncBands } from './landBands.js'
 import { addPropertyLayers, LOT_HITS, syncProperty } from './propertyLayers.js'
 import { WA_PARCELS } from './waLots.js'
 import { BC_PARCELS } from './bcLots.js'
+import { syncTracks, trackTip } from './tankerTracks.js'
 import { addRouteLabels, addRouteLayers, PLANNED, ROUTE_COLOR, ROUTE_LAYERS, routeTip, syncRoute, terminalTip } from './tankerRoutes.js'
 import { OIL, OIL_MAP, OIL_STEPS, ASHORE, SHADES_ON_DARK, SHADES_ON_LIGHT } from './shoreColors.js'
 import styles from './SpillriskApp.module.css'
@@ -83,10 +84,12 @@ const ICONS = {
   coast: <><path d="M3 9c3-4 6-5 9-5s6 1 9 5" /><path d="M3 14c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" /><path d="M3 19c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0" /></>,
   place: <><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></>,
   route: <><path d="M4 17C8 7 16 17 20 7" /><path d="M15.500 6.500L20 7l.5 4.500" /><path d="M3.500 12.500L4 17l4.500.5" /></>,
+  sites: <><circle cx="12" cy="12" r="9" /><path d="M8.500 16.500L12 7l3.500 9.500" /><path d="M9.700 13.500h4.600" /></>,
   docks: <><path d="M3 20h18" /><path d="M4 20V9h7v11" /><path d="M4 13h7" /><path d="M14 20v-6h6v6" /><path d="M4 9c0-3 7-3 7 0" /></>,
   near: <><path d="M3 11l9-7 9 7" /><path d="M6 10v10h12V10" /><path d="M10 20v-6h4v6" /></>,
   seafloor: <><path d="M2 7c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.6 5-1.6" /><path d="M2 20l5-6 4 3 5-7 6 10" /></>,
 }
+const SITES = '#f1f5f9'   // the lettered spill sites are white circles on the map
 const GROUP_GROUPS = [
   { layer: 'crithab', label: 'Places at-risk animals need (critical habitat)' },
   { layer: 'padus', label: 'Protected areas' },
@@ -95,7 +98,7 @@ const GROUP_GROUPS = [
 function readUrlState() {
   const sp = new URLSearchParams(window.location.search)
   const num = (k) => { const v = sp.get(k); const n = v == null ? NaN : Number(v); return Number.isFinite(n) ? n : null }
-  return { bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'), p: sp.get('p') || (['lat', 'h', 'w', 'v', 'at'].some((k) => sp.has(k)) ? TODAY_POINT : null), w: sp.get('w'), v: sp.get('v'), h: num('h'), ones: sp.get('ones') === '1', near: sp.get('near') !== '0', route: !['0', 'docks'].includes(sp.get('route')), docks: !['0', 'lane'].includes(sp.get('route')),   // route=0: neither, =docks or =lane: only that one
+  return { bm: sp.get('bm'), lat: num('lat'), lng: num('lng'), z: num('z'), p: sp.get('p') || (['lat', 'h', 'w', 'v', 'at'].some((k) => sp.has(k)) ? TODAY_POINT : null), w: sp.get('w'), v: sp.get('v'), h: num('h'), ones: sp.get('ones') === '1', near: sp.get('near') !== '0', route: !['0', 'docks'].includes(sp.get('route')), docks: !['0', 'lane'].includes(sp.get('route')),   sites: sp.has('sites') ? sp.get('sites') === '1' : sp.get('route') !== '0',   // route=0: neither, =docks or =lane: only that one
      place: num('at') != null && num('on') != null ? { lat: num('at'), lng: num('on'), miles: [0.5, 2, 5].includes(num('r')) ? num('r') : 0.5, name: sp.get('pn') || 'The spot you picked' } : null, design: num('design') ?? 4 }   // the Scoreboard opens first (Josh 2026-12-27)
 }
 function writeUrlQuery(qs) {
@@ -120,7 +123,8 @@ const budgetParts = (b) => [
 const setOf = (pt) => pt?.set || 'today'
 const EMPTY = { type: 'FeatureCollection', features: [] }
 
-export default function SpillriskApp() {
+/** only: one route set and nothing else ('pacific-link' on /paclink, Josh 2026-12-28); without it, /spillrisk with both. */
+export default function SpillriskApp({ only = null }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const [mapReady, setMapReady] = useState(false)
@@ -136,7 +140,7 @@ export default function SpillriskApp() {
   const rulerRef = useRef(null), [ruler, setRuler] = useState(() => paramToLine(new URLSearchParams(window.location.search).get('ml')))
   const [index, setIndex] = useState(null)
   const [loadError, setLoadError] = useState(null)
-  const [pointId, setPointId] = useState(initial.p || DEFAULT_POINT)
+  const [pointId, setPointId] = useState(only ? (initial.p?.startsWith('pl-') ? initial.p : DEFAULT_POINT) : initial.p || DEFAULT_POINT)
   const [windowId, setWindowId] = useState(initial.w || DEFAULT_WINDOW)
   const [volumeId, setVolumeId] = useState(initial.v || null)   // null = the point's first volume
   const [hour, setHour] = useState(initial.h != null ? Math.max(0, Math.round(initial.h)) : 0)
@@ -151,11 +155,12 @@ export default function SpillriskApp() {
   // the place question folds to its pin and stays folded on the next visit (Josh 2026-12-27)
   const [askSmall, setAskSmall] = useState(() => { try { return localStorage.getItem('ea-spill-ask') === 'small' } catch { return false } })
   const foldAsk = (v) => { setAskSmall(v); try { localStorage.setItem('ea-spill-ask', v ? 'small' : 'full') } catch { /* private window */ } }
-  const [show, setShow] = useState({ oil: true, coast: true, reached: true, ones: initial.ones, near: initial.near, lots: true, route: initial.route, docks: initial.docks })   // ones: floating squares only one test reached
+  const [show, setShow] = useState({ oil: true, coast: true, reached: true, ones: initial.ones, near: initial.near, lots: true, route: initial.route, docks: initial.docks, sites: initial.sites })   // ones: floating squares only one test reached
 
   useEffect(() => {
     fetch(DATA + 'scenarios.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json() })
-      .then((j) => setIndex(plainIndex(j))).catch(() => setLoadError('The list of spills did not load. Reload the page to try again.'))
+      .then((j) => setIndex(plainIndex(only ? { ...j, points: j.points.filter((x) => setOf(x) === only) } : j))).catch(() => setLoadError('The list of spills did not load. Reload the page to try again.'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const point = index?.points.find((x) => x.id === pointId)
   const volKey = point?.volumes ? (point.volumes.includes(volumeId) ? volumeId : point.volumes[0]) : point?.volume
@@ -206,7 +211,7 @@ export default function SpillriskApp() {
     map.on('moveend', () => { const c = map.getCenter(); setMapView({ lat: c.lat, lng: c.lng, zoom: map.getZoom() }) })
     map.on('style.load', () => { addLayers(map); setMapReady(true); syncRef.current?.() })
     map.on('click', (e) => clickRef.current?.(e))
-    const off = installHoverTip(map, { layers: ['sr-points', 'sr-coast', 'sr-oil', 'sr-reached', ...ROUTE_LAYERS, ...LOT_HITS, ...LIT_HITS], html: (f, at) => hoverRef.current?.(f, at) || null })
+    const off = installHoverTip(map, { layers: ['sr-points', 'sr-coast', 'sr-oil', 'sr-reached', 'sr-tracks', ...ROUTE_LAYERS, ...LOT_HITS, ...LIT_HITS], html: (f, at) => hoverRef.current?.(f, at) || null })
     return () => { off(); map.remove(); mapRef.current = null; setMapReady(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -240,12 +245,13 @@ export default function SpillriskApp() {
   const sync = () => {
     const map = mapRef.current
     if (!map || !map.getSource('sr-oil') || !index) return
-    map.getSource('sr-points').setData({ type: 'FeatureCollection', features: (show.route || show.docks ? shownPoints : []).map((pt, i) => ({
+    map.getSource('sr-points').setData({ type: 'FeatureCollection', features: (show.sites ? shownPoints : []).map((pt, i) => ({
       type: 'Feature', properties: { id: pt.id, n: pt.letter || i + 1, name: pt.name, sel: pt.id === pointId, td: pt.ships || 0, vol: (pt.volumes || [pt.volume]).map((v) => index.volumes?.[v]?.short).filter(Boolean).join(' or ') },
       geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] } })) })
     map.getSource('sr-place').setData(circle(place))
-    const set = point && setOf(point), pale = basemap === 'light' || basemap === 'outdoors', rs = map.getSource('sr-route')
+    const set = point && setOf(point), pale = basemap === 'light' || basemap === 'outdoors', rs = map.getSource('sr-lane')
     if (routeRef.current.rs !== rs || routeRef.current.set !== set || routeRef.current.pale !== pale || routeRef.current.lane !== show.route || routeRef.current.docks !== show.docks) { routeRef.current = { rs, set, pale, lane: show.route, docks: show.docks }; syncRoute(map, set, pale, { lane: show.route, docks: show.docks }) }
+    syncTracks(map, show.route, pale, set || 'today')   // the real trips come and go with the lanes (Josh 2026-12-28)
     map.getSource('sr-oil').setData(sc && show.oil ? cellsGeojson(sc, h, show.ones ? 1 : 2) : EMPTY)
     // everywhere it goes is loaded once per scenario; the hour only moves the filter
     const rch = map.getSource('sr-reached'), want = show.oil && show.reached ? sc : null   // its checkbox sits inside the "Oil in the water" row
@@ -264,7 +270,7 @@ export default function SpillriskApp() {
     map.setPaintProperty('sr-coast-line', 'line-opacity', ['interpolate', ['linear'], ['zoom'], 8, byBarrels(h, [0.2, 0.35, 1, 1, 1]), 11, 1])
   }
   const routeRef = useRef({})
-  const routeLit = show.route || show.docks
+  const routeLit = show.route || show.docks || show.sites
   const reachedRef = useRef({})
   const coastRef = useRef({})
   const lit = useLitNow()   // the habitat that is open, drawn on the map
@@ -304,7 +310,7 @@ export default function SpillriskApp() {
     if (oil) return `${named}<div class="${styles.tip}"><b>Oil floated here in ${oil.properties.k} of our ${oil.properties.n} tests</b><div>at ${when}</div></div>`
     const rch = feats.find((f) => f.layer.id === 'sr-reached')
     if (rch) return `${named}<div class="${styles.tip}"><b>Floating oil has been here</b><div>${show.ones ? 'Could get here as early as' : 'First here in 2 or more tests'} ${after(rch.properties.fh)}</div></div>`
-    return named || routeTip(feats, styles)
+    return named || routeTip(feats, styles) || trackTip(feats, styles)
   }
 
   // Fly to a newly picked point
@@ -340,16 +346,17 @@ export default function SpillriskApp() {
     if (place) { sp.set('at', place.lat.toFixed(5)); sp.set('on', place.lng.toFixed(5)); sp.set('r', String(place.miles)); sp.set('pn', place.name) }
     if (show.ones) sp.set('ones', '1')
     if (!show.near) sp.set('near', '0')   // on unless turned off (Josh 2026-12-27)
+    if (show.sites !== (show.route || show.docks)) sp.set('sites', show.sites ? '1' : '0')
     if (!show.route || !show.docks) sp.set('route', show.route ? 'lane' : show.docks ? 'docks' : '0')
     if (design) sp.set('design', String(design))
     writeUrlQuery(sp.toString())
     if (mapReady && !playing) scheduleViewCard(captureShareImage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, pointId, win?.id, volKey, h, mapReady, playing, design, place, ruler, show.ones, show.near, show.route, show.docks])
+  }, [basemap, photos.photo, seafloor.on, seafloor.available, mapView, pointId, win?.id, volKey, h, mapReady, playing, design, place, ruler, show.ones, show.near, show.route, show.docks, show.sites])
 
   useEffect(() => {
     const prev = document.title
-    document.title = 'Oil Spill Scenarios — Salish Sea tanker routes · EarthAtlas'
+    document.title = only ? 'Pacific Link Oil Spill Scenarios · EarthAtlas' : 'Oil Spill Scenarios — Salish Sea tanker routes · EarthAtlas'
     return () => { document.title = prev }
   }, [])
 
@@ -364,6 +371,7 @@ export default function SpillriskApp() {
   const vol = point && index?.volumes?.[volKey]
   const oil = (sc?.oil && index?.oils?.[sc.oil]) || index?.oil
   const hasSets = index?.points.some((x) => x.set)
+  const siteName = only ? 'Pacific Link Oil Spill Scenarios' : 'Oil Spill Scenarios'
   const marks = RESPONSE_MARKS.filter((m) => m.h <= maxH)
   const lastMark = [...marks].reverse().find((m) => m.h <= h)
   const nextMark = marks.find((m) => m.h > h)
@@ -380,9 +388,9 @@ export default function SpillriskApp() {
       {mapReady && <div className={styles.zoomSpot}><ZoomIndicator map={mapRef.current} /></div>}
       {mapReady && <ShareControl capture={captureShareImage} className={q.shareCtl} />}
       {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
-      {mapReady && <MapClip mapRef={mapRef} label="Oil Spill Scenarios" photos={photos} sources={['Spill model: NOAA Office of Response and Restoration', 'Habitat: Friends of the San Juans, Washington DNR, WDFW, B.C. government, Islands Trust Conservancy']} />}
+      {mapReady && <MapClip mapRef={mapRef} label={siteName} photos={photos} sources={['Spill model: NOAA Office of Response and Restoration', 'Habitat: Friends of the San Juans, Washington DNR, WDFW, B.C. government, Islands Trust Conservancy']} />}
 
-      <SiteBrand styles={q}><span className={q.subBadge}>Oil Spill Scenarios</span></SiteBrand>
+      <SiteBrand styles={q}><span className={q.subBadge}>{siteName}</span></SiteBrand>
       <div className={styles.searchWrap} ref={searchRef}><MapSearch className={q.searchBox}>
         <GeoSearch placeholder="Search a place in the Salish Sea…"
           proximity={() => { const c = mapRef.current?.getCenter(); return c ? { lng: c.lng, lat: c.lat } : undefined }}
@@ -399,7 +407,7 @@ export default function SpillriskApp() {
           <svg className={styles.askIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS.place}</svg>
           <span className={styles.askText}>
             <b>Would oil reach a place you love?</b>
-            <span>{place ? 'Drag the pin, or ' : ''}{place ? (isMobile ? 'tap' : 'click') : isMobile ? 'Tap' : 'Click'} any home, beach or island on the map.</span>
+            <span>{place ? 'Drag the pin, or ' : ''}{place ? (isMobile ? 'tap' : 'click') : isMobile ? 'Tap' : 'Click'} any home, beach or island{isMobile ? '' : ' on the map'}.</span>
           </span>
           <span className={styles.askBtns}><button type="button" onClick={openSearch}>Search by name</button></span>
           <button type="button" className={styles.askFold} aria-label="Shrink to a pin" title="Shrink to a pin" onClick={() => foldAsk(true)}>
@@ -429,7 +437,7 @@ export default function SpillriskApp() {
             title: `${elapsed(m.h)}: ${m.label} (${m.src})`, onClick: () => { setHour(m.h); setPlaying(false) } }))}
           note={lastMark
             ? <><span className={lastMark.kind === 'rule' ? styles.kRule : styles.kRecord}>{lastMark.kind === 'rule' ? 'Within' : 'In a real spill, after'} {elapsed(lastMark.h)}:</span> {lastMark.label}</>
-            : <><span className={styles.kNone}>No cleanup gear has to be here yet.</span>{nextMark ? <> The first is due within {elapsed(nextMark.h)}.</> : null}</>}
+            : <><span className={styles.kNone}>No spill response gear has to be here yet.</span>{nextMark ? <> The first is due within {elapsed(nextMark.h)}.</> : null}</>}
           groups={[speedGroup(speed, setSpeed)]}
         />
       )}
@@ -442,22 +450,23 @@ export default function SpillriskApp() {
           { id: 'near', name: 'Land near the oil', icon: ICONS.near, hue: NEAR, on: show.near, onClick: () => setShow((s) => ({ ...s, near: !s.near })) },
           { id: 'route', name: 'Tanker route', icon: ICONS.route, hue: ROUTE_COLOR, on: show.route, onClick: () => setShow((s) => ({ ...s, route: !s.route })) },
           { id: 'docks', name: 'Docks and terminals', icon: ICONS.docks, hue: PLANNED, on: show.docks, onClick: () => setShow((s) => ({ ...s, docks: !s.docks })) },
+          { id: 'sites', name: 'Spill sites', icon: ICONS.sites, hue: SITES, on: show.sites, onClick: () => setShow((s) => ({ ...s, sites: !s.sites })) },
           ...(seafloor.available ? [{ id: 'seafloor', name: 'Seafloor depth', icon: ICONS.seafloor, hue: SEAFLOOR_HUE, on: !!seafloor.on, onClick: seafloor.toggle }] : []),
         ]}>
         <div className={`${p.panelBody} ${styles.navBody}`}>
-          <div className={p.title}>If oil spilled on a Salish Sea tanker route…</div>
+          <div className={p.title}>If oil spilled on {only ? 'the planned Pacific Link' : 'a Salish Sea'} tanker route…</div>
           {loadError && <div className={p.error}>{loadError}</div>}
 
           {index && (
             <div className={p.section}>
-              {hasSets && (
+              {hasSets && !only && (
                 <div className={styles.pick}>
                   {['pacific-link', 'today'].map((s) => (
                     <button key={s} type="button" aria-pressed={setOf(point) === s && routeLit} className={setOf(point) === s && routeLit ? styles.routeOn : p.chip}
                       title={setOf(point) === s && routeLit ? 'Click to take this route off the map' : 'Show this route on the map'}
                       onClick={() => {   // a lit route turns off, like any layer (Josh 2026-12-27); the spill stays
-                        if (setOf(point) === s) return setShow((x) => ({ ...x, route: !routeLit, docks: !routeLit }))
-                        if (!routeLit) setShow((x) => ({ ...x, route: true, docks: true }))
+                        if (setOf(point) === s) return setShow((x) => ({ ...x, route: !routeLit, docks: !routeLit, sites: !routeLit }))
+                        if (!routeLit) setShow((x) => ({ ...x, route: true, docks: true, sites: true }))
                         pickPoint(s === 'today' ? TODAY_POINT : DEFAULT_POINT)
                       }}>{index.sets?.[s]?.label || s}</button>
                   ))}
@@ -465,7 +474,7 @@ export default function SpillriskApp() {
               )}
               {hasSets && (
                 <div className={styles.parts} role="group" aria-label="Show on the map">
-                  {[['route', 'Tanker route', ROUTE_COLOR], ['docks', 'Docks and terminals', PLANNED]].map(([k, name, hue]) => (
+                  {[['route', 'Tanker route', ROUTE_COLOR], ['docks', 'Docks and terminals', PLANNED], ['sites', 'Spill sites', SITES]].map(([k, name, hue]) => (
                     <button key={k} type="button" aria-pressed={show[k]} className={show[k] ? styles.partOn : styles.part} style={{ '--part': hue }} title={`${show[k] ? 'Hide' : 'Show'} ${name}`}
                       onClick={() => setShow((x) => ({ ...x, [k]: !x[k] }))}><DockIcon size={14}>{ICONS[k]}</DockIcon>{name}</button>
                   ))}
@@ -512,7 +521,7 @@ export default function SpillriskApp() {
                   <p><strong>{after(h)}:</strong> {budgetParts(bud).map(([label, x]) => `${gallons(x * sc.amount_bbl)} gallons ${label.toLowerCase()}`).join(', ')}.</p>
                   {mostHi > 0 && <p><strong>Most on shore at one time so far:</strong> could be {gallons(mostLo * sc.amount_bbl)} to {gallons(mostHi * sc.amount_bbl)} gallons.</p>}
                   <p>No one can know the exact wind and currents. So we tested this spill {sc.members} times and changed them a little each time. The numbers you see are our best estimate: the middle result. “Could be” gives the lowest and highest.</p>
-                  <p>EarthAtlas ran these tests with {ext(PYGNOME_URL, 'NOAA’s oil spill model')}. NOAA did not run or check them. They show what happens if no one cleans up the oil.</p>
+                  <p>EarthAtlas ran these tests with {ext(PYGNOME_URL, 'NOAA’s oil spill model')}. NOAA did not run or check them. They show what happens if no one responds to the spill.</p>
                 </>}>
                   <BudgetBar bud={bud} amount={sc.amount_bbl} h={h} />
                   <div className={styles.budgetKey}>{budgetParts(bud).map(([label, x, color, short]) => <span key={label}><i style={{ background: color }} />{pct(x)} {short}</span>)}</div>
@@ -589,8 +598,8 @@ export default function SpillriskApp() {
 
           {seafloor.available && <div className={p.section}><SeafloorRow look="lit" plain site="spillrisk" seafloor={seafloor} /></div>}
 
-          <div className={styles.notice}>Tests run by EarthAtlas, not NOAA. No cleanup is shown.</div>
-          <SourcesFooter intro={SPILLRISK_SOURCES_INTRO} sections={[...SPILLRISK_SOURCES, ...(hasSets ? [PACIFIC_LINK_SOURCES] : []), ...(seafloor.available ? [seafloorSourcesSection(seafloor.index)] : [])]} notes={SPILLRISK_SOURCES_NOTES} />
+          <div className={styles.notice}>Tests run by EarthAtlas, not NOAA. No spill response is shown.</div>
+          <SourcesFooter intro={only ? PACLINK_INTRO : SPILLRISK_SOURCES_INTRO} sections={[...(only ? PACLINK_SOURCES : [...SPILLRISK_SOURCES, ...(hasSets ? [ROUTE_SOURCES, PACIFIC_LINK_SOURCES] : [])]), ...(seafloor.available ? [seafloorSourcesSection(seafloor.index)] : [])]} notes={SPILLRISK_SOURCES_NOTES} />
         </div>
       </DockedPanel>
     </div>

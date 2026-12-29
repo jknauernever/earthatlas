@@ -34,6 +34,7 @@ const SECTIONS = [
       { name: 'Whale Watch', href: '/whalewatch' },
       { name: 'HappyWhale', href: '/happywhale' },
       { name: 'Oil Spill Scenarios', href: '/spillrisk' },
+      { name: 'Pacific Link Oil Spill Scenarios', href: '/paclink' },
     ],
   },
   {

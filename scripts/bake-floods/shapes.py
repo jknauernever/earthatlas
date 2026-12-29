@@ -20,7 +20,7 @@ different creek. Only the water joined to the gauge's own stretch is kept (own_r
 Some gauges' shapes SHRINK as the river rises (Cranston RI: 8.2 km2 at 10 ft, 3.2 at 12). One bad shape is
 left out; so is a gauge whose shapes cover a whole basin. A hole of more than 3 ft ends the usable run, and a gauge left with fewer than three levels is refused.
 """
-import json, math, os, statistics, sys, threading, time, urllib.parse, urllib.request
+import json, math, os, random, statistics, sys, threading, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -177,7 +177,8 @@ def week():
             q = urllib.parse.urlencode(dict(where=f'ahps_lid IN ({w})', outFields='ahps_lid', returnGeometry='false', returnDistinctValues='true', f='json'))
             have |= {f['attributes']['ahps_lid'].upper() for f in get(f'{S}/{l}/query', timeout=90, data=q.encode())['features']}
     no = {i for i, t in index().get('refused', {}).items() if time.time() * 1000 - t < 30 * 864e5}
-    return sorted(have - no - {z['id'] for z in listed()})
+    ids = sorted(have - no - {z['id'] for z in listed()}); random.shuffle(ids)   # so rivers that keep failing never hold up the rest
+    return ids
 
 
 def one(lid):

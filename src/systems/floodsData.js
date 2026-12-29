@@ -21,11 +21,11 @@ export const OK_COLOR = '#2bff7e' // has an official flood level and is below it
 export const LOW_COLOR = '#b5793a' // NOAA's own colors for the rest too (Josh 2026-12-28): brown low water, gray no data
 export const QUIET_COLOR = '#aab4be' // no reading, or nothing to compare it with
 export const WARN_COLOR = '#ff3b3b' // an alarm, so red (Josh 2026-12-28)
-// Gauges with no official flood level, set against their own past month: five equal steps of percent above normal, in the flood
-// colors (Josh 2026-12-28). The words always say "above normal", since this is not a flood rating.
+// Gauges with no official flood level, set against their own past month: normal is green, then equal steps of 50% above normal in
+// the flood colors (Josh 2026-12-28). Green stops at 10%, so a river that is plainly above normal never looks normal. The words always say "above normal", since this is not a flood rating.
 export const ABOVE = [
-  { from: 0, color: OK_COLOR, label: 'Under 50% above normal' }, { from: 50, color: NEAR_COLOR, label: '50 to 100% above' }, { from: 100, color: FLOOD_LEVELS.find((f) => f.l === 1).color, label: '100 to 150% above' },
-  { from: 150, color: FLOOD_LEVELS.find((f) => f.l === 2).color, label: '150 to 200% above' }, { from: 200, color: FLOOD_LEVELS.find((f) => f.l === 3).color, label: '200% or more above' },
+  { from: 0, color: OK_COLOR, label: 'About normal, or lower' }, { from: 10, color: NEAR_COLOR, label: '10 to 60% above normal' }, { from: 60, color: FLOOD_LEVELS.find((f) => f.l === 1).color, label: '60 to 110% above' },
+  { from: 110, color: FLOOD_LEVELS.find((f) => f.l === 2).color, label: '110 to 160% above' }, { from: 160, color: FLOOD_LEVELS.find((f) => f.l === 3).color, label: '160% or more above' },
 ]
 /** Percent above (or below) the gauge's normal; null where a gauge's zero point sits at or above its normal level. */
 export const pctAbove = (g, v) => (v == null || !(g.normal > 0) ? null : ((v - g.normal) / g.normal) * 100)
@@ -110,6 +110,27 @@ export function levelAt(g, t, t0, hours) {
 }
 export const floodLevel = levelOf
 
+// Tide gauges go up and down twice a day whatever the weather: half a tide apart they differ, a whole tide apart they match.
+function isTidal(g) {
+  if (g._tideRead === g.lastH && g._tidal != null) return g._tidal
+  let a = 0, b = 0, n = 0
+  for (let h = 12; h <= g.lastH; h++) { const x = g.v[h], y = g.v[h - 6], z = g.v[h - 12]; if (x != null && y != null && z != null) { a += Math.abs(x - y); b += Math.abs(x - z); n++ } }
+  g._tideRead = g.lastH
+  return (g._tidal = n > 24 && a / n > 0.3 && a > 1.5 * b)
+}
+/** How far the river has moved in the past 12 hours; null when that is not known, or is only the tide. */
+export function moved(g, t, t0, hours) {
+  const v = levelAt(g, t, t0, hours), w = v == null ? null : levelAt(g, t - 12 * HOUR, t0, hours)
+  return w == null || isTidal(g) ? null : v - w
+}
+/** Up over the past 12 hours, slow climbs included, and not already on the way back down. */
+export function isRising(g, t, t0, hours) {
+  const d = moved(g, t, t0, hours)
+  if (d == null) return false
+  const v = levelAt(g, t, t0, hours), w = levelAt(g, t - 3 * HOUR, t0, hours), least = g.u === 'kcfs' ? Math.max(0.1, 0.05 * Math.abs(v)) : 0.2
+  return d >= least && (w == null || v >= w - 0.02)
+}
+
 /** The flooding NOAA forecasts next: its highest forecast level, while that is still ahead and above the river now. */
 export function forecastOf(g, t, t0, hours) {
   if (!g.fc) return null
@@ -166,6 +187,24 @@ export function readGauge(field, g) {
   return g.history
 }
 
+/** What NOAA says happens at this height ("Several more causeways are closed"), or the first trouble it lists above it. */
+function noteFor(g, v) {
+  if (!g.notes?.length || v == null) return ''
+  const now = g.notes.findLast(([at]) => v >= at), [at, text] = now || g.notes[0]
+  return `${now ? `What NOAA says happens at ${at} ft` : `First trouble NOAA lists, at ${at} ft`}: ${text}`
+}
+/** Read once per gauge, on a click. NOAA's words go in as plain text, never as HTML. */
+function loadNotes(field, g, t) {
+  if (g.u !== 'ft') return
+  g.notesRead ??= fetch(`/api/flood-gauges?id=${g.id}&notes=1`).then((r) => { if (!r.ok) throw new Error(`notes ${r.status}`); return r.json() }).then((j) => { g.notes = j.notes }).catch(() => { g.notesRead = null })
+  g.notesRead?.then(() => showNote(g, levelAt(g, floodSnap.get().t ?? t, field.t0, field.hours)))
+}
+function showNote(g, v) {
+  const el = document.querySelector(`[data-flood-note="${g.id}"]`), text = noteFor(g, v)
+  if (!el || el.textContent === text) return
+  el.textContent = text; el.style.display = text ? '' : 'none'
+}
+
 function loadHistory(field, g, t) {
   readGauge(field, g)
   g.history?.then(() => {
@@ -202,15 +241,15 @@ function gaugeWords(g, t, t0, hours) {
   const v = levelAt(g, t, t0, hours), l = levelOf(g, v)
   const none = g.th[0] == null
   const word = g.low != null && v != null && v <= g.low ? 'Low water' : isNear(g, v) ? 'Close to flooding' : ['Below flood level', 'Minor flood', 'Moderate flood', 'Major flood'][l]
-  const d = v == null || none ? null : v - g.th[0], pct = pctAbove(g, v), fc = forecastOf(g, t, t0, hours)
+  const d = v == null || none ? null : v - g.th[0], pct = pctAbove(g, v), fc = forecastOf(g, t, t0, hours), up = isRising(g, t, t0, hours)
   return {
     v, l, near: isNear(g, v),
     // The small forecast triangle, in words, for the mouseover.
     next: fc ? `NOAA forecasts ${FLOOD_WORD[fc.l]}: ${ft(fc.v, g.u)} around ${when(fc.t)}` : null,
-    head: v == null || none ? g.river : `${word}: ${g.river}`,
+    head: v == null || (none && word !== 'Close to flooding') ? g.river : `${word}: ${g.river}`,
     big: v == null ? 'No recent reading' : ft(v, g.u),
-    alt: v == null ? 'at this time' : none ? (g.normal == null ? 'NOAA has not set a flood level here' : Math.abs(v - g.normal) < 0.05 ? 'normal for the past month' : `${pct == null ? '' : `${Math.abs(Math.round(pct))}%, `}${ft(Math.abs(v - g.normal), g.u)} ${v > g.normal ? 'above' : 'below'} normal`) : d >= 0 ? `${ft(d, g.u)} above flood level` : `${ft(-d, g.u)} below flood level`,
-    meta: `${fc ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${when(t)}${none && g.normal != null ? ' · NOAA has not set a flood level here. Normal is the middle reading of the past 30 days.' : ''}`,
+    alt: v == null ? 'at this time' : (none ? (g.normal == null ? 'NOAA has not set a flood level here' : Math.abs(v - g.normal) < 0.05 ? 'normal for the past month' : `${pct == null ? '' : `${Math.abs(Math.round(pct))}%, `}${ft(Math.abs(v - g.normal), g.u)} ${v > g.normal ? 'above' : 'below'} normal`) : d >= 0 ? `${ft(d, g.u)} above official flood level` : `${ft(-d, g.u)} below official flood level`) + (up ? ', rising' : ''),
+    meta: `${up ? `Up ${ft(moved(g, t, t0, hours), g.u)} in the past 12 hours. ` : ''}${fc ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${when(t)}${none && g.normal != null ? ` · NOAA has not set a flood level here${g.ac != null ? `, but starts to watch for flooding at ${ft(g.ac, g.u)}` : ''}. Normal is the middle reading of the past 30 days.` : ''}`,
   }
 }
 
@@ -227,11 +266,11 @@ function gaugeChart(g, t, t0, hours) {
   const { lo, hi, X, Y } = chartScale(g, t0, hours)
   let path = '', pen = false
   g.v.forEach((v, h) => { if (v == null) { pen = false; return } path += `${pen ? 'L' : 'M'}${X(t0 + h * HOUR).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true })
-  const marks = [[g.th[2], 'Major', '#8a2bd0'], [g.th[1], 'Moderate', '#c8242c'], [g.th[0], 'Flood', '#b86200'], [g.ac, 'Getting close', '#8a6d00'], [g.th[0] == null ? g.normal : null, 'Normal', '#2f7a45']].filter(([v]) => v != null && v > lo && v < hi)
+  const marks = [[g.th[2], 'Major', '#8a2bd0'], [g.th[1], 'Moderate', '#c8242c'], [g.th[0], 'Flood', '#b86200'], [g.ac, 'Close to flooding at', '#8a6d00'], [g.th[0] == null ? g.normal : null, 'Normal', '#2f7a45']].filter(([v]) => v != null && v > lo && v < hi)
   let lastY = -99
   const lines = marks.map(([v, w, c]) => {
     const y = Y(v), label = y - lastY >= 10; if (label) lastY = y
-    return `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1"/>${label ? `<text x="2" y="${(y - 2).toFixed(1)}" font-size="9" font-weight="600" fill="${c}">${w} ${g.u === 'kcfs' ? (v * 1000).toLocaleString('en-US') : `${v} ft`}</text>` : ''}`
+    return `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1"/>${label ? `<text x="2" y="${(y - 2).toFixed(1)}" font-size="9" font-weight="600" fill="${c}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${w} ${g.u === 'kcfs' ? (v * 1000).toLocaleString('en-US') : `${v} ft`}</text>` : ''}`
   }).join('')
   let days = ''
   for (let k = 0; k < hours; k++) {
@@ -239,8 +278,8 @@ function gaugeChart(g, t, t0, hours) {
     if (d.getHours() === 12) days += `<text x="${X(t0 + k * HOUR).toFixed(1)}" y="${HT - 3}" font-size="9" fill="currentColor" fill-opacity="0.6" text-anchor="middle">${d.toLocaleDateString('en-US', { weekday: 'short' })}</text>`
   }
   const v = levelAt(g, t, t0, hours)
-  return `<svg data-flood-gauge="${g.id}" viewBox="0 0 ${W} ${HT}" width="100%" role="img" aria-label="River level over the past week" style="display:block;margin:6px 0 2px;color:inherit;overflow:visible">${days}${lines}` +
-    `<path d="${path}" fill="none" stroke="#0e7490" stroke-width="2" stroke-linejoin="round"/>` +
+  return `<svg data-flood-gauge="${g.id}" viewBox="0 0 ${W} ${HT}" width="100%" role="img" aria-label="River level over the past week" style="display:block;margin:6px 0 2px;color:inherit;overflow:visible">${days}` +
+    `<path d="${path}" fill="none" stroke="#0e7490" stroke-width="2" stroke-linejoin="round"/>${lines}` +
     `<circle data-dot r="4" cx="${X(t).toFixed(1)}" cy="${(v == null ? -20 : Y(v)).toFixed(1)}" fill="#0e7490" stroke="#fff" stroke-width="1.5"/></svg>`
 }
 
@@ -256,6 +295,7 @@ export function followPopup(field, t) {
   big.firstChild.textContent = `${w.big} `
   if (big.children[0]) big.children[0].textContent = `(${w.alt})`
   meta.textContent = w.meta
+  showNote(g, w.v)
   const dot = svg.querySelector('[data-dot]')
   dot.setAttribute('cx', X(t).toFixed(1)); dot.setAttribute('cy', (w.v == null ? -20 : Y(w.v)).toFixed(1))
 }
@@ -273,36 +313,45 @@ function popupFor(ev) {
   if (ev.kind === 'gauge') {
     const g = ev.gauge, w = gaugeWords(g, t, field.t0, field.hours)
     if (g.quiet && ev.click) loadHistory(field, g, t)
+    if (ev.click) loadNotes(field, g, t)
     return {
       ...w, level: w.l,
-      chartSvg: g.v.filter((x) => x != null).length > 2 ? gaugeChart(g, t, field.t0, field.hours) : `<div data-flood-wait="${g.id}" style="height:84px;display:grid;place-items:center;opacity:.6">Reading the past week…</div>`,
+      chartSvg: `<div data-flood-note="${g.id}" style="display:none;margin:5px 0 2px;padding:5px 8px;border-left:3px solid #b86200;background:rgba(184,98,0,.09);font-size:12px;line-height:1.4"></div>` + (g.v.filter((x) => x != null).length > 2 ? gaugeChart(g, t, field.t0, field.hours) : `<div data-flood-wait="${g.id}" style="height:84px;display:grid;place-items:center;opacity:.6">Reading the past week…</div>`),
       link: { href: `https://water.noaa.gov/gauges/${g.id.toLowerCase()}`, label: 'Source: NOAA river gauge ↗' },
     }
   }
   if (ev.kind === 'forecast') {
     const { gauge: g } = ev.zone, { fc } = ev
     return {
+      next: 'Red stripes: dry now, but NOAA forecasts the water to reach here.',
       head: `${g.river}: flooding forecast`, big: `${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]})`, alt: `around ${when(fc.t)}`,
-      meta: `The dotted line is NOAA's map of where the water reaches at ${fc.v > ev.zone.hi ? `${ev.zone.hi} ft, the highest level it has mapped here` : 'that level'}. Forecast for the ${g.name} gauge, issued ${when(fc.issued)}.`,
+      meta: `This is a forecast, not flooding now. The dashed line is NOAA's map of where the water reaches at ${fc.v > ev.zone.hi ? `${ev.zone.hi} ft, the highest level it has mapped here` : 'that level'}. Forecast for the ${g.name} gauge, issued ${when(fc.issued)}.`,
       link: { href: `https://water.noaa.gov/gauges/${g.id.toLowerCase()}`, label: 'Source: NOAA river forecast ↗' },
     }
   }
   if (ev.kind === 'water' || ev.kind === 'risk') {
     const { gauge: g } = ev.zone, v = levelAt(g, t, field.t0, field.hours)
-    // Below flood level the question is "why is this river lit up?", so say that rather than describe the spot.
-    if (ev.kind === 'risk' || v < g.th[0]) {
+    // On the edge line the question is "why is this river lit up?"; inside it, "what does this color mean here?"
+    if (ev.kind === 'risk') {
       const d = v == null ? null : v - g.th[0]
       return {
         head: d == null ? g.river : d < 0 ? `${g.river}: close to flooding` : `${g.river}: flooding`,
-        big: d == null ? 'No recent reading' : d < 0 ? `${ft(-d, g.u)} below flood level` : `${ft(d, g.u)} above flood level`,
+        big: d == null ? 'No recent reading' : d < 0 ? `${ft(-d, g.u)} below official flood level` : `${ft(d, g.u)} above official flood level`,
         alt: d != null && d < 0 ? `Close to flooding. Dots mark land that goes under at ${g.th[0]} ft.` : 'NOAA estimate of where the water is',
-        meta: `Highlighted because the river has passed the level where NOAA starts to watch for flooding. NOAA has not mapped every river this way, so others close to flooding may not be highlighted. The river is at ${v == null ? 'an unknown level' : ft(v, g.u)} at the ${g.name} gauge.`,
+        meta: d >= 0 ? `The solid line is the edge of the water at this level, from NOAA's flood maps. The river is at ${ft(v, g.u)} at the ${g.name} gauge.` : `Highlighted because the river has passed the level where NOAA starts to watch for flooding. NOAA has not mapped every river this way, so others close to flooding may not be highlighted. The river is at ${v == null ? 'an unknown level' : ft(v, g.u)} at the ${g.name} gauge.`,
         link: { href: NOAA_SHAPES_URL, label: 'Source: NOAA flood maps ↗' },
       }
     }
+    // One plain sentence per color: blue river, light blue, solid flood color.
+    const d = v - g.th[0], l = levelOf(g, v), river = ev.wetAt <= ev.zone.normal
+    const gap = d < 0 ? `${ft(-d, g.u)} below official flood level` : `${ft(d, g.u)} above official flood level`
+    const how = v >= ev.zone.lo ? 'From NOAA\'s flood maps, an estimate' : 'Our estimate, since the river is below NOAA\'s lowest flood map'
     return {
-      head: ev.wetAt <= ev.zone.normal ? 'The river itself' : 'Likely under water', big: `${g.river} at ${ft(v, g.u)}`, alt: v >= ev.zone.lo ? 'NOAA estimate' : 'our estimate',
-      meta: ev.wetAt <= ev.zone.normal ? 'This spot is in the river at its normal width.' : ev.wetAt <= ev.zone.lo ? `This spot is beside the river. NOAA's lowest map here shows it wet at ${ev.zone.lo} ft; below that, we estimate the edge.` : `This spot goes under when the river reaches about ${ft(ev.wetAt, g.u)} at the ${g.name} gauge.`,
+      head: river ? `${g.river}: the normal river` : d < 0 ? 'Likely under water, below flood level' : `Flooded land: ${FLOOD_WORD[l]}`,
+      big: river ? `Now at ${ft(v, g.u)}` : `${g.river} at ${ft(v, g.u)}`, alt: gap,
+      next: river ? 'Blue shows the river at its normal width.' : d < 0 ? 'Light blue: the river has likely spread over this low ground, but is not yet at the height NOAA calls a flood.' : 'Solid color: the river has likely spread over this land.',
+      color: river ? '#4da3ff' : d < 0 ? '#78d6ff' : FLOOD_LEVELS.find((f) => f.l === l).color,
+      meta: `${river ? 'Blue shows the river at its normal width.' : d < 0 ? 'Light blue: the river has likely spread over this low ground, but is not yet at the height NOAA calls a flood.' : 'Solid color: the river has likely spread over this land.'}${river ? '' : ` ${how}.`} Level read at the ${g.name} gauge.`,
       link: { href: NOAA_SHAPES_URL, label: 'Source: NOAA flood maps ↗' },
     }
   }

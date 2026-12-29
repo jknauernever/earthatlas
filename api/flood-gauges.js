@@ -2,6 +2,7 @@
  * One river gauge, boiled down: its past 8 days hour by hour, and its normal level.
  *
  * GET /api/flood-gauges?id=MYLP1  →  { id, normal, last: [ms, level], t0, hours: [level|null, …] }
+ * GET /api/flood-gauges?id=BKWN4&notes=1  →  { id, notes: [[feet, 'what NOAA says happens at that height'], …] }, lowest first
  *
  * NOAA's own answer (api.water.noaa.gov/nwps/v1/gauges/{id}/stageflow/observed) is 30 days at every reading, about 460 KB and
  * sent uncompressed, so a map view with 40 gauges would cost a visitor about 20 MB. This is about 2 KB. Cached per gauge at the
@@ -24,13 +25,17 @@ export function boilDown(id, rows, now = Date.now()) {
   return { id, normal: enough ? all.map((r) => r[1]).sort((a, b) => a - b)[all.length >> 1] : null, last, t0, hours }
 }
 
+export const readNotes = (gauge) => (gauge?.flood?.impacts || []).map((i) => [Number(i.stage), String(i.statement || '').replace(/\s+/g, ' ').trim().slice(0, 600)])
+  .filter(([ft, text]) => Number.isFinite(ft) && ft > -900 && text).sort((a, b) => a[0] - b[0])
+
 export default async function handler(req) {
-  const id = (new URL(req.url).searchParams.get('id') || '').toUpperCase()
+  const params = new URL(req.url).searchParams, id = (params.get('id') || '').toUpperCase(), notes = params.get('notes') === '1'
   const json = (body, status, cache) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': cache } })
   if (!/^[A-Z0-9]{4,6}$/.test(id)) return json({ error: 'id must be a NOAA gauge id' }, 400, 'public, s-maxage=86400')
   try {
-    const r = await fetch(`https://api.water.noaa.gov/nwps/v1/gauges/${id}/stageflow/observed`, { signal: AbortSignal.timeout(12000) })
+    const r = await fetch(`https://api.water.noaa.gov/nwps/v1/gauges/${id}${notes ? '' : '/stageflow/observed'}`, { signal: AbortSignal.timeout(12000) })
     if (!r.ok) return json({ error: `NOAA answered ${r.status}` }, r.status === 404 ? 404 : 502, 'public, s-maxage=60')
+    if (notes) return json({ id, notes: readNotes(await r.json()) }, 200, 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800')
     return json(boilDown(id, (await r.json()).data), 200, 'public, max-age=300, s-maxage=900, stale-while-revalidate=3600')
   } catch (err) { return json({ error: String(err).slice(0, 120) }, 502, 'no-store') }
 }

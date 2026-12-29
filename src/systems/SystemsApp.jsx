@@ -218,6 +218,8 @@ const FIRMS_LINK = { href: 'https://firms.modaps.eosdis.nasa.gov/', label: 'Sour
 // from layerDefs (w/c/t/h — written only away from their defaults), plus:
 //   d            particle density id (default 'med')
 //   bm           basemap id (default 'satellite')
+//   play         '0' = the time bar is paused (playing is the default, so a
+//                link shared mid-play opens playing)
 //   lat,lng,z    map camera
 function readUrlState() {
   if (typeof window === 'undefined') return {}
@@ -243,6 +245,7 @@ function readUrlState() {
     eg: sp.get('eg'), // Emission sources: measure (ch4, pm2_5, co2e_20yr, …)
     es: sp.get('es'), // Emission sources: kinds of site shown (comma list)
     fgm: sp.get('fgm'), // Underground fungi: which map (hyphae, am-rich, ecm-rare-emp, …)
+    play: sp.get('play') !== '0',
     fgt: sp.get('fgt'), // Underground fungi: '0' = living threads off
     lat: num('lat'), lng: num('lng'), z: num('z'),
   }
@@ -704,7 +707,7 @@ export default function SystemsApp() {
   // runs on a coalesced animation frame so a fast drag across the globe
   // can't queue a render per mouse event.
   const [hoverTip, setHoverTip] = useState(null)
-  const resumeRef = useRef({}) // layer id → { t, playing } to restore a replay across a data refresh
+  const resumeRef = useRef({}) // layer id → ReplayController.snapshot() to restore a replay across a data refresh
   const [eventReplay, setEventReplay] = useState(null)
   const [popupOpen, setPopupOpen] = useState(false)
   const fieldsRef = useRef({})       // layer id → GridField
@@ -718,6 +721,10 @@ export default function SystemsApp() {
   const initialCamera = (Number.isFinite(initial.lat) && Number.isFinite(initial.lng) && Number.isFinite(initial.z))
     ? { lat: initial.lat, lng: initial.lng, zoom: initial.z }
     : null
+
+  // Should a replay play as it loads? The link's word first, then whatever the viewer last chose.
+  const wantPlayRef = useRef(initial.play !== false)
+  const [playOn, setPlayOn] = useState(initial.play !== false) // the bar's own state, for the URL
 
   const [layerOn, setLayerOn] = useState(() => {
     const on = {}
@@ -1681,8 +1688,8 @@ export default function SystemsApp() {
     }
 
     // Replay-capable layers swap to the tape as soon as it's loaded (the
-    // static "now" wash shows in the meantime). The tape opens parked at
-    // Now, paused — Play runs the replay (ReplayController).
+    // static "now" wash shows in the meantime). The tape plays as soon
+    // as it is in, unless the viewer or the link paused it (ReplayController).
     // Precipitation opts out (Josh, 2026-09-29): radar and satellite rain
     // read on the undimmed basemap.
     setBasemapDimmer(map, !!active && !active.scalar?.noDimmer, basemap)
@@ -1721,9 +1728,7 @@ export default function SystemsApp() {
           // The bar's provenance line must name what's actually playing.
           if (wantGround) { rc.sourceName = groundDef.sourceName; rc.sourceUrl = groundDef.sourceUrl }
           const resume = resumeRef.current[active.id]
-          if (resume) { delete resumeRef.current[active.id]; rc.seek(resume.t); if (resume.playing) rc.play(); else rc.pause() }
-          // Otherwise it opens parked at Now, paused (ReplayController):
-          // current conditions first, replay only on Play.
+          if (resume) { delete resumeRef.current[active.id]; rc.restore(resume) }
           rc.attach(layer)
           // Observed source markers follow the gas layer's cursor: scrub
           // into the past and only sources already observed by then exist;
@@ -1736,6 +1741,7 @@ export default function SystemsApp() {
           }
           rc.subscribe(syncLiveOnly) // the Wind layer itself hides while the replay is in the past
           replayRef.current = rc
+          if (!resume && wantPlayRef.current) rc.play() // plays as it loads, unless the viewer (or the link) paused
           if (import.meta.env.DEV) window.__systemsReplay = rc // dev-only QA handle
           setReplay(rc)
         }
@@ -1870,12 +1876,13 @@ export default function SystemsApp() {
         })
         rc.layerId = tlDef.id
         const resumeE = resumeRef.current[tlDef.id]
-        if (resumeE) { delete resumeRef.current[tlDef.id]; rc.seek(resumeE.t); if (resumeE.playing) rc.play(); else rc.pause() }
+        if (resumeE) { delete resumeRef.current[tlDef.id]; rc.restore(resumeE) }
         const modeOf = (c) => (c.atLive ? 'last24' : c.playing && !c.holding ? 'flow' : 'day')
         rc.attach({ tick: () => ping?.setTime(rc.t, modeOf(rc)) })
         rc.subscribe((c) => ping?.setTime(c.t, modeOf(c))) // pause → whole day; Now → past 24 h
         rc.subscribe(syncLiveOnly)
         eventReplayRef.current = rc
+        if (!resumeE && wantPlayRef.current) rc.play()
         if (import.meta.env.DEV) window.__systemsReplay = rc
         setEventReplay(rc)
       }
@@ -2186,7 +2193,7 @@ export default function SystemsApp() {
               setLayerMeta((m) => ({ ...m, [def.id]: payload.meta }))
               const inst = instancesRef.current
               const ev = eventReplayRef.current
-              if (ev && ev.layerId === def.id) { resumeRef.current[def.id] = { t: ev.t, playing: ev.playing }; ev.destroy(); eventReplayRef.current = null; setEventReplay(null) }
+              if (ev && ev.layerId === def.id) { resumeRef.current[def.id] = ev.snapshot(); ev.destroy(); eventReplayRef.current = null; setEventReplay(null) }
               if (inst[def.id]) { inst[def.id].destroy?.(); inst[def.id] = null }
               changed = true
             }
@@ -2212,7 +2219,7 @@ export default function SystemsApp() {
               if (newTape) fieldsRef.current[`${def.id}:tape`] = newTape
               const inst = instancesRef.current
               const rc = replayRef.current
-              if (rc && rc.layerId === def.id) { resumeRef.current[def.id] = { t: rc.t, playing: rc.playing }; rc.destroy(); replayRef.current = null; setReplay(null) }
+              if (rc && rc.layerId === def.id) { resumeRef.current[def.id] = rc.snapshot(); rc.destroy(); replayRef.current = null; setReplay(null) }
               if (inst.scalar && inst.scalar.id.startsWith(def.id)) { inst.scalar.layer.destroy(); inst.scalar = null }
               if (inst[def.id]) { inst[def.id].destroy?.(); inst[def.id] = null }
               if (inst[`${def.id}:flow`]) { inst[`${def.id}:flow`].destroy?.(); inst[`${def.id}:flow`] = null }
@@ -2622,7 +2629,7 @@ export default function SystemsApp() {
   // out, the cursor scrubs DAYS of global fire presence (baked daily FIRMS
   // rollup, up to 31 days); past the raw handoff it scrubs the individual
   // detections' actual time span. Detail auto-plays once — the "build" — then
-  // holds at Now; presence starts paused at Now and scrubbing is opt-in.
+  // holds at Now; presence plays its window the same way.
   // A scalar or quake replay owns the bar when present (site convention).
   useEffect(() => {
     const inst = instancesRef.current
@@ -2692,14 +2699,13 @@ export default function SystemsApp() {
       rc.fireRegime = 'detail'
       const apply = (c) => raw.setTime(c.atLive ? null : c.t)
       rc.attach({ tick: () => apply(rc) })
-      // Opens parked on Now like every other replay (ReplayController);
-      // Play runs the build. toLive() below is belt-and-braces for a
-      // hidden tab — a cursor stranded at the window start makes every
-      // back-control a no-op and the bar reads as dead.
       rc.subscribe(apply)
       rc.subscribe(syncLiveOnly)
       rc.spanH = spanH
-      if (document.hidden || fireSkipBuildRef.current) rc.toLive()
+      // Plays the build as it loads, like every replay; a window rebuilt
+      // while idle at Now stays there.
+      if (wantPlayRef.current && !fireSkipBuildRef.current) rc.play()
+      else rc.wants = wantPlayRef.current
       fireSkipBuildRef.current = false
       fireReplayRef.current = rc
       if (import.meta.env.DEV) window.__fireReplay = rc // dev-only QA handle
@@ -2722,13 +2728,11 @@ export default function SystemsApp() {
       const rc = new ReplayController(tape, { windowDays: 14 })
       rc.layerId = 'hotspots'
       rc.fireRegime = 'presence'
-      // Opens parked on Now like every other replay (ReplayController);
-      // toLive() is belt-and-braces for a hidden tab.
-      if (document.hidden) rc.toLive()
       // Play runs the presence window: three passes, then parked on Now
       // (ReplayController.maxPasses).
       rc.subscribe(applyFireCursor)
       rc.subscribe(syncLiveOnly)
+      if (wantPlayRef.current) rc.play()
       fireReplayRef.current = rc
       if (import.meta.env.DEV) window.__fireReplay = rc // dev-only QA handle
       setFireReplay(rc)
@@ -2776,6 +2780,11 @@ export default function SystemsApp() {
   }, [])
 
   const toggleLayer = useCallback((id) => {
+    // A layer just switched on plays, even if an earlier one was paused.
+    if (!stateRef.current.layerOn[id]) {
+      wantPlayRef.current = true
+      if (!replayRef.current && !eventReplayRef.current && !fireReplayRef.current) setPlayOn(true)
+    }
     setLayerOn((on) => {
       const def = LAYERS.find((d) => d.id === id)
       const next = { ...on, [id]: !on[id] }
@@ -2864,6 +2873,20 @@ export default function SystemsApp() {
   }, [getClipOverlays, getClipBrand])
   if (import.meta.env.DEV && window.__sys) window.__sys.capture = captureShareImage // dev-only QA handle
 
+  // Play or pause as the viewer left it, from whichever replay owns the bar.
+  const barReplay = replay || eventReplay || fireReplay
+  useEffect(() => {
+    if (!barReplay) return
+    let last = barReplay.wants
+    setPlayOn(last)
+    return barReplay.subscribe((c) => {
+      if (c.wants === last) return
+      last = c.wants
+      wantPlayRef.current = last
+      setPlayOn(last)
+    })
+  }, [barReplay])
+
   // ─── Persist the full view to the URL (shareable links) ───────────────────
   useEffect(() => {
     const sp = new URLSearchParams()
@@ -2879,6 +2902,7 @@ export default function SystemsApp() {
     if (layerOn.emissions && traceSectors) sp.set('es', [...traceSectors].join(','))
     if (layerOn.fungi && fungiWant !== 'hyphae') sp.set('fgm', fungiWant)
     if (layerOn.fungi && !fungiThreadsOn) sp.set('fgt', '0')
+    if (!playOn && LAYERS.some((d) => layerOn[d.id] && (d.tape || d.ground?.tape || d.timeline || d.id === 'hotspots'))) sp.set('play', '0')
     if (mapView) {
       sp.set('lat', mapView.lat.toFixed(3))
       sp.set('lng', mapView.lng.toFixed(3))
@@ -2888,7 +2912,7 @@ export default function SystemsApp() {
     // The URL is now canonical for this view — queue its social share card
     // (debounced + deduped; see src/lib/shareCard.js).
     if (mapReady) scheduleViewCard(captureShareImage)
-  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn])
+  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, playOn])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)

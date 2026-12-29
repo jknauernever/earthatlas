@@ -3,12 +3,12 @@
  * to redraw. Plain class (no React) so the rAF loop never re-renders the
  * app; the TransportBar subscribes and keeps its own small state.
  *
- * A replay-capable layer opens PARKED AT NOW, paused: the first thing anyone
- * sees — including someone opening a shared link — is current conditions.
- * Play runs the window (MAX_PASSES times, then parks at Now again); the bar
- * exists to play / pause / scrub / step / jump to now. (Until 2026-09-28
- * layers opened playing from the window start, so a shared /inmotion link
- * showed two-week-old seas under a REPLAY label for the first minute.)
+ * A replay-capable layer PLAYS AS SOON AS IT LOADS (Josh 2026-12-28; from
+ * 2026-09-28 until then it opened parked at Now). Play runs the window
+ * (MAX_PASSES times, then parks at Now); the bar exists to play / pause /
+ * scrub / step / jump to now. `wants` is the viewer's own choice, play or
+ * pause: a replay that finished its passes still "wants" play. The page keeps
+ * it in the URL (`play=0` when paused), so a shared link opens the same way.
  */
 
 import { runWhileAwake, noteActivity } from './activity.js'
@@ -43,6 +43,7 @@ export class ReplayController {
     this.passes = 0
     this.maxPasses = opts.maxPasses ?? 3
     this.playing = false
+    this.wants = false
     this.buffering = false
     this.holding = false
     this.endExtension = null
@@ -116,8 +117,11 @@ export class ReplayController {
     this._apply(); this._emit()
   }
 
-  play() { if (this.atLive) { this.t = this.windowStart; this.passes = 0 } this.playing = true; this.holding = false; this._holdUntil = 0; this._apply(); this._emit() }
-  pause() { this.playing = false; this._emit() }
+  play() { if (this.atLive) { this.t = this.windowStart; this.passes = 0 } this.playing = true; this.wants = true; this.holding = false; this._holdUntil = 0; this._apply(); this._emit() }
+  pause() { this.playing = false; this.wants = false; this._emit() }
+  /** Carry a replay across a rebuild (a data refresh): position, motion and the viewer's choice. */
+  snapshot() { return { t: this.t, playing: this.playing, wants: this.wants } }
+  restore({ t, playing, wants }) { this.seek(t); if (playing) this.play(); this.wants = wants; this._emit() }
   toggle() { this.playing ? this.pause() : this.play() }
   seek(t) { this.t = Math.max(this.start_ms, Math.min(this.end_ms, t)); this.holding = false; this._holdUntil = 0; this.tape.prefetch(this.t, 3); this._apply(); this._emit() }
   // fineStepMs: a sharper layer on screen with a finer archive (US radar,

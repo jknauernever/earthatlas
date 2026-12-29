@@ -159,7 +159,7 @@ does this for hours since a spill and its response milestones.
 
 | Site | File | Kind |
 |---|---|---|
-| `/inmotion` | `src/systems/TransportBar.jsx` | A moment; Speed and Range |
+| `/inmotion` | `src/systems/TransportBar.jsx` | A moment; Speed and Range. Plays as each layer loads; pausing adds `play=0` to the link (Josh 2026-12-28) |
 | `/whalewatch` | `src/whalewatch/WhaleTimeBar.jsx` | A range of whole hours within the past week; Live |
 | `/spillrisk` | `src/spillrisk/SpillriskApp.jsx` | Hours 0–72, own ticks, milestone markers |
 | `/quakes` | `src/quakes/QuakesApp.jsx` | A range within 30 days; Now |

@@ -143,7 +143,8 @@ export async function systemsAssetBase(filename) {
   for (const base of jsonBases()) {
     try {
       const r = await fetch(`${base}/${filename}`, { method: 'HEAD' })
-      if (r.ok) return `${base}/${filename}`
+      // The dev server answers a missing file with the page itself and a 200: that is not the asset.
+      if (r.ok && !/text\/html/.test(r.headers.get('content-type') || '')) return `${base}/${filename}`
     } catch { /* try the next base */ }
   }
   throw new Error(`asset not reachable: ${filename}`)

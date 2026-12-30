@@ -165,6 +165,7 @@ async function main() {
       ;['minor', 'moderate', 'major'].forEach((k, i) => { const q = num(c?.[k]?.flow); th[i] = q > 0 ? q / 1000 : null })
       const q = num(c?.action?.flow); ac = q > 0 ? q / 1000 : null
     }
+    th[0] ??= th[1] ?? th[2] // NOAA skips "minor" at some gauges (Carmel River, CA): flooding starts at the lowest level it set
     if (th[0] == null) { skipped.noLevel.push(id); return null }
     if (!(ac < th[0])) ac = null // none set, or not below flood level
     const v = new Array(HOURS).fill(null)

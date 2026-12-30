@@ -43,6 +43,12 @@ export function gaugeColor(g, v) {
 export const WATER_COLOR = '#0a8cff'
 const NOAA_SHAPES_URL = 'https://maps.water.noaa.gov/server/rest/services/fim_libs/static_stage_based_catfim/MapServer'
 
+/** NOAA skips the "minor" level at about 60 gauges: on the Carmel River flooding starts at "moderate", 16 ft (Josh 2026-12-30). The
+ *  lowest level it did set is then where flooding starts. levelOf() still names the flood by the highest level passed. */
+export const startsAt = (th) => [th[0] ?? th[1] ?? th[2], th[1], th[2]]
+/** Which official level that is, for the words beside a number of feet. */
+export const startName = (g) => (g.th[0] != null && g.th[0] === g.th[1] ? 'moderate flood level' : g.th[0] != null && g.th[0] === g.th[2] ? 'major flood level' : 'official flood level')
+
 const levelOf = (g, v) => (v == null || g.th[0] == null ? 0 : g.th[2] != null && v >= g.th[2] ? 3 : g.th[1] != null && v >= g.th[1] ? 2 : v >= g.th[0] ? 1 : 0)
 
 /** At or above NOAA's "action" level, but not flooding. */
@@ -170,7 +176,7 @@ export function loadQuietCell(field, x, y) { // a one-degree square, named by it
       const v = new Array(field.hours).fill(null), h = last ? Math.min(field.hours - 1, Math.round((at - field.t0) / HOUR)) : -1
       if (h >= 0) v[h] = ob
       field.quiet.set(id, { kind: 'gauge', quiet: true, id, name: d.location?.trim() || d.waterbody, river: d.waterbody, st: d.state, u, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-        th: flow ? [null, null, null] : [num(d.flood), num(d.moderate), num(d.major)], ac: flow ? null : num(d.action), low: !flow && d.status === 'low_threshold' ? num(d.lowthresh) : null, v, last, lastH: h, status: d.status })
+        th: flow ? [null, null, null] : startsAt([num(d.flood), num(d.moderate), num(d.major)]), ac: flow ? null : num(d.action), low: !flow && d.status === 'low_threshold' ? num(d.lowthresh) : null, v, last, lastH: h, status: d.status })
     }
   }).catch((err) => { cells.delete(key); throw err })
   cells.set(key, p)
@@ -235,25 +241,29 @@ export const floodSnap = {
 // ─── Words ───────────────────────────────────────────────────────────────────
 const when = (t) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 // Almost every gauge reads height in feet; a few are rated by flow, in thousands of cubic feet per second.
-export const amount = (v, u) => (u === 'kcfs' ? `${(Math.round(v * 10) * 100).toLocaleString('en-US')} cubic feet per second` : `${v.toFixed(1)} ${u || 'ft'}`)
+export const amount = (v, u) => (u === 'kcfs' ? `${(Math.round(v * 10) * 100).toLocaleString('en-US')} cubic feet per second` : `${v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${u || 'ft'}`)
 const ft = amount
 const place = (g) => [g.name, g.st].filter(Boolean).join(', ')
 
 const FLOOD_WORD = ['below flood level', 'minor flood', 'moderate flood', 'major flood']
 
+// A reading like 1,043.4 ft is a height from a fixed point, often sea level, and looks like an absurd depth (Josh 2026-12-30). Where
+// there is no flood level to compare it with, the rise leads and the raw number follows.
+const FAR_ZERO = 100
 function gaugeWords(g, t, t0, hours) {
   const v = levelAt(g, t, t0, hours), l = levelOf(g, v)
   const none = g.th[0] == null
-  const word = g.low != null && v != null && v <= g.low ? 'Low water' : isNear(g, v) ? 'Close to flooding' : ['Below flood level', 'Minor flood', 'Moderate flood', 'Major flood'][l]
+  const word = g.low != null && v != null && v <= g.low ? 'Low water' : isNear(g, v) ? (none ? 'High water' : 'Close to flooding') : ['Below flood level', 'Minor flood', 'Moderate flood', 'Major flood'][l]
   const d = v == null || none ? null : v - g.th[0], pct = pctAbove(g, v), fc = forecastOf(g, t, t0, hours), up = isRising(g, t, t0, hours)
+  const far = v != null && g.u === 'ft' && (v >= FAR_ZERO || (none && g.normal >= DEPTH_MAX)), rise = far && none && g.normal != null ? v - g.normal : null
   return {
     v, l, near: isNear(g, v),
     // The small forecast triangle, in words, for the mouseover.
     next: fc ? `NOAA forecasts ${FLOOD_WORD[fc.l]}: ${ft(fc.v, g.u)} around ${when(fc.t)}` : null,
-    head: v == null || (none && word !== 'Close to flooding') ? g.river : `${word}: ${g.river}`,
-    big: v == null ? 'No recent reading' : ft(v, g.u),
-    alt: v == null ? 'at this time' : (none ? (g.normal == null ? 'NOAA has not set a flood level here' : Math.abs(v - g.normal) < 0.05 ? 'normal for the past month' : `${pct == null ? '' : `${Math.abs(Math.round(pct))}%, `}${ft(Math.abs(v - g.normal), g.u)} ${v > g.normal ? 'above' : 'below'} normal`) : d >= 0 ? `${ft(d, g.u)} above official flood level` : `${ft(-d, g.u)} below official flood level`) + (up ? ', rising' : ''),
-    meta: `${up ? `Up ${ft(moved(g, t, t0, hours), g.u)} in the past 12 hours. ` : ''}${fc ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${when(t)}${none && g.normal != null ? ` · NOAA has not set a flood level here${g.ac != null ? `, but starts to watch for flooding at ${ft(g.ac, g.u)}` : ''}. Normal is the middle reading of the past 30 days.` : ''}`,
+    head: v == null || (none && word !== 'High water') ? g.river : `${word}: ${g.river}`,
+    big: v == null ? 'No recent reading' : rise != null ? (Math.abs(rise) < 0.05 ? 'At its normal level' : `${ft(Math.abs(rise), g.u)} ${rise > 0 ? 'above' : 'below'} normal`) : ft(v, g.u),
+    alt: v == null ? 'at this time' : (rise != null ? `gauge reads ${ft(v, g.u)}` : none ? (g.normal == null ? 'NOAA has not set a flood level here' : Math.abs(v - g.normal) < 0.05 ? 'normal for the past month' : `${pct == null ? '' : `${Math.abs(Math.round(pct))}%, `}${ft(Math.abs(v - g.normal), g.u)} ${v > g.normal ? 'above' : 'below'} normal`) : d >= 0 ? `${ft(d, g.u)} above ${startName(g)}` : `${ft(-d, g.u)} below ${startName(g)}`) + (up ? ', rising' : ''),
+    meta: `${far ? 'This gauge measures from a fixed point, often sea level, so its reading is not how deep the water is. ' : ''}${up ? `The river rose ${ft(moved(g, t, t0, hours), g.u)} in the past 12 hours, from ${ft(v - moved(g, t, t0, hours), g.u)} to ${ft(v, g.u)}. ` : ''}${fc ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${when(t)}${none && g.normal != null ? ` · NOAA has not set a flood level here, so this page cannot say if it is flooding${g.ac != null ? `. NOAA starts to watch for flooding at ${ft(g.ac, g.u)}` : ''}. Normal is the middle reading of the past 30 days.` : !none && g.normal != null ? ` · Normal for the past month: ${ft(g.normal, g.u)}.` : ''}`,
   }
 }
 
@@ -270,7 +280,7 @@ function gaugeChart(g, t, t0, hours) {
   const { lo, hi, X, Y } = chartScale(g, t0, hours)
   let path = '', pen = false
   g.v.forEach((v, h) => { if (v == null) { pen = false; return } path += `${pen ? 'L' : 'M'}${X(t0 + h * HOUR).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true })
-  const marks = [[g.th[2], 'Major', '#8a2bd0'], [g.th[1], 'Moderate', '#c8242c'], [g.th[0], 'Flood', '#b86200'], [g.ac, 'Close to flooding at', '#8a6d00'], [g.th[0] == null ? g.normal : null, 'Normal', '#2f7a45']].filter(([v]) => v != null && v > lo && v < hi)
+  const marks = [[g.th[2], 'Major', '#8a2bd0'], [g.th[1], 'Moderate', '#c8242c'], [g.th[0] === g.th[1] || g.th[0] === g.th[2] ? null : g.th[0], 'Flood', '#b86200'], [g.ac, g.th[0] == null ? 'NOAA watches from' : 'Close to flooding at', '#8a6d00'], [g.th[0] == null ? g.normal : null, 'Normal', '#2f7a45']].filter(([v]) => v != null && v > lo && v < hi)
   let lastY = -99
   const lines = marks.map(([v, w, c]) => {
     const y = Y(v), label = y - lastY >= 10; if (label) lastY = y
@@ -340,7 +350,7 @@ function popupFor(ev) {
       const d = v == null ? null : v - g.th[0]
       return {
         head: d == null ? g.river : d < 0 ? `${g.river}: close to flooding` : `${g.river}: flooding`,
-        big: d == null ? 'No recent reading' : d < 0 ? `${ft(-d, g.u)} below official flood level` : `${ft(d, g.u)} above official flood level`,
+        big: d == null ? 'No recent reading' : d < 0 ? `${ft(-d, g.u)} below ${startName(g)}` : `${ft(d, g.u)} above ${startName(g)}`,
         alt: d != null && d < 0 ? `Close to flooding. Dots mark land that goes under at ${g.th[0]} ft.` : 'NOAA estimate of where the water is',
         meta: d >= 0 ? `The solid line is the edge of the water at this level, from NOAA's flood maps. The river is at ${ft(v, g.u)} at the ${g.name} gauge.` : `Highlighted because the river has passed the level where NOAA starts to watch for flooding. NOAA has not mapped every river this way, so others close to flooding may not be highlighted. The river is at ${v == null ? 'an unknown level' : ft(v, g.u)} at the ${g.name} gauge.`,
         link: { href: NOAA_SHAPES_URL, label: 'Source: NOAA flood maps ↗' },
@@ -348,7 +358,7 @@ function popupFor(ev) {
     }
     // One plain sentence per color: blue river, light blue, solid flood color.
     const d = v - g.th[0], l = levelOf(g, v), river = ev.wetAt <= ev.zone.normal
-    const gap = d < 0 ? `${ft(-d, g.u)} below official flood level` : `${ft(d, g.u)} above official flood level`
+    const gap = d < 0 ? `${ft(-d, g.u)} below ${startName(g)}` : `${ft(d, g.u)} above ${startName(g)}`
     const how = v >= ev.zone.lo ? 'From NOAA\'s flood maps, an estimate' : 'Our estimate, since the river is below NOAA\'s lowest flood map'
     return {
       head: river ? `${g.river}: the normal river` : d < 0 ? 'Likely under water, below flood level' : `Flooded land: ${FLOOD_WORD[l]}`,

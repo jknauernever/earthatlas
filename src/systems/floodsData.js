@@ -212,7 +212,42 @@ function loadNotes(field, g, t) {
 function showNote(g, v) {
   const el = document.querySelector(`[data-flood-note="${g.id}"]`), text = noteFor(g, v)
   if (!el || el.textContent === text) return
+  const grew = !el.textContent && text
   el.textContent = text; el.style.display = text ? '' : 'none'
+  if (grew) window.dispatchEvent(new CustomEvent('systems-popup-grew'))
+}
+
+/** NOAA's own forecast for the coming days, read on a click. Only what lies past the newest actual reading counts as forecast. */
+function loadForecast(field, g, t) {
+  g.fcstRead ??= fetch(`/api/flood-gauges?id=${g.id}&forecast=1`).then((r) => { if (!r.ok) throw new Error(`forecast ${r.status}`); return r.json() }).then((j) => { g.fcst = { issued: j.issued, points: j.u === (g.u || 'ft') ? j.points : [] } }).catch(() => { g.fcstRead = null })
+  g.fcstRead?.then(() => {
+    const svg = document.querySelector(`svg[data-flood-gauge="${g.id}"]`)
+    if (!svg || !g.fcst) return
+    document.querySelector(`[data-flood-key="${g.id}"]`)?.remove()
+    svg.outerHTML = gaugeChart(g, t, field.t0, field.hours)
+    followPopup(field, floodSnap.get().t ?? t)
+    window.dispatchEvent(new CustomEvent('systems-popup-grew'))
+  })
+}
+const lastRead = (g, t0) => (g.last ? g.last[0] : t0 + g.lastH * HOUR)
+const ahead = (g, t0) => (g.fcst?.points || []).filter(([at]) => at > lastRead(g, t0))
+
+/** The forecast in one sentence: where NOAA expects the river to top out, or how far it falls. */
+function forecastWords(g, t0) {
+  if (!g.fcst) return ''
+  const pts = ahead(g, t0)
+  if (!pts.length) return 'NOAA has no current forecast for this gauge.'
+  const now = g.last?.[1] ?? g.v[g.lastH], top = pts.reduce((a, b) => (b[1] > a[1] ? b : a)), end = pts[pts.length - 1], th = g.th[0]
+  const lv = levelOf(g, top[1]), clear = th != null && pts.findLast(([, v]) => v >= th)
+  const after = clear && now >= th && pts.find(([at]) => at > clear[0])
+  // Falls first, then climbs again (the next storm): say both, or "falling to 7 ft" hides the second rise.
+  // The low is the first real dip (one the river climbs at least half a foot out of), and the rise is the highest after it.
+  let low = pts[0]
+  for (const p of pts) { if (p[1] < low[1]) low = p; else if (low[1] < now - 0.1 && p[1] > low[1] + 0.5) break }
+  const again = pts.filter(([at]) => at > low[0]).reduce((a, b) => (!a || b[1] > a[1] ? b : a), null)
+  const twice = top[1] <= now + 0.1 && low[1] < now - 0.1 && again && again[1] > low[1] + 0.5
+  const main = twice ? `falling to ${ft(low[1], g.u)} by ${when(low[0])}, then rising again to ${ft(again[1], g.u)} around ${when(again[0])}` : top[1] > now + 0.1 ? `rising to ${ft(top[1], g.u)}${lv ? ` (${FLOOD_WORD[lv]})` : ''} around ${when(top[0])}` : end[1] < now - 0.1 ? `falling to ${ft(end[1], g.u)} by ${when(end[0])}` : `holding near ${ft(now, g.u)} through ${when(end[0])}`
+  return `NOAA forecast: ${main}.${after ? ` It drops below flood level around ${when(after[0])}.` : ''}${g.fcst.issued ? ` Issued ${when(g.fcst.issued)}.` : ''}`
 }
 
 function loadHistory(field, g, t) {
@@ -263,21 +298,22 @@ function gaugeWords(g, t, t0, hours) {
     head: v == null || (none && word !== 'High water') ? g.river : `${word}: ${g.river}`,
     big: v == null ? 'No recent reading' : rise != null ? (Math.abs(rise) < 0.05 ? 'At its normal level' : `${ft(Math.abs(rise), g.u)} ${rise > 0 ? 'above' : 'below'} normal`) : ft(v, g.u),
     alt: v == null ? 'at this time' : (rise != null ? `gauge reads ${ft(v, g.u)}` : none ? (g.normal == null ? 'NOAA has not set a flood level here' : Math.abs(v - g.normal) < 0.05 ? 'normal for the past month' : `${pct == null ? '' : `${Math.abs(Math.round(pct))}%, `}${ft(Math.abs(v - g.normal), g.u)} ${v > g.normal ? 'above' : 'below'} normal`) : d >= 0 ? `${ft(d, g.u)} above ${startName(g)}` : `${ft(-d, g.u)} below ${startName(g)}`) + (up ? ', rising' : ''),
-    meta: `${far ? 'This gauge measures from a fixed point, often sea level, so its reading is not how deep the water is. ' : ''}${up ? `The river rose ${ft(moved(g, t, t0, hours), g.u)} in the past 12 hours, from ${ft(v - moved(g, t, t0, hours), g.u)} to ${ft(v, g.u)}. ` : ''}${fc ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${when(t)}${none && g.normal != null ? ` · NOAA has not set a flood level here, so this page cannot say if it is flooding${g.ac != null ? `. NOAA starts to watch for flooding at ${ft(g.ac, g.u)}` : ''}. Normal is the middle reading of the past 30 days.` : !none && g.normal != null ? ` · Normal for the past month: ${ft(g.normal, g.u)}.` : ''}`,
+    meta: `${far ? 'This gauge measures from a fixed point, often sea level, so its reading is not how deep the water is. ' : ''}${up ? `The river rose ${ft(moved(g, t, t0, hours), g.u)} in the past 12 hours, from ${ft(v - moved(g, t, t0, hours), g.u)} to ${ft(v, g.u)}. ` : ''}${fc && !g.fcst?.points.length ? `NOAA forecasts a peak of ${ft(fc.v, g.u)} (${FLOOD_WORD[fc.l]}) around ${when(fc.t)}. ` : ''}${place(g)} · ${g.last && t > g.last[0] + 0.75 * HOUR ? `last reading ${when(g.last[0])}` : when(t)}${none && g.normal != null ? ` · NOAA has not set a flood level here, so this page cannot say if it is flooding${g.ac != null ? `. NOAA starts to watch for flooding at ${ft(g.ac, g.u)}` : ''}. Normal is the middle reading of the past 30 days.` : !none && g.normal != null ? ` · Normal for the past month: ${ft(g.normal, g.u)}.` : ''}`,
   }
 }
 
-const W = 260, HT = 84
+const W = 260, HT = 98, TOP = 14
 function chartScale(g, t0, hours) {
-  const have = g.v.filter((x) => x != null)
+  const coming = ahead(g, t0), have = [...g.v.filter((x) => x != null), ...coming.map(([, v]) => v)]
   // A flood level far above a quiet river would squash its line flat: leave it off the chart, the words give the gap.
   const top = Math.max(...have), fl = g.th[0] != null && (!g.quiet || g.th[0] - top < 2 * (top - Math.min(...have)) + 3) ? [g.th[0]] : []
   let lo = Math.min(...have, ...fl), hi = Math.max(...have, ...fl)
   const pad = Math.max(0.4, (hi - lo) * 0.12); lo -= pad; hi += pad
-  return { lo, hi, X: (t) => ((t - t0) / (hours * HOUR)) * W, Y: (v) => 4 + (1 - (v - lo) / (hi - lo)) * (HT - 20) }
+  const end = Math.max(t0 + hours * HOUR, coming.length ? coming[coming.length - 1][0] : 0)
+  return { lo, hi, end, coming, X: (t) => ((t - t0) / (end - t0)) * W, Y: (v) => TOP + (1 - (v - lo) / (hi - lo)) * (HT - 16 - TOP) }
 }
 function gaugeChart(g, t, t0, hours) {
-  const { lo, hi, X, Y } = chartScale(g, t0, hours)
+  const { lo, hi, end, coming, X, Y } = chartScale(g, t0, hours)
   let path = '', pen = false
   g.v.forEach((v, h) => { if (v == null) { pen = false; return } path += `${pen ? 'L' : 'M'}${X(t0 + h * HOUR).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true })
   const marks = [[g.th[2], 'Major', '#8a2bd0'], [g.th[1], 'Moderate', '#c8242c'], [g.th[0] === g.th[1] || g.th[0] === g.th[2] ? null : g.th[0], 'Flood', '#b86200'], [g.ac, g.th[0] == null ? 'NOAA watches from' : 'Close to flooding at', '#8a6d00'], [g.th[0] == null ? g.normal : null, 'Normal', '#2f7a45']].filter(([v]) => v != null && v > lo && v < hi)
@@ -287,14 +323,42 @@ function gaugeChart(g, t, t0, hours) {
     return `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="1"/>${label ? `<text x="2" y="${(y - 2).toFixed(1)}" font-size="9" font-weight="600" fill="${c}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${w} ${g.u === 'kcfs' ? (v * 1000).toLocaleString('en-US') : `${v} ft`}</text>` : ''}`
   }).join('')
   let days = ''
-  for (let k = 0; k < hours; k++) {
+  for (let k = 0; t0 + k * HOUR < end; k++) {
     const d = new Date(t0 + k * HOUR)
     if (d.getHours() === 12) days += `<text x="${X(t0 + k * HOUR).toFixed(1)}" y="${HT - 3}" font-size="9" fill="currentColor" fill-opacity="0.6" text-anchor="middle">${d.toLocaleDateString('en-US', { weekday: 'short' })}</text>`
   }
   const v = levelAt(g, t, t0, hours)
-  return `<svg data-flood-gauge="${g.id}" viewBox="0 0 ${W} ${HT}" width="100%" role="img" aria-label="River level over the past week" style="display:block;margin:6px 0 2px;color:inherit;overflow:visible">${days}` +
-    `<path d="${path}" fill="none" stroke="#0e7490" stroke-width="2" stroke-linejoin="round"/>${lines}` +
-    `<circle data-dot r="4" cx="${X(t).toFixed(1)}" cy="${(v == null ? -20 : Y(v)).toFixed(1)}" fill="#0e7490" stroke="#fff" stroke-width="1.5"/></svg>`
+  // Actual readings are a solid line; NOAA's forecast is dashed, on a shaded ground, past a line marking the newest reading.
+  const cut = X(lastRead(g, t0)), word = (x, a, w) => `<text x="${x.toFixed(1)}" y="8" font-size="9" font-weight="700" fill="currentColor" text-anchor="${a}">${w}</text>`
+  const next = !coming.length ? '' : `<rect x="${cut.toFixed(1)}" y="0" width="${(W - cut).toFixed(1)}" height="${HT - 14}" fill="#64748b" fill-opacity="0.16"/><line x1="${cut.toFixed(1)}" x2="${cut.toFixed(1)}" y1="0" y2="${HT - 14}" stroke="#475569" stroke-width="1"/>${word(cut - 4, 'end', 'Actual')}${word(cut + 4, 'start', 'NOAA forecast')}`
+  const dashes = !coming.length ? '' : `<path d="${coming.map(([at, x], i) => `${i ? 'L' : 'M'}${X(at).toFixed(1)} ${Y(x).toFixed(1)}`).join('')}" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="4 3" stroke-linejoin="round"/>`
+  watchChart(g, t0, hours)
+  return `<svg data-flood-gauge="${g.id}" viewBox="0 0 ${W} ${HT}" width="100%" role="img" aria-label="River level over the past week${coming.length ? ', and the NOAA forecast' : ''}" style="display:block;margin:6px 0 2px;color:inherit;overflow:visible;cursor:crosshair"><rect width="${W}" height="${HT}" fill="transparent"/>${next}${days}` +
+    `<path d="${path}" fill="none" stroke="#0e7490" stroke-width="2" stroke-linejoin="round"/>${lines}${dashes}` +
+    `<circle data-dot r="4" cx="${X(Math.min(t, lastRead(g, t0))).toFixed(1)}" cy="${(v == null ? -20 : Y(v)).toFixed(1)}" fill="#0e7490" stroke="#fff" stroke-width="1.5"/><line data-hair visibility="hidden" y1="0" y2="${HT - 14}" stroke="currentColor" stroke-opacity="0.55"/></svg>` +
+    `<div data-flood-key="${g.id}" style="font-size:12px;line-height:1.4;min-height:17px;margin-bottom:3px">${forecastWords(g, t0)}</div>`
+}
+
+/** Pointing at the chart reads out that moment, and says whether it is an actual reading or a forecast. */
+let charted = null, watching = false
+function watchChart(g, t0, hours) {
+  charted = { g, t0, hours }
+  if (watching) return
+  watching = true
+  let was = null
+  const clear = () => { if (!was) return; const key = document.querySelector(`[data-flood-key="${was}"]`); if (key) key.textContent = forecastWords(charted.g, charted.t0); document.querySelector('[data-hair]')?.setAttribute('visibility', 'hidden'); was = null }
+  const read = (e) => {
+    const svg = e.target.closest?.('svg[data-flood-gauge]'), { g, t0, hours } = charted
+    if (!svg || svg.dataset.floodGauge !== g.id) return clear()
+    const b = svg.getBoundingClientRect(), { end, coming, X } = chartScale(g, t0, hours), at = t0 + Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * (end - t0), last = lastRead(g, t0)
+    let text, x = at
+    if (at <= last || !coming.length) { const v = levelAt(g, at, t0, hours); text = v == null || at > last + HOUR ? `No reading, ${when(at)}` : `Actual: ${ft(v, g.u)}, ${when(at)}` }
+    else { const p = coming.reduce((a, c) => (Math.abs(c[0] - at) < Math.abs(a[0] - at) ? c : a)); x = p[0]; text = `NOAA forecast: ${ft(p[1], g.u)}, ${when(p[0])}` }
+    const key = document.querySelector(`[data-flood-key="${g.id}"]`)
+    if (key) key.textContent = text
+    const hair = svg.querySelector('[data-hair]'); hair.setAttribute('transform', `translate(${X(x).toFixed(1)} 0)`); hair.setAttribute('visibility', 'visible'); was = g.id
+  }
+  document.addEventListener('pointermove', read); document.addEventListener('pointerdown', read)
 }
 
 /** An open gauge popup follows the time bar: its numbers and its dot belong to the moment on screen. */
@@ -302,7 +366,7 @@ export function followPopup(field, t) {
   const svg = document.querySelector('svg[data-flood-gauge]')
   if (!svg) return
   const g = field.gauges.find((x) => x.id === svg.dataset.floodGauge) || field.quiet.get(svg.dataset.floodGauge)
-  const [head, big] = svg.parentElement.children, meta = svg.nextElementSibling
+  const [head, big] = svg.parentElement.children, meta = svg.parentElement.querySelector('[data-flood-note]')?.nextElementSibling
   if (!g || !head || !big || !meta) return
   const w = gaugeWords(g, t, field.t0, field.hours), { X, Y } = chartScale(g, field.t0, field.hours)
   head.textContent = w.head
@@ -311,7 +375,7 @@ export function followPopup(field, t) {
   meta.textContent = w.meta
   showNote(g, w.v)
   const dot = svg.querySelector('[data-dot]')
-  dot.setAttribute('cx', X(t).toFixed(1)); dot.setAttribute('cy', (w.v == null ? -20 : Y(w.v)).toFixed(1))
+  dot.setAttribute('cx', X(Math.min(t, lastRead(g, field.t0))).toFixed(1)) /* a held reading stays on the actual side */; dot.setAttribute('cy', (w.v == null ? -20 : Y(w.v)).toFixed(1))
 }
 
 const ICAO = { JSJ: 'T', AFC: 'P', AFG: 'P', AJK: 'P', HFO: 'P', GUM: 'P' }
@@ -327,10 +391,10 @@ function popupFor(ev) {
   if (ev.kind === 'gauge') {
     const g = ev.gauge, w = gaugeWords(g, t, field.t0, field.hours)
     if (g.quiet && ev.click) loadHistory(field, g, t)
-    if (ev.click) loadNotes(field, g, t)
+    if (ev.click) { loadNotes(field, g, t); loadForecast(field, g, t) }
     return {
       ...w, level: w.l,
-      chartSvg: `<div data-flood-note="${g.id}" style="display:none;margin:5px 0 2px;padding:5px 8px;border-left:3px solid #b86200;background:rgba(184,98,0,.09);font-size:12px;line-height:1.4"></div>` + (g.v.filter((x) => x != null).length > 2 ? gaugeChart(g, t, field.t0, field.hours) : `<div data-flood-wait="${g.id}" style="height:84px;display:grid;place-items:center;opacity:.6">Reading the past week…</div>`),
+      chartSvg: (g.v.filter((x) => x != null).length > 2 ? gaugeChart(g, t, field.t0, field.hours) : `<div data-flood-wait="${g.id}" style="height:98px;display:grid;place-items:center;opacity:.6">Reading the past week…</div>`) + `<div data-flood-note="${g.id}" style="display:none;margin:5px 0 2px;padding:5px 8px;border-left:3px solid #b86200;background:rgba(184,98,0,.09);font-size:12px;line-height:1.4"></div>`,
       link: { href: `https://water.noaa.gov/gauges/${g.id.toLowerCase()}`, label: 'Source: NOAA river gauge ↗' },
     }
   }

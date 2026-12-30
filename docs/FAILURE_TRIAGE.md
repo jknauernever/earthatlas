@@ -32,6 +32,7 @@ kind of failure turns up, with how it was settled. Verdicts:
 | floods-bake `HTTP 5xx`, `NOAA returned only N of M gauges`, or `N of M gauges could not be read` | transient | NOAA's gauge service sometimes answers empty or short for a while (seen 2026-12-28). The bake keeps the last good file and runs again within the hour. |
 | floods-bake `GATE REFUSED: only N gauges / warning areas, down from M` | transient | One of the sources answered short. needs_josh if it repeats 3+ runs in a row: the source changed. `the new list has lost N rivers` is always needs_josh (code bug). |
 | floods-bake `every gauge failed` in the flood maps step | upstream_outage | NOAA's flood map library or USGS's river outlines are down. River levels were already published in that run. |
+| wet-ground-bake `HTTPError 5xx`, `URLError`, `ConnectionResetError` | transient | NOAA's cloud bucket dropped the connection after 4 tries. Finished frames are kept and the next run (3 hours) picks up the rest. |
 | Same workflow failing the same way 3+ runs in a row | needs_josh | Even if each one looks transient. Exception: every one of them is the same upstream outage message (or PROBE says so) → still upstream_outage; the 48 h rule escalates it once. |
 
 ## Live AIS recorder

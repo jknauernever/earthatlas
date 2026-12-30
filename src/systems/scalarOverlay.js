@@ -21,6 +21,8 @@ const IMG_SIZE = 2048        // globe-mode mercator image (px per side)
 const PROJ_TOLERANCE = 3     // px round-trip error ⇒ off-globe
 const LUT_SIZE = 256
 const RASTER_SCALE = 2       // raster at 1/2 css resolution, smoothed up
+const BOX_IMG_SIZE = 2048    // replay frames of a regional tape, spread over its own box only
+const WORLD = [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]]
 const TAPE_IMG_SIZE = 1024   // replay frames (data is 0.4°; 1024 px ≈ 0.35°/px)
 
 // Parse the small set of color forms layerDefs uses: rgb()/rgba(). Alpha
@@ -263,6 +265,7 @@ export class ScalarOverlayLayer {
     this._mask = opts.mask || null
     this._opacity = opts.opacity ?? 0.6
     this._feather = !!opts.feather
+    this._ownBox = !!opts.ownBox
     this._lut = buildLut(opts.colorStops, opts.min, opts.max)
     this._lutKey = JSON.stringify([opts.colorStops, opts.min, opts.max])
     // Replay: `field` is a TapeField; frames are composited (cross-faded)
@@ -463,11 +466,16 @@ export class ScalarOverlayLayer {
     if (this._tape) {
       if (!this._img) {
         try {
-          this._gl = new TapeWarpGL(TAPE_IMG_SIZE)
+          const m = this._tape.meta
+          // Opt-in: a fine regional tape would be a smear at the world image's 0.35 degrees a pixel.
+          const b = this._ownBox ? { west: m.lon0 - m.dLon / 2, east: m.lon0 + (m.nLon - 0.5) * m.dLon, north: m.lat0 - m.dLat / 2, south: m.lat0 + (m.nLat - 0.5) * m.dLat } : null
+          this._gl = new TapeWarpGL(b ? BOX_IMG_SIZE : TAPE_IMG_SIZE, b)
           this._img = this._gl.canvas
+          if (b) this._corners = [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]]
         } catch (err) {
           console.warn('[systems] tape WebGL unavailable, using cross-fade:', err)
           this._gl = null
+          this._glFailed = true
           this._img = document.createElement('canvas')
           this._img.width = TAPE_IMG_SIZE
           this._img.height = TAPE_IMG_SIZE
@@ -492,10 +500,11 @@ export class ScalarOverlayLayer {
         // whole canvas and repaint the map every frame forever — even with
         // the replay parked. _pushImg() uploads exactly when a frame is drawn.
         animate: false,
-        coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]],
+        coordinates: this._corners || WORLD,
       })
       // Below the style's labels so place names stay readable over the wash.
-      const firstSymbol = (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
+      // And straight under Flooding when that is on the map, so it never flashes over it.
+      const firstSymbol = map.getLayer('ea-flood-warn') ? 'ea-flood-warn' : (map.getStyle()?.layers || []).find((l) => l.type === 'symbol')?.id
       map.addLayer({
         id: this._imgId,
         type: 'raster',
@@ -551,8 +560,10 @@ export class ScalarOverlayLayer {
 
     const geo = getGlobeGeometry(map, w, h)
 
-    // Globe mode → Mapbox-draped image; clear our canvas and bail.
-    if (geo) {
+    // Globe mode → Mapbox-draped image; clear our canvas and bail. An own-box tape is as fine as its data in that image, so it
+    // stays there at every zoom: a true map layer keeps its place under Flooding. The other mode's canvas does not between
+    // zoom 3.5 and 6, where Mapbox draws fills and lines before any custom layer and it hid the warning areas (2026-12-30).
+    if (geo || (this._ownBox && this._tape && !this._glFailed)) {
       if (this._mode !== 'globe') { this._mode = 'globe'; this._freeze.end() }
       this._clear()
       this._ensureImg()

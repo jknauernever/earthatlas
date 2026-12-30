@@ -389,6 +389,16 @@
 .floodDot { border-radius: 50%; border: 1.4px solid #fff; box-sizing: border-box; }
 .floodBox { width: 14px; height: 10px; border-radius: 2px; border: 1.4px solid; box-sizing: border-box; }
 .floodDotted { width: 16px; border-top: 3px dotted #ffd60a; }
+.floodLand { width: 16px; height: 12px; flex: none; box-sizing: border-box; }
+.floodPair { display: flex; gap: 1px; margin: 0 -1px; }
+/* One scale: the mark as it looks on the map, its color, its name, how many. */
+.floodScale { display: flex; gap: 2px; margin-bottom: 4px; }
+.floodStep { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; font-size: 10.5px; line-height: 1.3; color: rgba(255, 255, 255, 0.78); }
+.floodStepMark { height: 17px; display: grid; place-items: center; }
+.floodStep > i { width: 100%; height: 6px; margin: 2px 0 4px; }
+.floodStep:first-child > i { border-radius: 3px 0 0 3px; }
+.floodStep:last-child > i { border-radius: 0 3px 3px 0; }
+.floodStep b { font-size: 12px; font-variant-numeric: tabular-nums; }
 .floodCount { margin-left: auto; padding-left: 8px; font-variant-numeric: tabular-nums; }
 .legendGlow { width: 13px; height: 13px; border-radius: 50%; flex: none; margin: 2px; }
 
@@ -730,6 +740,7 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(3px);
 }
+.hoverTipHit + .hoverTipHit { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.14); }
 .hoverTipHead {
   font-size: 12px;
   font-weight: 600;

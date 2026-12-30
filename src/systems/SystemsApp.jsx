@@ -47,6 +47,8 @@ import { FloodsOverlay } from './floodsOverlay.js'
 import { TraceFacilitiesOverlay } from './traceFacilitiesOverlay.js'
 import MeasurePicker from './MeasurePicker.jsx'
 import FungiPicker from './FungiPicker.jsx'
+import WetGroundPicker from './WetGroundPicker.jsx'
+import { DEFAULT_RAIN_WINDOW, RAIN_WINDOWS, isRainWindow, loadPair, pairPopup, rainShown, wetHover } from './wetGround.js'
 import { fungiMeasure, loadFungiField } from './fungiData.js'
 import { FungiTilesOverlay } from './fungiTiles.js'
 import { FungiThreadsLayer } from './fungiThreads.js'
@@ -245,11 +247,17 @@ function readUrlState() {
     eg: sp.get('eg'), // Emission sources: measure (ch4, pm2_5, co2e_20yr, …)
     es: sp.get('es'), // Emission sources: kinds of site shown (comma list)
     fgm: sp.get('fgm'), // Underground fungi: which map (hyphae, am-rich, ecm-rare-emp, …)
+    rtd: sp.get('rtd'), // Rainfall total: 1d or 3d (7d is the default, so it is not written)
     play: sp.get('play') !== '0',
     fgt: sp.get('fgt'), // Underground fungi: '0' = living threads off
     lat: num('lat'), lng: num('lng'), z: num('z'),
   }
 }
+
+// Rainfall total and Soil wetness: one switch, one picture at a time, both numbers wherever you point (wetGround.js).
+const WET_IDS = ['wetrain', 'soilwet']
+/** A replay's place, to hand to another layer. Parked at its end means "the latest", whatever time that is over there. */
+const replaySnapshot = (rc) => ({ ...rc.snapshot(), ...(rc.atLive ? { t: Infinity } : {}) })
 
 function writeUrlQuery(qs) {
   if (typeof window === 'undefined') return
@@ -771,6 +779,10 @@ export default function SystemsApp() {
     return m
   })
   const [fungiShown, setFungiShown] = useState(fungiWant)
+  // Rainfall total: the window asked for. The one on the map (wetGround.js rainShown) follows when its data is in.
+  const [rainWant, setRainWant] = useState(() => { rainShown.id = isRainWindow(initial.rtd) ? initial.rtd : DEFAULT_RAIN_WINDOW; return rainShown.id })
+  const rainWantRef = useRef(rainWant)
+  rainWantRef.current = rainWant
   const [fungiThreadsOn, setFungiThreadsOn] = useState(() => initial.fgt !== '0')
   const [traceSectors, setTraceSectors] = useState(() => {
     const ks = (initial.es || '').split(',').filter((k) => SECTOR_STYLE[k])
@@ -816,6 +828,59 @@ export default function SystemsApp() {
   const smokeGroundLoadRef = useRef({}) // per-layer: false | true | 'failed'
   const stateRef = useRef({})
   stateRef.current = { layerOn, layerStatus, layerMeta, smokeMode }
+
+  // What a wind, current or color-wash layer says at one spot: the frame on screen, stamped with ITS run/time. The click card
+  // and the mouseover both read it here, so they can't disagree.
+  const fieldAt = (def, lng, lat) => {
+    const { layerMeta, smokeMode } = stateRef.current
+    const rc = replayRef.current?.layerId === def.id ? replayRef.current : null
+    const extra = def.extraGrid ? fieldsRef.current[`${def.id}:extra`]?.sampleScalar(lng, lat) : null
+    // Smoke altitude handoff: in ground mode, the HRRR grid with its own what-you'd-breathe words, not the column model.
+    const groundGrid = def.ground && smokeMode === 'ground' ? fieldsRef.current[`${def.id}:ground`] : null
+    if (groundGrid) {
+      const tape = rc?.tape?.meta?.kind === def.ground.tape?.tapeKind ? rc?.tape : null
+      const s = (tape || groundGrid).sampleScalar(lng, lat)
+      return s ? { popup: def.ground.popup(s, tape ? tape.metaAt() : groundGrid.meta, extra), ground: true } : null
+    }
+    const field = rc?.tape || fieldsRef.current[def.id]
+    const sample = def.kind === 'vector' ? field?.sample(lng, lat) : field?.sampleScalar(lng, lat)
+    if (!sample) return null
+    // Flight layers hand the popup the heading/speed at the spot.
+    const flight = instancesRef.current.flight
+    const more = def.flight && flight?.rc?.layerId === def.id ? flight.field.sample(lng, lat) : extra
+    return { popup: def.popup(sample, rc?.tape ? rc.tape.metaAt() : layerMeta[def.id], more) }
+  }
+
+  // Stitched US radar on screen AND covering this spot: the satellite field is hidden here, so its value would describe data
+  // that is not drawn (Josh, 2026-09-29). Read the radar tile that IS drawn. Null where radar isn't what is on screen.
+  const radarAt = async (def, lng, lat) => {
+    const cdef = LAYERS.find((d) => d.companionOf === def.id)
+    const sh = cdef && rasterSlotsRef.current[`${cdef.id}:__shown`]
+    const payload = cdef && fieldsRef.current[cdef.id]
+    const tier = sh?.key && sh.key === sh.want ? payload?.tiers?.find((t) => t.key === sh.key) : null
+    if (tier?.coverage && tierSees(tier, lat, lng)) {
+      const owner = replayRef.current || eventReplayRef.current || fireReplayRef.current
+      const atLive = !owner || owner.atLive
+      const ts = rasterTimeState(payload, owner?.t ?? Date.now(), atLive, false)
+      const url = ts.urls.get(tier.key)
+      const src = payload.sources.find((sr) => sr.key === tier.key)
+      const frameMs = atLive ? payload.meta?.valid_ms : src?.frameAt?.(owner.t, false)
+      const when = frameMs ? `${new Date(frameMs).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'this moment'
+      const rd = url ? await readRadarAt(url, lng, lat, src?.maxzoom ?? 7) : null
+      const fmt = (v) => (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toString())
+      const band = rd && !rd.dry ? (rd.hi == null ? `over ${fmt(rd.lo)} mm/h` : `${fmt(rd.lo)}–${fmt(rd.hi)} mm/h`) : null
+      const mid = rd && !rd.dry ? (rd.hi == null ? rd.lo : (rd.lo + rd.hi) / 2) : 0
+      return {
+        head: !url ? 'No radar frame at this moment' : !rd ? 'Radar reading unavailable' : rd.dry ? 'No rain on radar' : `${(def.words.find((w) => mid < w.max) || def.words[def.words.length - 1]).label} on radar`,
+        big: band || (rd?.dry ? 'under 0.1 mm/h' : '—'),
+        alt: band ? `${(mid / 25.4).toFixed(2)} in/h` : 'NOAA ground radar',
+        meta: `US ground radar + gauges (NOAA MRMS, 1 km), measured ${when}. The rate is the colour band the radar image shows at this spot.`,
+        ai: `NOAA MRMS radar precipitation rate at the clicked point: ${band || (rd?.dry ? 'no rain (below 0.1 mm/h)' : 'unreadable')}, frame ${frameMs ? new Date(frameMs).toISOString() : 'unknown'}. This is a DIRECT radar measurement at 1 km, not the satellite estimate. Use only this value; do not mention satellite or GSMaP for this point.`,
+        link: { href: 'https://www.nssl.noaa.gov/projects/mrms/', label: 'Source: NOAA MRMS ↗' },
+      }
+    }
+    return null
+  }
 
   // ─── Lazy loading: fetch a layer's data the first time it's turned on ─────
   // Grid layers load the baked meta+bin pair; events/raster layers bring
@@ -1124,69 +1189,22 @@ export default function SystemsApp() {
           }
         }
         if (def.kind === 'raster') continue // raster popups: open the full tool instead
-        // Smoke altitude handoff: in ground mode, sample the HRRR grid with
-        // its own what-you'd-breathe popup instead of the column model.
-        if (def.ground && stateRef.current.smokeMode === 'ground' && fieldsRef.current[`${def.id}:ground`]) {
-          // During ground replay, sample the tape's frame at the cursor.
-          const rc2 = replayRef.current
-          const tapeF = rc2 && rc2.layerId === def.id && rc2.tape?.meta?.kind === def.ground.tape?.tapeKind ? rc2.tape : null
-          const gf = tapeF || fieldsRef.current[`${def.id}:ground`]
-          const s = gf.sampleScalar(e.lngLat.lng, e.lngLat.lat)
-          const gx = def.extraGrid ? fieldsRef.current[`${def.id}:extra`] : null
-          const gxs = gx ? gx.sampleScalar(e.lngLat.lng, e.lngLat.lat) : null
-          if (s) sections.push(sectionHtml(def.ground.popup(s, tapeF ? tapeF.metaAt() : gf.meta, gxs)))
-          continue
-        }
-        // Stitched US radar on screen AND covering this spot: the satellite
-        // field is hidden here, so its value would describe data that is not
-        // drawn (Josh, 2026-09-29). Read the radar tile that IS drawn.
-        {
-          const cdef = LAYERS.find((d) => d.companionOf === def.id)
-          const sh = cdef && rasterSlotsRef.current[`${cdef.id}:__shown`]
-          const payload = cdef && fieldsRef.current[cdef.id]
-          const tier = sh?.key && sh.key === sh.want ? payload?.tiers?.find((t) => t.key === sh.key) : null
-          if (tier?.coverage && tierSees(tier, e.lngLat.lat, e.lngLat.lng)) {
-            const owner = replayRef.current || eventReplayRef.current || fireReplayRef.current
-            const atLive = !owner || owner.atLive
-            const ts = rasterTimeState(payload, owner?.t ?? Date.now(), atLive, false)
-            const url = ts.urls.get(tier.key)
-            const src = payload.sources.find((sr) => sr.key === tier.key)
-            const frameMs = atLive ? payload.meta?.valid_ms : src?.frameAt?.(owner.t, false)
-            const when = frameMs ? `${new Date(frameMs).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'this moment'
-            const rd = url ? await readRadarAt(url, e.lngLat.lng, e.lngLat.lat, src?.maxzoom ?? 7) : null
-            const fmt = (v) => (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toString())
-            const band = rd && !rd.dry ? (rd.hi == null ? `over ${fmt(rd.lo)} mm/h` : `${fmt(rd.lo)}–${fmt(rd.hi)} mm/h`) : null
-            const mid = rd && !rd.dry ? (rd.hi == null ? rd.lo : (rd.lo + rd.hi) / 2) : 0
-            sections.push(sectionHtml({
-              head: !url ? 'No radar frame at this moment' : !rd ? 'Radar reading unavailable' : rd.dry ? 'No rain on radar' : `${(def.words.find((w) => mid < w.max) || def.words[def.words.length - 1]).label} on radar`,
-              big: band || (rd?.dry ? 'under 0.1 mm/h' : '—'),
-              alt: band ? `${(mid / 25.4).toFixed(2)} in/h` : 'NOAA ground radar',
-              meta: `US ground radar + gauges (NOAA MRMS, 1 km), measured ${when}. The rate is the colour band the radar image shows at this spot.`,
-              ai: `NOAA MRMS radar precipitation rate at the clicked point: ${band || (rd?.dry ? 'no rain (below 0.1 mm/h)' : 'unreadable')}, frame ${frameMs ? new Date(frameMs).toISOString() : 'unknown'}. This is a DIRECT radar measurement at 1 km, not the satellite estimate. Use only this value; do not mention satellite or GSMaP for this point.`,
-              link: { href: 'https://www.nssl.noaa.gov/projects/mrms/', label: 'Source: NOAA MRMS ↗' },
-            }))
-            continue
-          }
-        }
-        // Replay layers read the frame on screen, stamped with ITS run/time.
+        const radar = await radarAt(def, e.lngLat.lng, e.lngLat.lat)
+        if (radar) { sections.push(sectionHtml(radar)); continue }
         const rc = replayRef.current
-        const tapeField = rc && rc.layerId === def.id ? rc.tape : null
-        const field = tapeField || fieldsRef.current[def.id]
-        if (!field) continue
-        const sample = def.kind === 'vector'
-          ? field.sample(e.lngLat.lng, e.lngLat.lat)
-          : field.sampleScalar(e.lngLat.lng, e.lngLat.lat)
-        if (!sample) continue
-        const extraField = def.extraGrid ? fieldsRef.current[`${def.id}:extra`] : null
-        let extraSample = extraField ? extraField.sampleScalar(e.lngLat.lng, e.lngLat.lat) : null
-        // Flight layers hand the popup the heading/speed at the click.
-        const flightInst = instancesRef.current.flight
-        if (def.flight && flightInst?.rc?.layerId === def.id) extraSample = flightInst.field.sample(e.lngLat.lng, e.lngLat.lat)
-        const modeled = def.popup(sample, tapeField ? tapeField.metaAt() : layerMeta[def.id], extraSample)
+        const reading = fieldAt(def, e.lngLat.lng, e.lngLat.lat)
+        if (!reading) continue
+        const modeled = reading.popup
+        if (reading.ground) { sections.push(sectionHtml(modeled)); continue }
         // Under an identified source, "(a source region or plume upwind)" is
         // dead weight — the marker section above IS the source.
         if (plumeHit && GAS_SOURCE_DEFS.some((g) => g.id === def.id)) modeled.alt = 'the wider air around this site'
         sections.push(sectionHtml(modeled))
+        // Rainfall total and Soil wetness answer for each other: both numbers, one moment.
+        if (WET_IDS.includes(def.id)) {
+          const other = await pairPopup(def.id, rc?.t ?? layerMeta[def.id].valid_ms, e.lngLat.lng, e.lngLat.lat).catch(() => null)
+          if (other) sections.push(sectionHtml(other))
+        }
         // Correlation, stated plainly: wildfires emit these gases (and CAMS
         // assimilates satellite fire emissions), so when an active fire sits
         // near the click, say so — even if the fire layer is off.
@@ -1719,6 +1737,7 @@ export default function SystemsApp() {
           opacity: active.scalar.opacity,
           mask: active.scalar.mask,
           feather: active.scalar.feather,
+          ownBox: active.scalar.ownBox,
           tape: !!tapeSel,
         })
         inst.scalar = { id: slotId, layer }
@@ -2457,27 +2476,102 @@ export default function SystemsApp() {
   }, [mapReady, layerOn.fungi, layerStatus.fungi, fungiShown, fungiThreadsOn])
   useEffect(() => { instancesRef.current.emissions?.setSectors(traceSectors) }, [traceSectors])
 
+  // Rainfall total: swap to another window once it is loaded, at the same moment on the bar (as the data refresh below does).
+  useEffect(() => {
+    if (rainWant === rainShown.id) return
+    if (layerStatus.wetrain !== 'ok') { rainShown.id = rainWant; return } // first load will fetch it
+    const ds = `rain-total-${rainWant}`
+    Promise.all([loadGridField(ds, ds), TapeField.load(ds, ds)])
+      .then(([grid, tape]) => {
+        if (rainWantRef.current !== rainWant) return
+        rainShown.id = rainWant
+        fieldsRef.current.wetrain = grid
+        fieldsRef.current['wetrain:tape'] = tape
+        const inst = instancesRef.current, rc = replayRef.current
+        if (rc?.layerId === 'wetrain') { resumeRef.current.wetrain = replaySnapshot(rc); rc.destroy(); replayRef.current = null; setReplay(null) }
+        if (inst.scalar?.id.startsWith('wetrain')) { inst.scalar.layer.destroy(); inst.scalar = null }
+        setLayerMeta((m) => ({ ...m, wetrain: grid.meta }))
+        setLayerStatus((s) => ({ ...s, 'wetrain:tape': 'ok' }))
+        setDataEpoch((n) => n + 1)
+      })
+      .catch((err) => { console.warn('[systems] rainfall window unavailable:', rainWant, err); if (rainWantRef.current === rainWant) setRainWant(rainShown.id) })
+  }, [rainWant, layerStatus.wetrain])
+
+  // The quick switch between rainfall and soil keeps the moment on the bar, playing or not.
+  const pickWet = useCallback((id) => {
+    const to = id === 'soil' ? 'soilwet' : 'wetrain'
+    if (id !== 'soil') setRainWant(id)
+    if (stateRef.current.layerOn[to]) return
+    const rc = replayRef.current
+    if (rc && WET_IDS.includes(rc.layerId)) resumeRef.current[to] = replaySnapshot(rc)
+    setLayerOn((on) => ({ ...on, wetrain: to === 'wetrain', soilwet: to === 'soilwet' }))
+  }, [])
+
   // ─── Hover: one listener, one tooltip, every discrete layer ──────────────
-  // Continuous fields (wind, currents, every scalar wash) are deliberately
-  // NOT probed — a value exists at every pixel there, so a tooltip would
-  // trail the cursor everywhere saying something nobody asked for. Those
-  // stay click-to-inspect.
+  // Every layer that is on answers, one block each: markers and shapes under the pointer first, then wind, currents and the
+  // color wash (Josh, 2026-12-30: "I just see one"). Rainfall total and Soil wetness give both their numbers.
   useEffect(() => {
     if (!mapReady) return
     const map = mapRef.current
     if (!map) return
     let raf = 0
     let pt = null
+    let pairAsked = null
     const run = () => {
       raf = 0
       if (!pt) { setHoverTip(null); return }
-      let hit = null
-      try { hit = probeHover(pt.x, pt.y, instancesRef.current, stateRef.current.layerOn) } catch { hit = null }
+      const hits = probeHover(pt.x, pt.y, instancesRef.current, stateRef.current.layerOn)
       // The cursor is the cheap half of the affordance and works even for
       // layers that have no highlight of their own yet.
-      try { map.getCanvas().style.cursor = hit ? 'pointer' : '' } catch { /* map torn down */ }
-      setHoverTip(hit ? { ...hit, x: pt.x, y: pt.y } : null)
+      try { map.getCanvas().style.cursor = hits.length ? 'pointer' : '' } catch { /* map torn down */ }
+      hits.push(...fieldTips())
+      setHoverTip(hits.length ? { hits, x: pt.x, y: pt.y } : null)
     }
+    const again = () => { if (pt && !raf) raf = requestAnimationFrame(run) }
+    const fieldTips = () => {
+      const { layerOn, layerStatus } = stateRef.current
+      const ll = map.unproject([pt.x, pt.y]), back = map.project(ll)
+      if (Math.abs(back.x - pt.x) + Math.abs(back.y - pt.y) > 3) return [] // off the globe
+      const out = []
+      for (const def of LAYERS) {
+        if ((def.kind !== 'vector' && def.kind !== 'scalar') || !layerOn[def.id] || layerStatus[def.id] !== 'ok') continue
+        try {
+          if (WET_IDS.includes(def.id)) { const w = wetTip(def.id, ll); if (w) out.push(w); continue }
+          const p = def.id === 'rain' && radarHere(def, ll) ? radarTip(def, ll) : fieldAt(def, ll.lng, ll.lat)?.popup
+          // Wind and currents say which way in their heading; the rest are named by their layer.
+          if (p) out.push({ lines: [def.kind === 'vector' ? p.head : def.name, p.alt ? `${p.big} (${p.alt})` : p.big], color: def.hue })
+        } catch { /* a frame still loading: this layer has nothing to say yet */ }
+      }
+      return out
+    }
+    // Where US radar is what's drawn, the reading comes from its picture: fetched once the pointer rests, then kept for that spot.
+    const radarHere = (def, ll) => {
+      const c = LAYERS.find((d) => d.companionOf === def.id), sh = c && rasterSlotsRef.current[`${c.id}:__shown`]
+      const tier = sh?.key && sh.key === sh.want ? fieldsRef.current[c.id]?.tiers?.find((t) => t.key === sh.key) : null
+      return !!tier?.coverage && tierSees(tier, ll.lat, ll.lng)
+    }
+    let radarRead = { key: null, popup: null }, radarTimer = 0
+    const radarTip = (def, ll) => {
+      const key = `${pt.x}|${pt.y}|${map.getZoom()}|${ll.lng}|${replayRef.current?.playing ? 'playing' : replayRef.current?.t}`
+      if (radarRead.key === key) return radarRead.popup
+      radarRead = { key, popup: null }
+      clearTimeout(radarTimer)
+      radarTimer = setTimeout(() => radarAt(def, ll.lng, ll.lat).then((popup) => {
+        if (radarRead.key === key) { radarRead.popup = popup; again() }
+      }).catch(() => {}), 150)
+      return null
+    }
+    const wetTip = (id, ll) => {
+      const rc = replayRef.current?.layerId === id ? replayRef.current : null
+      const field = rc?.tape || fieldsRef.current[id], t = rc?.t ?? field.meta.valid_ms
+      if (!rc?.playing && pairAsked !== `${id}|${rainShown.id}|${t}`) { // a still moment: fetch the other layer's frame for it, once
+        pairAsked = `${id}|${rainShown.id}|${t}`
+        loadPair(id, t).then(again).catch(() => {})
+      }
+      return wetHover(id, field, t, ll.lng, ll.lat)
+    }
+    // The number under a resting pointer keeps up with the replay.
+    const follow = setInterval(() => { if (replayRef.current?.playing) again() }, 400)
     const onMove = (e) => {
       pt = { x: e.point.x, y: e.point.y }
       if (!raf) raf = requestAnimationFrame(run)
@@ -2489,6 +2583,7 @@ export default function SystemsApp() {
     map.on('mousemove', onMove)
     map.on('mouseout', onOut)
     return () => {
+      clearInterval(follow); clearTimeout(radarTimer)
       map.off('mousemove', onMove)
       map.off('mouseout', onOut)
       if (raf) cancelAnimationFrame(raf)
@@ -2900,6 +2995,7 @@ export default function SystemsApp() {
     if (photos.photo !== 'best') sp.set('pt', photos.photo) // not `ph` (the acidity layer's key): see useMapPhotos above
     if (layerOn.emissions && traceMeasure !== PRIMARY_MEASURE) sp.set('eg', traceMeasure)
     if (layerOn.emissions && traceSectors) sp.set('es', [...traceSectors].join(','))
+    if (layerOn.wetrain && rainWant !== DEFAULT_RAIN_WINDOW) sp.set('rtd', rainWant)
     if (layerOn.fungi && fungiWant !== 'hyphae') sp.set('fgm', fungiWant)
     if (layerOn.fungi && !fungiThreadsOn) sp.set('fgt', '0')
     if (!playOn && LAYERS.some((d) => layerOn[d.id] && (d.tape || d.ground?.tape || d.timeline || d.id === 'hotspots'))) sp.set('play', '0')
@@ -2912,7 +3008,7 @@ export default function SystemsApp() {
     // The URL is now canonical for this view — queue its social share card
     // (debounced + deduped; see src/lib/shareCard.js).
     if (mapReady) scheduleViewCard(captureShareImage)
-  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, playOn])
+  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, rainWant, playOn])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -3080,7 +3176,7 @@ export default function SystemsApp() {
         const cw = mapRef.current?.getCanvas?.()?.clientWidth || 0
         const ch = mapRef.current?.getCanvas?.()?.clientHeight || 0
         const flipX = cw && hoverTip.x > cw - 240
-        const flipY = ch && hoverTip.y > ch - 110
+        const flipY = ch && hoverTip.y > ch - 50 - 60 * hoverTip.hits.length
         return (
           <div
             className={styles.hoverTip}
@@ -3088,17 +3184,21 @@ export default function SystemsApp() {
               left: hoverTip.x,
               top: hoverTip.y,
               transform: `translate(${flipX ? 'calc(-100% - 14px)' : '14px'}, ${flipY ? 'calc(-100% - 14px)' : '14px'})`,
-              borderColor: hoverTip.color ? `${hoverTip.color}8c` : 'rgba(255,255,255,0.25)',
+              borderColor: hoverTip.hits.length === 1 && hoverTip.hits[0].color ? `${hoverTip.hits[0].color}8c` : 'rgba(255,255,255,0.25)',
             }}
             aria-hidden="true"
           >
-            {hoverTip.lines.map((ln, i) => (
-              <div
-                key={ln + i}
-                className={i === 0 ? styles.hoverTipHead : styles.hoverTipLine}
-                style={i === 0 && hoverTip.color ? { color: hoverTip.color } : undefined}
-              >
-                {ln}
+            {hoverTip.hits.map((hit, h) => (
+              <div key={h} className={styles.hoverTipHit}>
+                {hit.lines.map((ln, i) => (
+                  <div
+                    key={ln + i}
+                    className={i === 0 ? styles.hoverTipHead : styles.hoverTipLine}
+                    style={i === 0 && hit.color ? { color: hit.color } : undefined}
+                  >
+                    {ln}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
@@ -3145,7 +3245,7 @@ export default function SystemsApp() {
             // The top-center pills (Emission sources, Underground fungi) own
             // this spot while they show; the mode cue drops below them.
             style={(() => {
-              const pills = (layerOn.emissions && layerStatus.emissions === 'ok' ? 1 : 0) + (layerOn.fungi && layerStatus.fungi === 'ok' ? 1 : 0)
+              const pills = (layerOn.emissions && layerStatus.emissions === 'ok' ? 1 : 0) + (layerOn.fungi && layerStatus.fungi === 'ok' ? 1 : 0) + (WET_IDS.some((k) => layerOn[k]) ? 1 : 0)
               return pills ? { transform: `translateX(-50%) translateY(${40 * pills}px)` } : undefined
             })()}
           >
@@ -3168,6 +3268,11 @@ export default function SystemsApp() {
         />
       )}
 
+      {WET_IDS.some((k) => layerOn[k]) && (
+        <WetGroundPicker value={layerOn.soilwet ? 'soil' : rainWant} onPick={pickWet}
+          loading={layerOn.soilwet ? layerStatus.soilwet === 'loading' : layerStatus.wetrain === 'loading' || rainWant !== rainShown.id}
+          stackTop={layerOn.emissions && layerStatus.emissions === 'ok' ? 98 : 0} />
+      )}
       {layerOn.fungi && layerStatus.fungi === 'ok' && (
         <FungiPicker
           measure={fungiWant}
@@ -3434,6 +3539,17 @@ export default function SystemsApp() {
                         {DENSITIES.map((d) => (
                           <button key={d.id} className={density === d.id ? styles.chipActive : styles.chip} onClick={() => setDensity(d.id)}>
                             {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : def.id === 'wetrain' ? (
+                    <div className={styles.field}>
+                      <label className={styles.fieldLabel}>Add up the rain over the past</label>
+                      <div className={styles.chipRow}>
+                        {RAIN_WINDOWS.map((w) => (
+                          <button key={w.id} className={rainWant === w.id ? styles.chipActive : styles.chip} onClick={() => setRainWant(w.id)}>
+                            {w.label}
                           </button>
                         ))}
                       </div>

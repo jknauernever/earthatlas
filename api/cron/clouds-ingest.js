@@ -24,7 +24,8 @@ export const maxDuration = 60
 //   systems/mrms-conus-tape.json               the index of them
 //   systems/gsmap-rain-tape/2026-09-23-2230.png  one half-hourly tape frame
 //   systems/gsmap-rain-{tape.json,meta.json,grid.bin}  its index + newest grid
-const ALLOWED = /^systems\/((gmgsi-clouds|gsmap-now|mrms-conus)(\.webp|\.pmtiles|-meta\.json|-tape\.json|\/\d+\.pmtiles)|gsmap-rain(-tape\.json|-meta\.json|-grid\.bin|-tape\/\d{4}-\d{2}-\d{2}-\d{4}\.png))$/
+//   systems/rain-total-{1d,3d,7d}…, systems/soil-wetness…   the same set (scripts/bake-wet-ground.py)
+const ALLOWED = /^systems\/((gmgsi-clouds|gsmap-now|mrms-conus)(\.webp|\.pmtiles|-meta\.json|-tape\.json|\/\d+\.pmtiles)|(gsmap-rain|rain-total-[137]d|soil-wetness)(-tape\.json|-meta\.json|-grid\.bin|-tape\/\d{4}-\d{2}-\d{2}-\d{4}\.png))$/
 
 const BLOB_PUBLIC_BASE =
   process.env.BLOB_PUBLIC_BASE || 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com'

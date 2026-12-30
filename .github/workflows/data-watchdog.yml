@@ -52,7 +52,7 @@ jobs:
           # Imports that run at least hourly: the next run usually fixes a blip by itself, so one opens an alert only after
           # FREQUENT_RUNS failures in a row lasting FREQUENT_FOR. (2026-12-29/30: nine alerts in two days for the flood
           # import, three emails each, all over by the next run or two.)
-          FREQUENT = {'floods-bake.yml', 'mrms-bake.yml', 'gsmap-bake.yml', 'gmgsi-bake.yml'}
+          FREQUENT = {'floods-bake.yml', 'mrms-bake.yml', 'gsmap-bake.yml', 'gmgsi-bake.yml', 'wet-ground-bake.yml'}
           FREQUENT_RUNS, FREQUENT_FOR = 3, dt.timedelta(hours=2)
           now = dt.datetime.now(dt.timezone.utc)
 
@@ -260,8 +260,11 @@ jobs:
                   resolve(title, f'Fresh again: {what} {day}.')
 
           # 2b. Hourly data, timed in hours. river levels: every hour (floods-bake.yml), so 4 hours = several runs missed.
-          for name, url, max_h, wf in [
-              ('river flooding (/inmotion)', 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/floods.json', 4, 'floods-bake.yml'),
+          # Rain totals: every 3 hours; soil wetness: a new frame every 6, timed from the last run that made one.
+          for name, url, max_h, wf, seen, start in [
+              ('river flooding (/inmotion)', 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/floods.json', 4, 'floods-bake.yml', 'river levels', 'floods'),
+              ('rainfall totals (/inmotion)', 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/rain-total-7d-meta.json', 10, 'wet-ground-bake.yml', 'rainfall totals', 'wetground'),
+              ('soil wetness (/inmotion)', 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/soil-wetness-meta.json', 16, 'wet-ground-bake.yml', 'soil wetness', 'wetground'),
           ]:
               title = f'Data stale: {name}'
               cause = failing_alerts.get(wf)
@@ -272,8 +275,8 @@ jobs:
                   continue
               hours = (now - made).total_seconds() / 3600
               if hours > max_h:
-                  lines = [f'Last updated **{made:%Y-%m-%d %H:%M} UTC** ({hours:.0f} hours ago; alert after {max_h}). Visitors see river levels up to that time.', url,
-                           f'Check the runs of {wf}: `gh run list --workflow {wf}`. If there are none, Vercel is not starting it (api/cron/gh-dispatch?wf=floods).']
+                  lines = [f'Last updated **{made:%Y-%m-%d %H:%M} UTC** ({hours:.0f} hours ago; alert after {max_h}). Visitors see {seen} up to that time.', url,
+                           f'Check the runs of {wf}: `gh run list --workflow {wf}`. If there are none, Vercel is not starting it (api/cron/gh-dispatch?wf={start}).']
                   if cause:
                       lines.append(f'Caused by the open failure alert #{cause} ({wf}); that issue is where Josh gets told.')
                   alert(title, lines, f'stale-{made:%Y-%m-%dT%H}', assign=not cause)

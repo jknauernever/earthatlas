@@ -1,0 +1,17 @@
+.bar { cursor: default; gap: 5px; padding: 5px 8px 5px 12px; border-color: rgba(255, 255, 255, 0.2); }
+.bar:hover { border-color: rgba(255, 255, 255, 0.2); }
+.opt {
+  border: 1px solid transparent; background: none; color: inherit; font: inherit;
+  padding: 4px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+.opt:hover { background: rgba(255, 255, 255, 0.1); }
+.opt[aria-pressed='true'] { font-weight: 600; }
+.rule { width: 1px; height: 16px; background: rgba(255, 255, 255, 0.22); }
+/* Phone: the icon rail is down the left side and the map buttons down the right, so this sits between them. */
+@media (max-width: 767px) {
+  .place.place { left: 100px; transform: none; max-width: calc(100vw - 100px - 58px); }
+  .bar.bar { gap: 2px; padding: 4px 5px 4px 9px; font-size: 11px; }
+  .bar .lead { display: inline; }
+  .opt { padding: 7px 5px; }
+  .wide { display: none; }
+}

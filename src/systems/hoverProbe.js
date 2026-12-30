@@ -6,11 +6,9 @@
  * alternative and would have meant N implementations of edge-flipping,
  * styling and throttling that drifted apart.
  *
- * Scope is deliberate: **discrete features only** — points, lines and shapes
- * you can be "on". Continuous fields (wind, currents, and every scalar wash
- * like sea temperature or pressure) are excluded, because a value exists at
- * every pixel, so a tooltip would follow the cursor everywhere saying
- * something nobody asked. Those layers stay click-to-inspect.
+ * This file covers **discrete features**: points, lines and shapes you can be
+ * "on". Wind, currents and the color washes have a value at every pixel;
+ * SystemsApp adds those below these, one block per layer that is on.
  *
  * Adding a layer here needs two things: an instance that can answer
  * "what's at this pixel" (`hoverAt`, `nearest` or `hitTest` — most overlays
@@ -140,16 +138,18 @@ PROBES.push({
 })
 
 /**
- * @returns {{lines: string[], color: string}|null}
+ * One hit per layer, in drawing order. Two overlays can serve one layer (a fire's outline and its detections): the first answers.
+ * @returns {{lines: string[], color: string}[]}
  */
 export function probeHover(x, y, instances, layerOn) {
+  const hits = [], done = new Set()
   for (const p of PROBES) {
-    if (!layerOn?.[p.on]) continue
+    if (!layerOn?.[p.on] || done.has(p.on)) continue
     const inst = instances?.[p.inst]
     if (!inst) continue
     let hit = null
     try { hit = p.probe(inst, x, y) } catch { hit = null }
-    if (hit?.lines?.length) return hit
+    if (hit?.lines?.length) { hits.push(hit); done.add(p.on) }
   }
-  return null
+  return hits
 }

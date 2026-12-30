@@ -1415,6 +1415,19 @@ a bake rewrites the archive under a running server) would otherwise hand back
 uninitialised heap, and a WebP decoded from that renders as an opaque BLACK
 SQUARE over the map. `api/vessel-tiles.js` still has that bug.
 
+## Rainfall total and Soil wetness (2026-12-30)
+
+`scripts/bake-wet-ground.py`, `src/systems/wetGround.js`, `WetGroundPicker.jsx`. US lower 48, 0.04 degrees, one week.
+
+- **Rain totals** for 1, 3 and 7 days, a frame every 3 hours: NOAA MRMS MultiSensor QPE Pass 2. The 7-day total is two 72-hour
+  files plus one 24-hour file. Bytes hold the square root of millimeters. `wet-ground-mask.json` is where radar sees.
+- **Soil wetness**, a frame every 6 hours: `SOILSAT_TOP` from the National Water Model analysis, read by byte range.
+- One picture at a time (both use the scalar canvas). The switch keeps the moment on the bar; pointing or clicking gives both numbers.
+- `motion: false` in a tape index turns optical flow off: totals fill and drain in place.
+- `scalar.ownBox` draws a regional tape on its own patch of the map in place of the world image, so it stays sharp when zoomed out.
+- The layer id is `wetrain`, not `rain...`: the US radar finds Precipitation's field by that prefix.
+- No close-up tiles: zoomed in shows the 2.5-mile average.
+
 ---
 
 _Update this file in the same change when the pipeline, renderer, or playbook

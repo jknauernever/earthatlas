@@ -18,6 +18,7 @@ import { stageColor, stageWord, CAT_COLORS, TYPE_WORDS, WW_MEANING, windWord, wh
 import { EventTape } from './eventTape.js'
 import { loadFloods, floodPopup } from './floodsData.js'
 import FloodLegend from './FloodLegend.jsx'
+import { RAIN_HUE, RAIN_MAX, RAIN_TOTAL_STOPS, SOIL_HUE, SOIL_STOPS, rainPopup, rainShown, rainWindow, soilPopup } from './wetGround.js'
 import { FUNGI_MEASURES, DEFAULT_FUNGI, FUNGI_COVERAGE, SPUN_URL, loadFungiField, fungiPopup } from './fungiData.js'
 
 // Per-layer  +  (24×24 monoline, stroke=currentColor) come from
@@ -483,6 +484,76 @@ export const LAYERS = [
     explain:
       'Watch a week of flooding move across the country. A dot appears when a river climbs over its flood level, grows and changes color as the water gets higher, and shrinks away as it drains. Rain falls first; rivers often crest a day or more later, and later still downstream.',
     popupEvent: floodPopup,
+  },
+  {
+    // How much rain fell in the 1, 3 or 7 days before the moment on the bar. The window is picked in WetGroundPicker; the
+    // getters follow it, and SystemsApp swaps the data. Bake: scripts/bake-wet-ground.py. Pairs with Flooding and Soil wetness.
+    // Not "rain…": the US radar finds Precipitation's field by that prefix, and would hide this one.
+    id: 'wetrain',
+    hue: RAIN_HUE,
+    iconSvg: '<path d="M12 2.5c3 3.6 4.5 6 4.5 8a4.5 4.5 0 0 1-9 0c0-2 1.5-4.4 4.5-8z"></path><path d="M3 18.5h18"></path><path d="M6 21.5h12"></path>',
+    group: 'water',
+    kind: 'scalar',
+    param: 'rt',
+    defaultOn: false,
+    get dataset() { return `rain-total-${rainShown.id}` },
+    get expectKind() { return this.dataset },
+    name: 'Rainfall total',
+    sub: 'US, past 1, 3 or 7 days',
+    sourceName: 'NOAA MRMS',
+    sourceUrl: 'https://www.nssl.noaa.gov/projects/mrms/',
+    stops: RAIN_TOTAL_STOPS,
+    scalar: { opacity: 0.66, noDimmer: true, feather: true, ownBox: true },
+    get tape() { return { dataset: this.dataset, expectKind: this.dataset, noLive: true, windowDays: 7 } },
+    toValue: (raw) => (raw * raw) / 25.4,
+    unit: ' inches',
+    legend: { min: 0, max: RAIN_MAX, ticks: ['0', '1', '4', '9', '16+ in'] },
+    words: [
+      { label: 'Light', range: 'under 1 inch', max: 1 },
+      { label: 'Moderate', range: '1–3 inches', max: 3 },
+      { label: 'Heavy', range: '3–6 inches', max: 6 },
+      { label: 'Very heavy', range: 'over 6 inches', max: Infinity },
+    ],
+    attribution: 'NOAA MRMS',
+    coverage: 'the lower 48 US states and the ground just past the border that US weather radar can see',
+    get factsNote() { return `Rain that fell in the ${rainWindow().days * 24} hours before the moment shown, in inches: NOAA radar corrected with rain gauges, averaged over about 2.5 miles. Snow counts as the water in it. This is a total, not how hard it is raining now.` },
+    legendNote: 'The color is how much rain fell in the 1, 3 or 7 days before the time on the bar. As it plays, an area gets deeper while rain falls and fades as old rain drops out of the count. A color means the same number of inches in all three. Radar corrected with rain gauges, averaged over about 2.5 miles. Snow counts as the water in it. A few spots with readings far above everything around them are left blank.',
+    stamp: (meta) => `total to ${fmtRun(meta.valid_ms)}`,
+    explain: 'Where the rain has piled up. Turn on Flooding with it to see rivers rise after the rain, often a day or more later. Switch to Soil wetness to see how full the ground is.',
+    popup: rainPopup,
+  },
+  {
+    id: 'soilwet',
+    hue: SOIL_HUE,
+    iconSvg: '<path d="M3 9h18"></path><path d="M12 2v4M7 3v3M17 3v3"></path><path d="M12 12c1.6 2 2.5 3.3 2.5 4.5a2.5 2.5 0 0 1-5 0c0-1.2.9-2.5 2.5-4.5z"></path><path d="M4 14h1M19 14h1M4 19h1M19 19h1"></path>',
+    group: 'water',
+    kind: 'scalar',
+    param: 'sw',
+    defaultOn: false,
+    dataset: 'soil-wetness',
+    expectKind: 'soil-wetness',
+    name: 'Soil wetness',
+    sub: 'US, NOAA model estimate',
+    sourceName: 'NOAA National Water Model',
+    sourceUrl: 'https://water.noaa.gov/about/nwm',
+    stops: SOIL_STOPS,
+    scalar: { opacity: 0.8, noDimmer: true, ownBox: true },
+    tape: { dataset: 'soil-wetness', expectKind: 'soil-wetness', noLive: true, windowDays: 7 },
+    unit: '% full',
+    legend: { min: 20, max: 100, ticks: ['20', '40', '60', '80', '100% full'] },
+    words: [
+      { label: 'Brown: drier', range: 'under 45% full', max: 45 },
+      { label: 'Pale: about half full', range: '45–55%', max: 55 },
+      { label: 'Teal: wet', range: '55–75%', max: 75 },
+      { label: 'Dark teal: very wet', range: 'over 75%', max: Infinity },
+    ],
+    attribution: 'NOAA National Water Model',
+    coverage: 'the lower 48 US states, and land across the border that drains into them',
+    factsNote: 'How full of water the top 16 inches (40 cm) of soil are, as a percent of all the water they can hold. A NOAA computer model estimate, not a measurement.',
+    legendNote: 'The color is how full of water the top 16 inches of soil are: brown is drier, teal is wetter. At 100% the ground has no room left, so more rain runs off into streams. This is an estimate from NOAA\'s National Water Model, not a measurement. NOAA works it out about every half mile; we average it over about 2.5 miles.',
+    stamp: (meta) => `model estimate for ${fmtRun(meta.valid_ms)}`,
+    explain: 'How much room the ground has left for water. Rain that falls on soil that is already full has nowhere to go but the rivers. Compare it with Rainfall total: some places are soaked after little new rain.',
+    popup: soilPopup,
   },
   {
     id: 'currents',

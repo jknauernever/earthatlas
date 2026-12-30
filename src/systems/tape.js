@@ -115,7 +115,8 @@ export class TapeField {
     // Motion-warping between frames is only physical at sub-daily cadence
     // (haze, waves, air temperature advect in hours). Daily/weekly ocean
     // fields get a plain blend — SST doesn't "flow" from one day to the next.
-    this.useFlow = (index.step_ms || 3 * 3.6e6) <= 6 * 3.6e6
+    // A tape can also say its picture never moves (`motion: false`): a rain total fills and drains in place.
+    this.useFlow = index.motion !== false && (index.step_ms || 3 * 3.6e6) <= 6 * 3.6e6
   }
 
   /** Load a tape index (Blob first, dev-data fallback). */

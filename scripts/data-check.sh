@@ -133,14 +133,19 @@ for name, url, key, limit in (
     except Exception as e:
         problems.append(f'{name}: could not read {url} ({e})')
 
-url = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/floods.json'   # hourly, so timed in hours
-try:
-    hours = (now.timestamp() - fetch(url)['fetched_ms'] / 1000) / 3600
-    fresh.append(f'River flooding (/inmotion) updated {hours:.1f} hours ago')
-    if hours > 4:
-        problems.append(f'STALE: river flooding (/inmotion) {hours:.0f} hours (limit 4)')
-except Exception as e:
-    problems.append(f'River flooding (/inmotion): could not read {url} ({e})')
+for name, file, limit in [   # updated through the day, so timed in hours
+    ('River flooding (/inmotion)', 'floods.json', 4),
+    ('Rainfall totals (/inmotion)', 'rain-total-7d-meta.json', 10),
+    ('Soil wetness (/inmotion)', 'soil-wetness-meta.json', 16),
+]:
+    url = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/systems/' + file
+    try:
+        hours = (now.timestamp() - fetch(url)['fetched_ms'] / 1000) / 3600
+        fresh.append(f'{name} updated {hours:.1f} hours ago')
+        if hours > limit:
+            problems.append(f'STALE: {name} {hours:.0f} hours (limit {limit})')
+    except Exception as e:
+        problems.append(f'{name}: could not read {url} ({e})')
 
 # Services: does the site answer, and what do the providers' public status feeds say
 UA = {'User-Agent': 'data-check'}

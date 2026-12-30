@@ -40,7 +40,6 @@ export function gaugeColor(g, v) {
   const pct = pctAbove(g, v) ?? (g.normal != null && g.u === 'ft' && !isTidal(g) ? ((v - g.normal) / TYPICAL_FT) * 100 : null)
   return pct == null ? QUIET_COLOR : (ABOVE.findLast((a) => pct >= a.from) || ABOVE[0]).color
 }
-export const WATER_COLOR = '#0a8cff'
 const NOAA_SHAPES_URL = 'https://maps.water.noaa.gov/server/rest/services/fim_libs/static_stage_based_catfim/MapServer'
 
 const levelOf = (g, v) => (v == null || g.th[0] == null ? 0 : g.th[2] != null && v >= g.th[2] ? 3 : g.th[1] != null && v >= g.th[1] ? 2 : v >= g.th[0] ? 1 : 0)
@@ -230,6 +229,20 @@ export const floodSnap = {
     for (const f of subs) f()
   },
   subscribe(f) { subs.add(f); return () => subs.delete(f) },
+}
+
+// The zoom each kind of mark first shows at. The map layers and the legend both read these, so the legend never explains a mark
+// that isn't drawn (Josh, 2026-12-30: the full list was "impossible to know what you're looking at").
+export const CALM_ZOOM = 7, WATER_ZOOM = 8, QUIET_ZOOM = 8.5, BAR_ZOOM = 9 // green dots; river water and land; every other gauge; level bars
+let stage = 0
+const stageSubs = new Set()
+export const floodStage = {
+  get: () => stage,
+  set(zoom) {
+    const next = [BAR_ZOOM, QUIET_ZOOM, WATER_ZOOM, CALM_ZOOM].find((z) => zoom >= z) || 0
+    if (next !== stage) { stage = next; for (const f of stageSubs) f() }
+  },
+  subscribe(f) { stageSubs.add(f); return () => stageSubs.delete(f) },
 }
 
 // ─── Words ───────────────────────────────────────────────────────────────────

@@ -22,6 +22,7 @@ varying vec2 v;
 uniform sampler2D uA, uB, uFlow, uLut, uMask, uCover;
 uniform float uMix, uHasB, uHasMask, uFlowCells;
 uniform vec2 uFlowScale;
+uniform vec4 uBox;      // the image: west, degrees wide, south and height in mercator radians
 uniform vec4 uGrid;     // lat0, dLat, lon0, dLon (degrees)
 uniform vec2 uN;        // nLon, nLat
 uniform vec2 uLutRange; // min, max in value units
@@ -56,9 +57,9 @@ vec2 sampleGrid(sampler2D t, vec2 p) {
   return vec2(s, w);
 }
 void main(){
-  // Mercator pixel -> lng/lat (image spans lat +-85.0511, lng -180..180; row 0 = north).
-  float lng = -180.0 + 360.0 * v.x;
-  float my = PI * (2.0 * v.y - 1.0);
+  // Mercator pixel -> lng/lat (row 0 = north). The image is the whole world, or a regional tape's own box.
+  float lng = uBox.x + uBox.y * v.x;
+  float my = uBox.z + uBox.w * v.y;
   float lat = degrees(atan(0.5 * (exp(my) - exp(-my)))); // sinh: GLSL ES 1.0 has none
   if (uHasMask > 0.5) {
     float m = texture2D(uMask, vec2((lng + 180.0) / 360.0, (90.0 - lat) / 180.0)).r;
@@ -107,11 +108,14 @@ void main(){
 const MAXFLOW = 4 // coarse cells encoded per byte range
 
 export class TapeWarpGL {
-  constructor(size) {
+  /** box: { west, east, south, north } for a regional tape, drawn on its own patch at full sharpness; default the world. */
+  constructor(size, box = null) {
     this.size = size
     this.canvas = document.createElement('canvas')
+    const rad = Math.PI / 180, merc = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * rad) / 2))
+    const b = box ? [box.west, box.east - box.west, merc(box.south), merc(box.north) - merc(box.south)] : [-180, 360, -Math.PI, 2 * Math.PI]
     this.canvas.width = size
-    this.canvas.height = size
+    this.canvas.height = Math.round((size * b[3]) / (b[1] * rad))
     const gl = this.canvas.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: true, antialias: false, alpha: true })
     if (!gl) throw new Error('webgl unavailable')
     this.gl = gl
@@ -135,10 +139,11 @@ export class TapeWarpGL {
     gl.enableVertexAttribArray(loc)
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
     this.u = {}
-    for (const n of ['uA', 'uB', 'uFlow', 'uLut', 'uMask', 'uMix', 'uHasB', 'uHasMask', 'uFlowScale', 'uFlowCells', 'uGrid', 'uN', 'uLutRange', 'uQ', 'uOffset', 'uNodata0', 'uFeather', 'uCover']) {
+    for (const n of ['uA', 'uB', 'uFlow', 'uLut', 'uMask', 'uMix', 'uHasB', 'uHasMask', 'uFlowScale', 'uFlowCells', 'uGrid', 'uN', 'uLutRange', 'uQ', 'uOffset', 'uNodata0', 'uFeather', 'uCover', 'uBox']) {
       this.u[n] = gl.getUniformLocation(prog, n)
     }
     gl.uniform1i(this.u.uA, 0); gl.uniform1i(this.u.uB, 1); gl.uniform1i(this.u.uFlow, 2); gl.uniform1i(this.u.uLut, 3); gl.uniform1i(this.u.uMask, 4)
+    gl.uniform4f(this.u.uBox, ...b)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     this._tex = new Map()     // key → texture (frames, flows)
     this._lutTex = null
@@ -244,7 +249,7 @@ export class TapeWarpGL {
 
   draw({ meta, texA, texB, flowTex, flowDs, mix, min, max, feather }) {
     const gl = this.gl
-    gl.viewport(0, 0, this.size, this.size)
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA)

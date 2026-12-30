@@ -8,11 +8,11 @@
  */
 import { contours } from 'd3-contour'
 import { washLayer } from './washLayer.js'
-import { amount, isRising, floodLevel, floodPopup, floodSnap, followPopup, forecastOf, pctAbove, gaugeColor, isNear, levelAt, loadQuietCell, readGauge, sevAt, FLOOD_LEVELS, NEAR_COLOR, OK_COLOR, QUIET_COLOR, WARN_COLOR } from './floodsData.js'
+import { amount, isRising, floodLevel, floodPopup, floodSnap, floodStage, BAR_ZOOM, CALM_ZOOM, QUIET_ZOOM, WATER_ZOOM, followPopup, forecastOf, pctAbove, gaugeColor, isNear, levelAt, loadQuietCell, readGauge, sevAt, FLOOD_LEVELS, NEAR_COLOR, OK_COLOR, QUIET_COLOR, WARN_COLOR } from './floodsData.js'
 
 const P = 'ea-flood'
 const L = { dim: `${P}-dim`, warnFill: `${P}-warn`, warnLine: `${P}-warn-line`, zone: `${P}-zone`, glow: `${P}-glow`, dot: `${P}-dot`, keep: `${P}-keep-clear`, quiet: `${P}-quiet`, quietGlow: `${P}-quiet-glow`, okGlow: `${P}-ok-glow`, tag: `${P}-tag`, bar: `${P}-bar`, quietNear: `${P}-quiet-near`, near: `${P}-near`, next: `${P}-next`, up: `${P}-up`, anchor: `${P}-anchor` }
-const WATER_MINZOOM = 8
+const WATER_MINZOOM = WATER_ZOOM
 const DOTS = [0, 2.4], DASHES = [2.4, 2.8], SOLID = [1, 0]
 const th0 = (g) => g.th[0] ?? Infinity
 const PULSE_MS = 1100, CALM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -22,13 +22,13 @@ function stripes() {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = (x + y) % 10, a = d < 3 ? 1 : d === 3 || d === 9 ? 0.45 : 0; data.set([255, 59, 59, Math.round(a * 255)], (y * n + x) * 4) }
   return { width: n, height: n, data }
 }
-const QUIET_MINZOOM = 8.5 // below this NOAA's 12,000 gauges would bury the ones that matter
+const QUIET_MINZOOM = QUIET_ZOOM // below this NOAA's 12,000 gauges would bury the ones that matter
 const FADE_MS = 2.5 * 3.6e6
 const clamp = (x) => Math.max(0, Math.min(1, x))
 const col = (l) => FLOOD_LEVELS.find((f) => f.l === l).color
 
 /** Feet below (or over) NOAA's official flood level, in words: "to go" read as if everything were still dry (Josh 2026-12-28). The bar covers the last 10 ft below flood level, the same for every river, so two bars can be compared. */
-const BAR_MINZOOM = 9, BAR_FT = 10, BW = 84, BH = 44
+const BAR_MINZOOM = BAR_ZOOM, BAR_FT = 10, BW = 84, BH = 44
 function barImage(g, v) {
   const k = 2, c = document.createElement('canvas'); c.width = BW * k; c.height = BH * k
   const x = c.getContext('2d'); x.scale(k, k)
@@ -113,7 +113,8 @@ export class FloodsOverlay {
     this._near = new Array(field.gauges.length).fill(-1)
     field.onRead = () => { this._readTimer ??= setTimeout(() => { this._readTimer = null; if (this.visible) { this._drawQuiet(); this._drawRising(false); this._bars(true) } }, 250) }
     this._onMove = () => { this._water(true); this._loadQuiet(); this._drawRising(false); this._bars(true) }
-    map.on('style.load', this._onStyle); map.on('moveend', this._onMove)
+    map.on('style.load', this._onStyle); this._onZoom = () => floodStage.set(map.getZoom()); this._onZoom(); map.on('zoom', this._onZoom)
+    map.on('moveend', this._onMove)
     // Flooding stays on top of rain, clouds and every other wash (Josh 2026-12-28), whichever was switched on last.
     this._onStyleData = () => { this._topTimer ??= setTimeout(() => { this._topTimer = null; this._keepOnTop() }, 600) }
     map.on('styledata', this._onStyleData)
@@ -152,10 +153,10 @@ export class FloodsOverlay {
     const gray = { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, ['case', has, 5.5, 4], 12, ['case', has, 8.5, 6.5]], 'circle-color': paint, 'circle-stroke-color': '#04140c', 'circle-stroke-width': 1.6 }
     const halo = { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 13, 12, 20], 'circle-color': paint, 'circle-blur': 0.9 }
     map.addLayer({ id: L.quietGlow, type: 'circle', source: `${P}-q`, minzoom: QUIET_MINZOOM, paint: { ...halo, 'circle-opacity': ['case', ['get', 'near'], 0, has, 0.5, 0.25] } })
-    map.addLayer({ id: L.okGlow, type: 'circle', source: `${P}-g`, minzoom: 7, paint: { ...halo, 'circle-opacity': ['*', 0.5, calm] } })
+    map.addLayer({ id: L.okGlow, type: 'circle', source: `${P}-g`, minzoom: CALM_ZOOM, paint: { ...halo, 'circle-opacity': ['*', 0.5, calm] } })
     map.addLayer({ id: L.quiet, type: 'circle', source: `${P}-q`, minzoom: QUIET_MINZOOM, paint: { ...gray, 'circle-opacity': shown, 'circle-stroke-opacity': shown } })
     map.addLayer({ id: L.quietNear, type: 'symbol', source: `${P}-q`, minzoom: QUIET_MINZOOM, filter: ['get', 'near'], layout: { 'icon-image': L.near, 'icon-size': 1.2, 'icon-allow-overlap': true, 'icon-ignore-placement': true } })
-    map.addLayer({ id: L.zone, type: 'circle', source: `${P}-g`, minzoom: 7, paint: { ...gray, 'circle-opacity': calm, 'circle-stroke-opacity': calm } })
+    map.addLayer({ id: L.zone, type: 'circle', source: `${P}-g`, minzoom: CALM_ZOOM, paint: { ...gray, 'circle-opacity': calm, 'circle-stroke-opacity': calm } })
     // No symbol layer may share a source with feature-state here: in Mapbox 3.24.1, adding an image (the bars do) then crashes
     // the frame. So triangles carry their strength as data, and names have a source of their own.
     map.addSource(`${P}-n`, fc([]))
@@ -631,7 +632,7 @@ export class FloodsOverlay {
     this.wash?.use(false)
     map.off('styledata', this._onStyleData)
     if (this.wash && map.getLayer(this.wash.id)) map.removeLayer(this.wash.id)
-    map.off('style.load', this._onStyle); map.off('moveend', this._onMove)
+    map.off('style.load', this._onStyle); map.off('moveend', this._onMove); map.off('zoom', this._onZoom)
     try {
       for (const z of this.field.zones) if (this._loaded.has(z.id)) this._drop(z)
       for (const id of this._ids()) if (map.getLayer(id)) map.removeLayer(id)

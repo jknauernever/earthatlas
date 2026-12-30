@@ -38,11 +38,13 @@ kind of failure turns up, with how it was settled. Verdicts:
 
 `.github/workflows/recorder-triage.yml` reads this section. It is not a GitHub workflow that failed but a service that
 stopped: the Fly.io app `earthatlas-aisstream` (one machine, 256 MB, volume `aisdata` mounted at `/data`), running
-`scripts/ships/aisstream/recorder.mjs`. It holds live connections to aisstream.io and Open Waters, polls Washington State
+`scripts/ships/aisstream/recorder.mjs`. It holds a live connection to Open Waters AIS, polls Washington State
 Ferries, writes hourly files to the volume, builds a day file after midnight UTC, and uploads a live snapshot to Blob
 every 60 seconds.
 
-There are two, running the same code: the **primary** (`earthatlas-aisstream`, region sjc) and the **standby**
+(aisstream.io, the first feed and the source of the name, shut down on 2026-12-30.)
+
+There are two, running the same code, called "main" and "backup" in messages to Josh: the **primary** (`earthatlas-aisstream`, region sjc) and the **standby**
 (`earthatlas-aisstream-b`, region lax, `RECORDER_ROLE=standby`). Both record everything. Each writes a heartbeat to Blob
 every minute (`ships/live/recorder-a.json`, `recorder-b.json`). The standby keeps its day files in its own folder
 (`…/aisstream-b`; the daily build merges the two) and publishes the site's snapshot only while the primary's heartbeat
@@ -53,7 +55,9 @@ machine problem (one fails) from a code or upstream problem (both fail the same 
 Who does what when it stops:
 
 - `api/cron/aisstream-guard.js` (Vercel cron, every 5 minutes) restarts the machine at 10 minutes and every 15 after,
-  sends the phone alerts, and starts the triage at 20 minutes.
+  sends the phone alerts, and starts the triage at 20 minutes (60 while the other recorder is covering).
+- The recorder restarts itself after an hour with no AIS data; that alone sends no alert. A silent feed gets its own issue
+  from `data-watchdog.yml` ("Live ship feed is silent").
 - The recorder itself deletes old days that are already on Blob when its disk passes 85%, and no write to the disk can
   crash it (since 2026-11-29).
 - Triage may ask for one thing, `action: restart` (start a stopped machine, restart a running one). Everything else is
@@ -67,7 +71,7 @@ Who does what when it stops:
 | Machine `stopped`, last event `exit` with `requested_stop=true` or no crash loop before it | machine_stopped | restart | Stopped by a person, a deploy or a host move and never started again. |
 | Events show `oom_killed=true` | out_of_memory | restart once; none if it repeats | `compact.py` / `daypack.py` ran out of memory on full days in 2026-10 (fixed by working in MMSI groups). Repeats mean a code or size change is needed. |
 | Machine `started`, log shows the process alive but `live publish failed` with 401/403 or `upload token` errors | uploads_failing | none | `CRON_SECRET` on Fly no longer matches Vercel, or the upload endpoint changed. Recording to the volume continues, so no data is lost yet. |
-| Machine `started`, sources reconnecting in a loop, snapshot still being published | upstream_down | none | aisstream.io or Open Waters outage. The snapshot stays fresh, so this normally never reaches triage. |
+| Machine `started`, sources reconnecting in a loop, snapshot still being published | upstream_down | none | Open Waters outage. The snapshot stays fresh, so this normally never reaches triage. |
 | Exit code 1 at start with a JS `SyntaxError` / `ReferenceError` / missing module right after a new image | bad_deploy | none | Next step: redeploy the previous good commit. |
 | Nothing readable (`fly.errors` has 401/403) | unknown | none | The Fly token in Vercel (`FLY_API_TOKEN` primary, `FLY_API_TOKEN_B` standby) is missing, revoked or expired. Say so. |
 | Both recorders failing the same way at the same time | as the log says | none | Shared cause: the code (a deploy went to both), a feed, `CRON_SECRET`, or the upload endpoint. A restart of one will not help. |

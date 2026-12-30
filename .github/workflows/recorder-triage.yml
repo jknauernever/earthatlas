@@ -1,8 +1,8 @@
 # Recorder triage (Josh 2026-11-29, after the live AIS recorder was down 3.5 days with a full disk and nobody acting):
-# when a recorder is still down 20 minutes after it stopped, a restart having already been tried, Claude looks at it.
-# There are two recorders, a primary and a standby (scripts/ships/aisstream); `recorder` says which one this run is about.
+# when a recorder is still down 20 minutes after it stopped (an hour if the other one is covering), a restart having already been tried, Claude looks at it.
+# There are two recorders, a primary and a standby (scripts/ships/aisstream), called "main" and "backup" in messages to Josh; `recorder` says which one this run is about.
 #
-# Started by the Vercel cron api/cron/aisstream-guard.js (again every 3 hours while the recorder stays down); can also be
+# Started by the Vercel cron api/cron/aisstream-guard.js (again every 3 hours while it stays down, 12 if covered); can also be
 # started by hand. No Fly credential lives in GitHub (the repo is public): everything about the Fly machine is read
 # through that endpoint's ?op=status, locked with CRON_SECRET, and the one change this workflow can make on Fly is
 # ?op=restart (start a stopped machine / restart a running one).
@@ -42,8 +42,9 @@ jobs:
       GUARD: https://earthatlas.org/api/cron/aisstream-guard
       RECORDER: ${{ inputs.recorder }}
       # Must match data-watchdog.yml, which opens and closes these.
-      TITLE: "${{ inputs.recorder == 'standby' && 'Recording stopped: standby aisstream recorder (live AIS)' || 'Recording stopped: aisstream recorder (live AIS)' }}"
+      TITLE: "${{ inputs.recorder == 'standby' && 'Ship recorder: backup is down' || 'Ship recorder: main is down' }}"
       JOSH: jknauernever
+      NAME: ${{ inputs.recorder == 'standby' && 'backup' || 'main' }}   # what Josh reads
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 50 }
@@ -62,14 +63,15 @@ jobs:
           fi
           echo "stale=$stale" >> "$GITHUB_OUTPUT"
           if [[ "$site" =~ ^[0-9]+$ ]] && [ "$site" -lt 10 ]; then
-            echo "covered=The other recorder is publishing, so the site's live data is current and nothing is being lost." >> "$GITHUB_OUTPUT"
+            covered="The site is fine: the other recorder is publishing, so nothing is being lost."
           else
-            echo "covered=No recorder is publishing: the site has no live ship data and every minute is lost for good." >> "$GITHUB_OUTPUT"
+            covered="No recorder is publishing: the site has no live ship data and every minute is lost for good."
           fi
+          echo "covered=$covered" >> "$GITHUB_OUTPUT"
           issue=$(gh issue list --label data-alert --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
           if [ -z "$issue" ]; then
             issue=$(gh issue create --title "$TITLE" --label data-alert --assignee "$JOSH" \
-              --body "The $RECORDER recorder's last heartbeat is $stale minutes old and an automatic restart has not brought it back. Diagnosis follows. Closes itself when it records again." | grep -o '[0-9]*$')
+              --body "$covered The $NAME recorder's last heartbeat is $stale minutes old and an automatic restart has not brought it back. Diagnosis follows. Closes itself when it records again." | grep -o '[0-9]*$')
           fi
           echo "issue=$issue" >> "$GITHUB_OUTPUT"
 
@@ -100,6 +102,7 @@ jobs:
             `action`: "restart" only when the evidence says a restart will help and has not just failed the same way (a
             stopped machine with no crash loop, a hung process, a stalled connection). "none" when a restart would fail
             again (crash at startup, full disk, bad deploy, missing secret, an upstream that is down) or when unsure.
+            Call the primary "the main recorder" and the standby "the backup recorder" in what you write.
             `summary`: two or three plain sentences for Josh: what stopped it and the evidence (quote the key log line).
             `fix`: the exact next step, with the command or the file and change; "none" only if nothing is needed.
             `phone`: the same in under 300 characters, for a phone notification.
@@ -123,7 +126,7 @@ jobs:
           did=""
           if [ "$action" = restart ] && awk "BEGIN{exit !($conf >= 0.7)}"; then
             if out=$(curl -sS --fail --max-time 60 -X POST -H "Authorization: Bearer $CRON_SECRET" "$GUARD?op=restart&recorder=$RECORDER"); then
-              did="Restarted the $RECORDER recorder: $(echo "$out" | jq -r '[.machines[] | "\(.was) → \(.did)"] | join(", ")')."
+              did="Restarted the $NAME recorder: $(echo "$out" | jq -r '[.machines[] | "\(.was) → \(.did)"] | join(", ")')."
             else
               did="Tried to restart the recorder, but the request failed."
             fi
@@ -132,7 +135,7 @@ jobs:
           fi
 
           {
-            echo "**Recorder triage, $RECORDER: ${cause//_/ }** (confidence $conf; last heartbeat $STALE minutes ago)"
+            echo "**Recorder triage, $NAME: ${cause//_/ }** (confidence $conf; last heartbeat $STALE minutes ago)"
             echo
             echo "$COVERED"
             echo
@@ -146,7 +149,7 @@ jobs:
           gh issue comment "$ISSUE" --body-file comment.md
           gh issue edit "$ISSUE" --add-assignee "$JOSH"
 
-          jq -n --arg t "${RECORDER^} recorder down: ${cause//_/ }" --arg m "$(jq -r .phone result.json) ${did}" '{title: $t, message: $m}' > notify.json
+          jq -n --arg t "${NAME^} ship recorder down: ${cause//_/ }" --arg m "$(jq -r .phone result.json) ${did}" '{title: $t, message: $m}' > notify.json
           curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CRON_SECRET" -H 'Content-Type: application/json' --data @notify.json "$GUARD?op=notify" | jq -c '{ok, result}' || true
 
       - name: Triage itself failed
@@ -159,8 +162,8 @@ jobs:
           [ -f "$EXEC_FILE" ] && jq -r '[.[] | select(.type == "result")][-1].result // empty' "$EXEC_FILE" | head -c 500 || true
           run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           if [ -n "$ISSUE" ]; then
-            gh issue comment "$ISSUE" --body "@$JOSH automatic triage of the $RECORDER recorder couldn't run ($run), so it needs a look: \`fly status\` and \`fly logs\` for app earthatlas-aisstream (primary) or earthatlas-aisstream-b (standby)."
+            gh issue comment "$ISSUE" --body "@$JOSH automatic triage of the $NAME recorder couldn't run ($run), so it needs a look: \`fly status\` and \`fly logs\` for app earthatlas-aisstream (primary) or earthatlas-aisstream-b (standby)."
             gh issue edit "$ISSUE" --add-assignee "$JOSH"
           fi
-          jq -n --arg m "Automatic triage of the $RECORDER recorder could not run. Check fly status and fly logs. $run" '{title: "Recorder down: triage failed", message: $m}' > notify.json
+          jq -n --arg m "Automatic triage of the $NAME recorder could not run. Check fly status and fly logs. $run" '{title: "Recorder down: triage failed", message: $m}' > notify.json
           curl -sS --max-time 30 -X POST -H "Authorization: Bearer $CRON_SECRET" -H 'Content-Type: application/json' --data @notify.json "$GUARD?op=notify" || true

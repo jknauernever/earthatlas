@@ -8,10 +8,13 @@
  *
  *   1. restarts its Fly machine when its heartbeat is 10+ minutes old (again every 15 minutes while it stays old);
  *   2. sends a phone alert (Pushover): high priority, repeated every 30 minutes, when the SITE's snapshot is stale (no
- *      recorder is publishing: data is being lost); normal priority, repeated every 3 hours, when one recorder is down
- *      and the other is covering; and one when a recorder is recording again;
+ *      recorder is publishing: data is being lost); normal priority, from 30 minutes and repeated every 12 hours, when one
+ *      recorder is down and the other is covering; and one when recording resumes after an outage it alerted about. A
+ *      restart by itself says nothing (2026-12-30: aisstream.io shut down, both recorders restarted every 10 minutes, and
+ *      every restart sent an alert);
  *   3. sends a phone alert when a recorder's disk is 70 %+ full (every 6 hours while it stays so);
- *   4. hands the outage to Claude when the restart has not brought it back after 20 minutes (again every 3 hours):
+ *   4. hands the outage to Claude when the restart has not brought it back after 20 minutes (again every 3 hours), or, while
+ *      the other recorder is covering, after an hour (again every 12 hours):
  *      it starts .github/workflows/recorder-triage.yml, where Claude reads the machine's state and logs through
  *      ?op=status below, writes the cause and the fix on the data-alert issue, may ask for a restart, and sends the
  *      diagnosis to the phone through ?op=notify. The Fly tokens never leave Vercel (the repo is public).
@@ -46,7 +49,9 @@ const EVERY_MIN = 5            // the cron's own interval: each "every N minutes
 const STALE_MIN = 10           // heartbeat this old = not recording
 const RESTART_EVERY_MIN = 15
 const ALERT_EVERY_MIN = 30     // the site has no live data
-const COVERED_ALERT_EVERY_MIN = 180   // one recorder down, the other covering
+const COVERED_FROM_MIN = 30           // one recorder down, the other covering: the automatic restarts get a chance first
+const COVERED_ALERT_EVERY_MIN = 720
+const COVERED_TRIAGE_FROM_MIN = 60
 const DISK_ALERT_PCT = 70
 const DISK_ALERT_EVERY_MIN = 360
 const TRIAGE_FROM_MIN = 20     // the restart at 10 minutes has had time to work
@@ -58,6 +63,7 @@ const ISSUES = 'https://github.com/jknauernever/earthatlas/issues?q=is%3Aissue+i
 /** True in exactly one cron run per `every` minutes, counted from `from` minutes (no stored state needed). */
 export const due = (minutes, from, every) => minutes >= from && (minutes - from) % every < EVERY_MIN
 const minutesSince = (iso, nowMs) => { const t = Date.parse(iso); return Number.isFinite(t) ? Math.floor((nowMs - t) / 60000) : null }
+const NAME = { primary: 'main', standby: 'backup' }   // what Josh reads; primary / standby stay the internal keys
 const span = (m) => (m < 120 ? `${m} minutes` : `${(m / 60).toFixed(1)} hours`)
 
 /**
@@ -79,18 +85,22 @@ export function decide({ live, primary, standby }, nowMs) {
     r.down = r.staleMin == null || r.staleMin >= STALE_MIN
     const m = r.staleMin ?? STALE_MIN
     r.restart = r.down && due(m, STALE_MIN, RESTART_EVERY_MIN)
-    r.triage = r.down && due(m, TRIAGE_FROM_MIN, TRIAGE_EVERY_MIN)
-    if (r.down && !siteDown && due(m, STALE_MIN, COVERED_ALERT_EVERY_MIN)) {
-      const other = key === 'primary' ? 'standby' : 'primary'
-      alerts.push({ kind: 'covered', recorder: key, title: `${key === 'primary' ? 'Primary' : 'Standby'} ship recorder is down`,
-        message: `No heartbeat from the ${key} recorder for ${span(m)}. The ${other} is recording and the site's live data is current, so nothing is being lost. Automatic restart ${r.restart ? 'is being tried now' : 'has been tried'}.` })
+    r.triage = r.down && (siteDown ? due(m, TRIAGE_FROM_MIN, TRIAGE_EVERY_MIN) : due(m, COVERED_TRIAGE_FROM_MIN, COVERED_ALERT_EVERY_MIN))
+    const other = key === 'primary' ? 'standby' : 'primary'
+    if (r.down && !siteDown && due(m, COVERED_FROM_MIN, COVERED_ALERT_EVERY_MIN)) {
+      alerts.push({ kind: 'covered', recorder: key, title: `Site is fine: ${NAME[key]} ship recorder is down`,
+        message: `Nothing to do yet. The ${NAME[key]} recorder has been silent for ${span(m)}; the ${NAME[other]} one is recording, so the live map is current and nothing is being lost. Automatic restarts are being tried.` })
     }
     if (!r.down) {
       const upMin = minutesSince(r.hb?.startedAt, nowMs)
-      if (upMin != null && upMin >= 0 && upMin < EVERY_MIN) alerts.push({ kind: 'up', recorder: key, title: `${key === 'primary' ? 'Primary' : 'Standby'} ship recorder is recording`, message: `The ${key} recorder started at ${r.hb.startedAt} and is recording.` })
+      const gap = r.hb?.resumedAfterMin
+      // Worth saying only if its silence was alerted: 30+ minutes with cover, or 10+ when the other recorder was out too.
+      const o = state[other]?.hb, otherOut = !o || (o.resumedAfterMin >= STALE_MIN && minutesSince(o.startedAt, nowMs) <= gap + STALE_MIN)
+      const told = gap >= COVERED_FROM_MIN || (gap >= STALE_MIN && otherOut)
+      if (told && upMin != null && upMin >= 0 && upMin < EVERY_MIN) alerts.push({ kind: 'up', recorder: key, title: `Fixed: ${NAME[key]} ship recorder is recording again`, message: `Nothing to do. It was silent for ${span(gap)}.` })
       const pct = r.hb?.disk?.usedPct
       if (pct >= DISK_ALERT_PCT && due(Math.floor(nowMs / 60000) % 1440, 0, DISK_ALERT_EVERY_MIN)) {
-        alerts.push({ kind: 'disk', recorder: key, title: `Ship recorder disk ${pct}% full (${key})`, message: `${r.hb.disk.freeMb} MB free of ${r.hb.disk.totalMb} MB on the ${key} recorder. It deletes old uploaded days on its own at 85%; if this keeps rising, grow the volume (fly volumes extend).` })
+        alerts.push({ kind: 'disk', recorder: key, title: `Ship recorder disk ${pct}% full (${NAME[key]})`, message: `${r.hb.disk.freeMb} MB free of ${r.hb.disk.totalMb} MB on the ${NAME[key]} recorder. It deletes old uploaded days on its own at 85%; if this keeps rising, grow the volume (fly volumes extend).` })
       }
     }
   }
@@ -240,7 +250,7 @@ export default async function handler(req, res) {
     const o = (out.recorders[rec.key] = { staleMin: p.staleMin, down: p.down, disk: (all[rec.key] || (rec.key === 'primary' ? all.live : null))?.disk || null, restart: null, triage: null })
     if (p.restart) {
       o.restart = await tryRestart(rec, dry)
-      for (const a of plan.alerts) if (a.kind === 'down' || a.recorder === rec.key) a.message += ` Restart of the ${rec.key}: ${restartText(o.restart)}.`
+      for (const a of plan.alerts) if (a.kind === 'down' || a.recorder === rec.key) a.message += ` Restart of the ${NAME[rec.key]} recorder: ${restartText(o.restart)}.`
     }
     if (p.triage) o.triage = dry ? 'would start' : await dispatchTriage(rec.key, p.staleMin).catch((e) => `not started: ${e.message}`)
   }

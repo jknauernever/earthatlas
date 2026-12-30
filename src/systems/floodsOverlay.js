@@ -8,7 +8,7 @@
  */
 import { contours } from 'd3-contour'
 import { washLayer } from './washLayer.js'
-import { amount, isRising, floodLevel, floodPopup, floodSnap, floodStage, BAR_ZOOM, CALM_ZOOM, QUIET_ZOOM, WATER_ZOOM, followPopup, forecastOf, pctAbove, gaugeColor, isNear, levelAt, loadQuietCell, readGauge, sevAt, FLOOD_LEVELS, NEAR_COLOR, OK_COLOR, QUIET_COLOR, WARN_COLOR } from './floodsData.js'
+import { amount, isRising, floodLevel, floodPopup, floodSnap, floodStage, BAR_ZOOM, CALM_ZOOM, QUIET_ZOOM, WATER_ZOOM, followPopup, forecastOf, pctAbove, gaugeColor, isNear, levelAt, loadQuietCell, readGauge, sevAt, startName, FLOOD_LEVELS, NEAR_COLOR, OK_COLOR, QUIET_COLOR, WARN_COLOR } from './floodsData.js'
 
 const P = 'ea-flood'
 const L = { dim: `${P}-dim`, warnFill: `${P}-warn`, warnLine: `${P}-warn-line`, zone: `${P}-zone`, glow: `${P}-glow`, dot: `${P}-dot`, keep: `${P}-keep-clear`, quiet: `${P}-quiet`, quietGlow: `${P}-quiet-glow`, okGlow: `${P}-ok-glow`, tag: `${P}-tag`, bar: `${P}-bar`, quietNear: `${P}-quiet-near`, near: `${P}-near`, next: `${P}-next`, up: `${P}-up`, anchor: `${P}-anchor` }
@@ -40,7 +40,7 @@ function barImage(g, v) {
   if (h > 0.5) { box(BH - 3 - h, h, 4, BW - 7.5); x.fillStyle = gaugeColor(g, v); x.fill() }
   const n = Math.abs(d), big = flow ? `${(Math.round(n * 10) / 10).toLocaleString('en-US')}k cfs` : `${n.toFixed(1)} ft`
   x.textAlign = 'right'; x.lineJoin = 'round'; x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,0.85)'; x.fillStyle = '#fff'
-  for (const [t, y, f] of [[`${big} ${d > 0 ? 'below' : 'over'}`, 14, '700 12px'], ['official', 26, '500 10.5px'], ['flood level', 38, '500 10.5px']]) { x.font = `${f} -apple-system, "Segoe UI", Roboto, sans-serif`; x.strokeText(t, BW - 13, y); x.fillText(t, BW - 13, y) }
+  for (const [t, y, f] of [[`${big} ${d > 0 ? 'below' : 'over'}`, 14, '700 12px'], [startName(g).split(' ')[0], 26, '500 10.5px'], ['flood level', 38, '500 10.5px']]) { x.font = `${f} -apple-system, "Segoe UI", Roboto, sans-serif`; x.strokeText(t, BW - 13, y); x.fillText(t, BW - 13, y) }
   return x.getImageData(0, 0, c.width, c.height)
 }
 
@@ -372,7 +372,7 @@ export class FloodsOverlay {
     for (const tag of this._tags.values()) {
       const { g } = tag, v = g.quiet ? this._quietNow(g) : levelAt(g, t, field.t0, field.hours), f = forecastOf(g, t, field.t0, field.hours)
       const l = floodLevel(g, v), gap = v == null ? '' : amount(Math.abs(v - g.th[0]), g.u)
-      const level = v == null ? '' : `${tag.z ? (l ? `${FORECAST[l]} now: ${gap} over flood level` : `${gap} below official flood level`) : g.th[0] == null && g.normal != null && Math.abs(v - g.normal) >= 0.05 ? aboveLabel(g, v) : amount(v, g.u)}${!tag.z && isRising(g, t, field.t0, field.hours) ? ', rising' : ''}${f && f.l > floodLevel(g, v) ? `\n${FORECAST[f.l]} forecast` : ''}`
+      const level = v == null ? '' : `${tag.z ? (l ? `${FORECAST[l]} now: ${gap} over flood level` : `${gap} below ${startName(g)}`) : g.th[0] == null && g.normal != null && Math.abs(v - g.normal) >= 0.05 ? aboveLabel(g, v) : amount(v, g.u)}${!tag.z && isRising(g, t, field.t0, field.hours) ? ', rising' : ''}${f && f.l > floodLevel(g, v) ? `\n${FORECAST[f.l]} forecast` : ''}`
       if (level !== tag.level || !map.hasImage(tag.img)) {
         if (tag.img) tag.old.push(tag.img)
         tag.level = level; tag.img = `${P}-tag-${tag.z ? 'r-' : ''}${g.id}-${(this._tagN = (this._tagN || 0) + 1)}`
@@ -445,7 +445,7 @@ export class FloodsOverlay {
       const v = g.quiet ? this._quietNow(g) : outside ? null : levelAt(g, t, field.t0, field.hours)
       if (v == null) continue
       const flow = g.u !== 'ft', l = floodLevel(g, v)
-      const img = `${P}-bar-${(g.th[0] - v).toFixed(1)}${v >= g.th[0] ? 'o' : ''}-${l || (isNear(g, v) ? 'n' : g.low != null && v <= g.low ? 'low' : 0)}${flow ? `-${g.id}` : ''}`
+      const img = `${P}-bar-${(g.th[0] - v).toFixed(1)}${v >= g.th[0] ? 'o' : ''}-${l || (isNear(g, v) ? 'n' : g.low != null && v <= g.low ? 'low' : 0)}${flow ? `-${g.id}` : ''}-${startName(g)[0]}${startName(g)[1]}`
       if (!map.hasImage(img)) map.addImage(img, barImage(g, v), { pixelRatio: 2 })
       features.push({ type: 'Feature', properties: { img }, geometry: { type: 'Point', coordinates: [g.lng, g.lat] } })
     }

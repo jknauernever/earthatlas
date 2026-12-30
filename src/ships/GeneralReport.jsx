@@ -433,7 +433,7 @@ function TrackGrid() {
 }
 
 function LiveSrc() {
-  return <><Src k="aisstream" />, <Src k="openwaters" />, <Src k="wsf" /></>
+  return <><Src k="aisstream" /> (through December 30, 2026), <Src k="openwaters" />, <Src k="wsf" /></>
 }
 
 function Ports({ p }) {

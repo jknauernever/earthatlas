@@ -33,7 +33,7 @@ import shipsStyles from '../ships/ShipsApp.module.css'
 import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeSeafloor, SeafloorRow } from '../components/basemap/index.js'
 import { seafloorSourcesSection } from '../lib/seafloor.js'
 import trackSource from '../ships/trackSource.json'
-import { AISSTREAM_URL, WSF_URL, LIVE_AIS_CREDIT_HTML, OPENWATERS_SOURCE_ENTRY } from '../ships/liveSources.js'
+import { AISSTREAM_URL, WSF_URL, RECORDED_AIS_CREDIT_HTML, OPENWATERS_SOURCE_ENTRY } from '../ships/liveSources.js'
 import { RecordedFeeds } from '../ships/RecordedAisCredit.jsx'
 import WhaleReports from '../components/WhaleReports.jsx'
 import { fetchWhales, whaleCredit, whaleName, whaleSourceLabel, whalePhoto, whaleLinkLabel, WHALE_SOURCES } from '../lib/whales.js'
@@ -69,7 +69,7 @@ const aisSrc = (ym) => `st-ais-${ym}`
 const shipLayers = (ym) => [`${usSrc(ym)}-line`, `${salSrc(ym)}-line`, `${aisSrc(ym)}-line`, `${gfwSrc(ym)}-obs`, `${gfwSrc(ym)}-est`]
 const SHIP_WIDTH = ['interpolate', ['linear'], ['zoom'], 6, 0.35, 10, 0.8, 14, 1.5]
 const NOAA_ATTR = 'Ship tracks: <a href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener">MarineCadastre AIS</a> (NOAA / BOEM / USCG)'
-const AIS_ATTR = `Salish Sea ship tracks after NOAA’s latest month: live AIS from ${LIVE_AIS_CREDIT_HTML} and <a href="${WSF_URL}" target="_blank" rel="noopener">Washington State Ferries</a>, recorded by EarthAtlas`
+const AIS_ATTR = `Salish Sea ship tracks after NOAA’s latest month: live AIS from ${RECORDED_AIS_CREDIT_HTML} and <a href="${WSF_URL}" target="_blank" rel="noopener">Washington State Ferries</a>, recorded by EarthAtlas`
 const GFW_ATTR = 'Ship tracks outside NOAA coverage: <a href="https://globalfishingwatch.org" target="_blank" rel="noopener">Powered by Global Fishing Watch</a>'
 
 const WHALE_SRC = 'st-whales'
@@ -131,7 +131,7 @@ const SOURCES = [
       { name: 'Global Fishing Watch AIS (hourly positions)', href: 'https://globalfishingwatch.org', publisher: 'Global Fishing Watch', licence: 'CC BY-NC 4.0', licenceHref: 'https://creativecommons.org/licenses/by-nc/4.0/',
         method: 'Hourly ship positions joined into tracks for Canadian waters and every month NOAA has not published yet, through October 30, 2026. Dashed = our estimated path along the water between two positions. Powered by Global Fishing Watch.' },
       { name: 'aisstream.io live AIS, recorded by EarthAtlas', href: AISSTREAM_URL, publisher: 'AIS Stream; recorded by EarthAtlas',
-        method: 'Salish Sea tracks from October 18, 2026, for months NOAA has not published yet: EarthAtlas records the live feed (at most one position per ship per minute) and builds lines with the same rules as the NOAA tracks, updated daily. The same tracks /ships draws.' },
+        method: 'Salish Sea tracks from October 18 to December 30, 2026, when the service shut down, for months NOAA has not published yet: EarthAtlas recorded the live feed (at most one position per ship per minute) and builds lines with the same rules as the NOAA tracks, updated daily. The same tracks /ships draws.' },
       OPENWATERS_SOURCE_ENTRY,
       { name: 'Washington State Ferries vessel positions', href: WSF_URL, publisher: 'Washington State Department of Transportation', licence: 'Public agency data',
         method: 'The ferries’ own position feed, recorded alongside the live AIS.' },
@@ -584,7 +584,7 @@ export default function ShipTrafficApp() {
       {mapReady && <ZoomIndicator map={mapRef.current} />}
       {mapReady && <ShareControl capture={captureShareImage} className={styles.shareCtl} />}
       {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
-      {mapReady && <MapClip mapRef={mapRef} label="Ship Traffic × Whales" photos={photos} sources={['Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io', 'Whale reports: Whale Alert, Orca Network, SalishSea.io, iNaturalist, OBIS']} />}
+      {mapReady && <MapClip mapRef={mapRef} label="Ship Traffic × Whales" photos={photos} sources={['Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io, Open Waters AIS', 'Whale reports: Whale Alert, Orca Network, SalishSea.io, iNaturalist, OBIS']} />}
 
       <SiteBrand styles={styles}>
         <span className={styles.subBadge}>Ship Traffic × Whales</span>

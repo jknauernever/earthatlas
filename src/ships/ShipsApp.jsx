@@ -14,6 +14,7 @@
  * satellite default, ZoomIndicator, mapReady from style.load, globe carve-out.
  */
 import { mapboxToken } from '../lib/mapboxToken.js'
+import { OPENWATERS_LICENSE_URL, RECORDED_AIS_CREDIT_HTML } from './liveSources.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
@@ -146,7 +147,7 @@ const aisTileUrl = (ym, built) =>
   `${TILES_BASE}/api/ship-tracks?r=aism&t=${ym}${built ? `&b=${encodeURIComponent(built)}` : ''}${import.meta.env.DEV ? '&dev=1' : ''}&z={z}&x={x}&y={y}`
 const AIS_RECORDING_START = '2026-10-18' // the recorder's first day (scripts/ships/aisstream)
 const fmtAisDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
-const AIS_TRACK_ATTRIBUTION = 'Salish Sea ship tracks after NOAA’s latest month: live AIS from <a href="https://aisstream.io" target="_blank" rel="noopener">aisstream.io</a>, recorded by EarthAtlas'
+const AIS_TRACK_ATTRIBUTION = `Salish Sea ship tracks after NOAA’s latest month: live AIS from ${RECORDED_AIS_CREDIT_HTML}, recorded by EarthAtlas`
 const usSrc = (ym) => `shiptrk-us-${ym}`
 const usLo = (ym) => `shiptrk-us-${ym}-lo`
 const usHi = (ym) => `shiptrk-us-${ym}-hi`
@@ -2687,7 +2688,7 @@ export default function ShipsApp() {
       {mapReady && (
         <MapClip mapRef={mapRef} label="Ships" photos={photos}
           sources={() => [
-            tracksOn && 'Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io',
+            tracksOn && 'Ship tracks: NOAA MarineCadastre, Global Fishing Watch, aisstream.io, Open Waters AIS',
             portsOn && 'Ports: NGA World Port Index',
             darkOn && 'Dark vessels: Global Fishing Watch',
             slicksOn && 'Oil slicks: SkyTruth Cerulean',
@@ -2856,7 +2857,8 @@ export default function ShipsApp() {
                       </>}
                       {aisMonths.length > 0 && <>
                         Since {fmtAisDay(aisInfoRef.current[aisMonths[0]]?.first || AIS_RECORDING_START)}, the Salish Sea also has per-minute tracks
-                        from live AIS (<a href="https://aisstream.io" target="_blank" rel="noopener noreferrer">aisstream.io</a>, recorded by EarthAtlas
+                        from live AIS (<a href="https://aisstream.io" target="_blank" rel="noopener noreferrer">aisstream.io</a> through December 30, 2026,
+                        and <a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer">Open Waters AIS</a>, recorded by EarthAtlas
                         and updated daily) for the months NOAA hasn’t published yet. They are thinner than NOAA’s in the Strait of Juan de Fuca and on
                         the outer coast, and where the hourly positions overlap them, the same ship can show twice.{' '}
                       </>}

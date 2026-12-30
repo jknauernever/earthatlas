@@ -717,8 +717,8 @@ export default function WhaleWatchApp() {
   const liveSources = {
     heading: 'Live positions',
     sources: [
-      { name: 'aisstream.io live AIS feed', href: AISSTREAM, publisher: 'AIS Stream',
-        method: 'Boats’ AIS broadcasts as received by aisstream.io’s receiver network, relayed by EarthAtlas every minute. LIVE shows a boat at its newest report from the last 24 hours, with how long ago it was received.' },
+      { name: 'aisstream.io live AIS feed (through December 30, 2026)', href: AISSTREAM, publisher: 'AIS Stream',
+        method: 'Boats’ AIS broadcasts as received by aisstream.io’s receiver network, recorded by EarthAtlas until the service shut down.' },
       OPENWATERS_SOURCE_ENTRY,
     ],
   }
@@ -750,14 +750,14 @@ export default function WhaleWatchApp() {
 
       {/* Record a clip of this view: pans, zooms, clicks and popups (components/clip) */}
 
-      {mapReady && <MapClip mapRef={mapRef} label="Whale Watch" photos={photos} sources={() => [fleetOn && 'Boat positions: aisstream.io, recorded by EarthAtlas', whalesOn && 'Whale reports: Whale Alert, Orca Network, SalishSea.io'].filter(Boolean)} />}
+      {mapReady && <MapClip mapRef={mapRef} label="Whale Watch" photos={photos} sources={() => [fleetOn && 'Boat positions: aisstream.io and Open Waters AIS, recorded by EarthAtlas', whalesOn && 'Whale reports: Whale Alert, Orca Network, SalishSea.io'].filter(Boolean)} />}
       <BasemapMenu basemap="satellite" photos={photos} className={`${styles.basemapMenu} ea-below-clip`} />
       <ImageryLine photos={photos} mapRef={mapRef} />   {/* lifts itself above the time bar */}
 
       {startS != null && endS != null && (
         <WhaleTimeBar start={startS} end={endS} t={t} onT={setT} playing={playing} onPlaying={setPlaying} speed={speed} onSpeed={setSpeed} trailH={trailH} onTrailH={setTrailH}
           shifted={!isMobile}
-          liveStatus={liveSnap ? `live AIS (aisstream.io + Open Waters) updated ${fmtClock(liveSnap.generated)}` : null} />
+          liveStatus={liveSnap ? `live AIS (Open Waters) updated ${fmtClock(liveSnap.generated)}` : null} />
       )}
 
       <MapSheet id="whalewatch-panel" title="Whale-watching boats" summary={fleet ? `${members.length} boats` : ''} className={styles.panel} desktopCollapsible={false}>
@@ -773,7 +773,7 @@ export default function WhaleWatchApp() {
           )}
           <div className={styles.wwWhen}>
             {liveSnap
-              ? <>Live now: {liveNow} of {members.length} boats reported by AIS in the last hour · <a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a> and <a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer">Open Waters AIS</a> live AIS, updated {fmtClock(liveSnap.generated)}</>
+              ? <>Live now: {liveNow} of {members.length} boats reported by AIS in the last hour · <a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer">Open Waters AIS</a> live AIS, updated {fmtClock(liveSnap.generated)}</>
               : <>Live AIS not available right now; LIVE shows each boat’s newest position recorded by live AIS.</>}
           </div>
           <label className={`${styles.wwCheck} ${styles.wwAllTracks}`}>
@@ -784,7 +784,7 @@ export default function WhaleWatchApp() {
             hue={FLEET_COLOR} on={fleetOn} onToggle={() => setFleetOn((o) => !o)}
             status={fleetError ? <div className={styles.wwMuted}>Could not load the boat list ({fleetError}).</div> : null}
             legend={<>
-              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(LIVE_COLOR))}`} />}>Live: reported by AIS in the last 24 hours (<a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a>), with its last {trailH === 1 ? 'hour' : `${trailH} hours`} of travel</LegendSwatchRow>
+              <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(LIVE_COLOR))}`} />}>Live: reported by AIS in the last 24 hours (<a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer">Open Waters AIS</a>), with its last {trailH === 1 ? 'hour' : `${trailH} hours`} of travel</LegendSwatchRow>
               <LegendSwatchRow swatch={<img alt="" width="12" height="18" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(boatSvg(FLEET_COLOR))}`} />}>Not live now: its newest position recorded by live AIS since Oct 18, 2026, fainter the longer since it was last heard (in replay: where it was at the hour shown, or where it was last heard before that, with its last {trailH === 1 ? 'hour' : `${trailH} hours`} of travel). Boats not heard live since then are listed but not drawn.</LegendSwatchRow>
               <LegendSwatchRow swatch={<span className={styles.wwSwatch} style={{ background: PICK_COLOR }} />}>The boat whose card is open: the trip picked in its Trips tab</LegendSwatchRow>
             </>}
@@ -796,7 +796,7 @@ export default function WhaleWatchApp() {
               Tracks: <a href="https://hub.marinecadastre.gov/pages/vesseltraffic" target="_blank" rel="noopener noreferrer">NOAA MarineCadastre AIS</a> (minute by minute) where
               NOAA has published the month, then <a href="https://globalfishingwatch.org/our-apis/" target="_blank" rel="noopener noreferrer">Global Fishing Watch</a> hourly
               positions (given to about 1 km, so shown in replay only), and from Oct 18, 2026 minute-by-minute live AIS recorded by EarthAtlas from{' '}
-              <a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a>. Powered by Global Fishing Watch. {fleet && <>{boatsWithTracks} of {members.length} boats have tracks in these months.</>}
+              <a href={AISSTREAM} target="_blank" rel="noopener noreferrer">aisstream.io</a> (through Dec 30, 2026) and <a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer">Open Waters AIS</a>. Powered by Global Fishing Watch. {fleet && <>{boatsWithTracks} of {members.length} boats have tracks in these months.</>}
             </>} />
 
           <DatasetRow storageKey="whalewatch.whales" name="Whale reports" hue={WHALE_COLOR} on={whalesOn} onToggle={() => setWhalesOn((o) => !o)}

@@ -19,7 +19,6 @@ import { liveSource, LIVE_AIS_CREDIT_HTML, OPENWATERS_LICENSE_URL } from './live
 
 const LIVE_URL = 'https://fxj3imydg9misw9w.public.blob.vercel-storage.com/ships/live/salish-v6.json'
 const LIVE_DEV_URL = '/dev-data/aisstream-live.json'
-const AISSTREAM = 'https://aisstream.io'
 const WSF = 'https://wsdot.wa.gov/travel/washington-state-ferries'
 const POLL_MS = 60_000
 const SHOW_H = 2              // ships reported in the last 2 hours ("where ships are now")
@@ -212,7 +211,7 @@ export default function LiveShips({ map, mapReady, styleVersion, openShipRef, ti
         if (!f) return
         const q = f.properties
         tip.setLngLat(f.geometry.coordinates).setHTML(`<div style="padding:6px 10px;color:#111827;font-size:12px;line-height:1.45"><b>${String(q.name).replace(/[<>&]/g, '')}</b>`
-          + `<br>Recorded position ${q.i} of ${q.n}${q.t ? ` · ${fmtClock(q.t * 1000)}` : ''}<br><span style="color:#4b5563">${f.geometry.coordinates[1].toFixed(5)}, ${f.geometry.coordinates[0].toFixed(5)} · aisstream.io</span></div>`).addTo(map)
+          + `<br>Recorded position ${q.i} of ${q.n}${q.t ? ` · ${fmtClock(q.t * 1000)}` : ''}<br><span style="color:#4b5563">${f.geometry.coordinates[1].toFixed(5)}, ${f.geometry.coordinates[0].toFixed(5)} · Open Waters AIS</span></div>`).addTo(map)
       })
       map.on('mouseleave', TRAIL_PT, () => tip.remove())
       // The trail line itself: whose, and the span it covers (the dots, from zoom 10, give each position)
@@ -221,7 +220,7 @@ export default function LiveShips({ map, mapReady, styleVersion, openShipRef, ti
         if (!f || map.queryRenderedFeatures(e.point, { layers: [TRAIL_PT, ARROW, DOT].filter((l) => map.getLayer(l)) }).length) return
         const q = f.properties
         tip.setLngLat(e.lngLat).setHTML(`<div style="padding:6px 10px;color:#111827;font-size:12px;line-height:1.45"><b>${String(q.name).replace(/[<>&]/g, '')}</b>`
-          + `<br>Recent trail · ${q.n} recorded positions${q.t0 && q.t1 ? `<br>${fmtClock(q.t0 * 1000)} – ${fmtClock(q.t1 * 1000)}` : ''}<br><span style="color:#4b5563">Live AIS: aisstream.io and Open Waters AIS</span></div>`).addTo(map)
+          + `<br>Recent trail · ${q.n} recorded positions${q.t0 && q.t1 ? `<br>${fmtClock(q.t0 * 1000)} – ${fmtClock(q.t1 * 1000)}` : ''}<br><span style="color:#4b5563">Live AIS: Open Waters AIS</span></div>`).addTo(map)
       })
       map.on('mouseleave', TRAIL, () => tip.remove())
       for (const id of [ARROW, DOT]) {
@@ -251,7 +250,6 @@ export default function LiveShips({ map, mapReady, styleVersion, openShipRef, ti
       <div>
         <b style={{ color: '#fbbf24', letterSpacing: 0.5 }}>LIVE</b>{' '}
         {snap ? <>{data.points.length.toLocaleString('en-US')} ships reported in the last {SHOW_H} hours · arrows are under way ·{' '}
-          <a href={AISSTREAM} target="_blank" rel="noopener noreferrer" style={{ color: '#93c5fd' }}>aisstream.io</a> and{' '}
           <a href={OPENWATERS_LICENSE_URL} target="_blank" rel="noopener noreferrer" style={{ color: '#93c5fd' }}>Open Waters AIS</a> live AIS and{' '}
           <a href={WSF} target="_blank" rel="noopener noreferrer" style={{ color: '#93c5fd' }}>Washington State Ferries</a>, updated {fmtClock(updated)}</>
           : 'Loading live AIS…'}

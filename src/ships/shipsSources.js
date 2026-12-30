@@ -34,7 +34,7 @@ export const SHIPS_SOURCES = [
         citation: 'Powered by Global Fishing Watch.' },
       { name: 'aisstream.io live AIS, recorded by EarthAtlas', href: 'https://aisstream.io',
         publisher: 'AIS Stream; recorded by EarthAtlas',
-        method: 'Salish Sea tracks from October 18, 2026, for months NOAA has not published yet: EarthAtlas records the live feed (at most one position per ship per minute) and builds lines with the same rules as the NOAA tracks, updated daily. Positions as the ships broadcast them, not corrected. Coverage is thinner than NOAA’s in the Strait of Juan de Fuca and on the outer coast.' },
+        method: 'Salish Sea tracks from October 18 to December 30, 2026, when the service shut down, for months NOAA has not published yet: EarthAtlas recorded the live feed (at most one position per ship per minute) and builds lines with the same rules as the NOAA tracks, updated daily. Positions as the ships broadcast them, not corrected. Coverage is thinner than NOAA’s in the Strait of Juan de Fuca and on the outer coast.' },
       OPENWATERS_SOURCE_ENTRY,
     ],
   },

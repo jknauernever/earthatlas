@@ -1,9 +1,10 @@
 /**
- * aisstream.io recorder for /ships (docs/AISSTREAM_RECORDER_PLAN.md, docs/AISSTREAM.md).
+ * Live AIS recorder for /ships (docs/AISSTREAM_RECORDER_PLAN.md). Named for its first feed, aisstream.io, which shut down
+ * for good on 2026-12-30 (removed here); app names, folders and Blob paths keep the old name.
  *
  * EarthAtlas's one intake for live ship positions (Josh 2026-10-18: "one place" for every live location stream). Each
- * source is a module in sources/ (aisstream.mjs: one aisstream.io WebSocket; wsf.mjs: Washington State Ferries' vessel
- * positions, polled; openwaters.mjs: Open Waters AIS, rows tagged openwaters/<upstream>) that turns its feed into the same observation and hands it to ingest(). From there, one pipeline for
+ * source is a module in sources/ (openwaters.mjs: Open Waters AIS, one WebSocket, rows tagged openwaters/<upstream>;
+ * wsf.mjs: Washington State Ferries' vessel positions, polled) that turns its feed into the same observation and hands it to ingest(). From there, one pipeline for
  * all sources: at most one row per MMSI per UTC minute (whichever source it came from), the newest position per MMSI for
  * the live snapshot, one trail per MMSI, and the source on every row. Over the salish-v6 box it writes
  * NOAA MarineCadastre-shaped position rows (plus a `source` column):
@@ -27,16 +28,15 @@
  * BLOB_PREFIX through api/cron/ships-upload-token.js (one-file tokens; the recorder never holds the Blob write token).
  * Uploads retry on every daily check, so days recorded before the endpoint allowed this prefix upload later.
  *
- * Env: RECORDER_ROLE (primary | standby; see ROLE below), AISSTREAM_API_KEY, WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN (each source starts only with its key), DATA_DIR (./data), CRON_SECRET, UPLOAD_TOKEN_URL, BLOB_PREFIX,
+ * Env: RECORDER_ROLE (primary | standby; see ROLE below), WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN (each source starts only with its key), DATA_DIR (./data), CRON_SECRET, UPLOAD_TOKEN_URL, BLOB_PREFIX,
  *      ROTATE_SECONDS (3600; a smaller value only for local tests), RAW_KEEP_DAYS (7), DISK_HIGH_PCT (85), DISK_TARGET_PCT (70), PYTHON (python3)
- * Run:  AISSTREAM_API_KEY=… node recorder.mjs
+ * Run:  OPENWATERS_AIS_TOKEN=… node recorder.mjs
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import * as aisstream from './sources/aisstream.mjs'
 import * as wsf from './sources/wsf.mjs'
 import * as openwaters from './sources/openwaters.mjs'
 
@@ -69,6 +69,12 @@ const BOX = { w: -126.2, s: 47.0, e: -122.05, n: 49.6 }
 const FLUSH_MS = 5_000
 
 const log = (...a) => console.log(new Date().toISOString(), ...a)
+// How long this recorder was silent before this start (null = unknown). The guard cron says "recording again" only after a
+// real outage: until 2026-12-30 every restart sent a phone alert, and a dead feed restarted both recorders every 10 minutes.
+const ALIVE_FILE = path.join(DATA, 'alive')
+const RESUMED_AFTER_MIN = (() => { try { return Math.max(0, Math.round((Date.now() - fs.statSync(ALIVE_FILE).mtimeMs) / 60_000)) } catch { return null } })()
+// The AIS feed's last message before this start, so a restart doesn't hide how long the feed has been silent.
+const LAST_AIS_AT = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'status.json'), 'utf8')).sources?.openwaters?.lastMessageAt || null } catch { return null } })()
 fs.mkdirSync(path.join(DATA, 'raw'), { recursive: true })
 fs.mkdirSync(path.join(DATA, 'points'), { recursive: true })
 
@@ -305,7 +311,7 @@ function noteIdentity(mmsi, fields) {
   for (const [k, v] of Object.entries(fields)) if (v != null && id[k] == null) id[k] = v
   identity.set(mmsi, id)
 }
-const ctx = { BOX, log, ingest, activity, noteStatic, noteIdentity, health, onReconnect: () => { if (cur) cur.coverage.reconnects++ } }
+const ctx = { BOX, log, ingest, activity, noteStatic, noteIdentity, health, lastAisAt: LAST_AIS_AT, onReconnect: () => { if (cur) cur.coverage.reconnects++ } }
 
 // ── Flush, status, daily compaction + uploads ────────────────────────────────
 setInterval(flush, FLUSH_MS)
@@ -355,10 +361,10 @@ function liveSnapshot() {
     const tr = (p.sog ?? 0) >= 1 ? p.trail.filter((q) => now - q[2] <= TRAIL_S) : []
     if (tr.length >= 2) trails[mmsi] = tr
   }
-  // lastMessageAt / connected stay aisstream's (the data watchdog reads them); every source's state is in `sources`.
-  const ais = health.aisstream || {}
-  return { version: 'live-v2', source: 'aisstream.io + Open Waters AIS + Washington State Ferries', box: BOX,
-    sourceUrls: { aisstream: 'https://aisstream.io', openwaters: 'https://openwaters.io/ais/#license', wsf: 'https://wsdot.wa.gov/travel/washington-state-ferries' },
+  // lastMessageAt / connected are the AIS feed's (Open Waters); every source's state is in `sources`.
+  const ais = health.openwaters || {}
+  return { version: 'live-v2', source: 'Open Waters AIS + Washington State Ferries', box: BOX,
+    sourceUrls: { openwaters: 'https://openwaters.io/ais/#license', wsf: 'https://wsdot.wa.gov/travel/washington-state-ferries' },
     generated: new Date().toISOString(), lastMessageAt: ais.lastMessageAt || null, connected: !!ais.connected, sources: health,
     startedAt: STARTED_AT, disk: disk(), recorder: ROLE,   // read by data-watchdog.yml and api/cron/aisstream-guard.js
     fields: ['mmsi', 't', 'lon', 'lat', 'sog', 'cog', 'heading', 'status', 'cls', 'name', 'vessel_type', 'length', 'src'], ships, trails, extras: ext,
@@ -386,8 +392,8 @@ async function checkPrimary() {
 }
 async function publishHeartbeat() {
   if (!hbToken || Date.now() - hbTokenAt > 60 * 60_000) { hbToken = await tokenFor(HEARTBEAT_PATH); hbTokenAt = Date.now() }
-  const ais = health.aisstream || {}
-  const hb = { recorder: ROLE, generated: new Date().toISOString(), startedAt: STARTED_AT, disk: disk(), sources: health, lastMessageAt: ais.lastMessageAt || null,
+  const ais = health.openwaters || {}
+  const hb = { recorder: ROLE, generated: new Date().toISOString(), startedAt: STARTED_AT, resumedAfterMin: RESUMED_AFTER_MIN, disk: disk(), sources: health, lastMessageAt: ais.lastMessageAt || null,
     ships: latest.size, ...(STANDBY ? { covering, primarySeenAt } : {}) }
   const { put } = await import('@vercel/blob/client')
   await put(HEARTBEAT_PATH, JSON.stringify(hb), { access: 'public', token: hbToken, contentType: 'application/json' })
@@ -396,6 +402,7 @@ let liveBusy = false, lastLiveError = '', liveErrorRepeats = 0
 async function publishLive() {
   if (liveBusy) return
   liveBusy = true
+  guard('alive', () => fs.writeFileSync(ALIVE_FILE, new Date().toISOString()))
   try {
     if (CRON_SECRET) {
       if (STANDBY) await checkPrimary()
@@ -513,14 +520,13 @@ function shutdown(sig) {
   stopping = true
   log(sig, 'flushing and exiting')
   try { flush(); saveIdentity(); saveLatest(); saveSourceMmsis(); status() } catch (e) { log('shutdown error', e.message) }
-  aisstream.stop?.(); wsf.stop?.(); openwaters.stop?.()
+  wsf.stop?.(); openwaters.stop?.()
   setTimeout(() => process.exit(0), 500)
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT', () => shutdown('SIGINT'))
 
 log('recorder starting;', ROLE, '; data', DATA, 'box', JSON.stringify(BOX), 'uploads', CRON_SECRET ? BLOB_PREFIX : 'off', 'identities', identity.size)
-aisstream.start(ctx)
 wsf.start(ctx)
 openwaters.start(ctx)
 setTimeout(daily, 30_000)

@@ -1,7 +1,7 @@
 # STANDBY live AIS recorder (same code as fly.toml's primary; see ROLE in recorder.mjs). A second machine in another
 # region that records the same feeds to its own Blob folder and publishes the site's live snapshot only while the
 # primary's heartbeat is silent. Deploy: cd scripts/ships/aisstream && fly deploy -c fly.standby.toml --remote-only --ha=false
-# Secrets are the primary's: AISSTREAM_API_KEY, WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN, CRON_SECRET.
+# Secrets are the primary's: WSDOT_ACCESS_CODE, OPENWATERS_AIS_TOKEN, CRON_SECRET.
 # Deploy the two at different times, primary first, so a bad build never takes both down at once.
 app = "earthatlas-aisstream-b"
 primary_region = "lax"

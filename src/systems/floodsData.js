@@ -95,7 +95,7 @@ export async function loadFloods() {
   return {
     events: gauges, gauges, zones, quiet: new Map(), t0: week.t0, end, hours: H,
     warnings: week.warnings.map((w, i) => ({ ...w, i, kind: 'warning' })),
-    meta: { fetched_ms: week.fetched_ms, count: gauges.filter((g) => levelOf(g, levelAt(g, end, week.t0, H)) > 0).length },
+    meta: { fetched_ms: week.fetched_ms, warnings_ms: week.warnings_ms ?? week.fetched_ms, count: gauges.filter((g) => levelOf(g, levelAt(g, end, week.t0, H)) > 0).length },
   }
 }
 
@@ -215,12 +215,12 @@ function loadHistory(field, g, t) {
 }
 
 // ─── What is on screen right now, for the legend and "Explain this view" ─────
-let snap = { t: null, counts: [0, 0, 0, 0], near: 0, next: 0, warnings: 0, outside: false }
+let snap = { t: null, counts: [0, 0, 0, 0], near: 0, next: 0, warnings: 0, warnAt: null, outside: false }
 const subs = new Set()
 export const floodSnap = {
   get: () => snap,
   set(next) {
-    const same = next.outside === snap.outside && next.warnings === snap.warnings && next.near === snap.near && next.next === snap.next && next.counts.every((c, i) => c === snap.counts[i])
+    const same = next.outside === snap.outside && next.warnings === snap.warnings && next.warnAt === snap.warnAt && next.near === snap.near && next.next === snap.next && next.counts.every((c, i) => c === snap.counts[i])
     if (same) { snap.t = next.t; return }
     snap = next
     for (const f of subs) f()

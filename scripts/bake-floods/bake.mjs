@@ -35,18 +35,21 @@ const FORECAST = GAUGES.replace('/0/query', '/15/query') // each gauge's highest
 const NWPS = 'https://api.water.noaa.gov/nwps/v1/gauges'
 const IEM = 'https://mesonet.agron.iastate.edu'
 
-async function getJson(url, tries = 3) {
+const QUICK = [800, 1600]                     // waits between tries, ms
+const PATIENT = [2000, 8000, 20000, 45000]    // for the one service every run depends on
+async function getJson(url, waits = QUICK) {
   let err
-  for (let i = 0; i < tries; i++) {
+  for (let i = 0; i <= waits.length; i++) {
     try {
       const r = await fetch(url, { headers: { 'user-agent': 'flood-layer-bake' }, signal: AbortSignal.timeout(45000) })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const j = await r.json()
       if (j?.error) throw new Error(j.error.message || 'service error')
       return j
-    } catch (e) { err = e; await new Promise((ok) => setTimeout(ok, 800 * (i + 1))) }
+    } catch (e) { err = e; if (i < waits.length) await new Promise((ok) => setTimeout(ok, waits[i])) }
   }
-  throw new Error(`${url.slice(0, 110)}: ${err.message}`)
+  // "fetch failed" alone says nothing: the reason (refused, timed out, no such host) is in `cause`.
+  throw new Error(`${url.slice(0, 110)}: ${err.message}${err.cause ? ` (${err.cause.code || err.cause.message})` : ''}`)
 }
 async function pool(items, n, fn) {
   const out = new Array(items.length); let k = 0
@@ -69,6 +72,21 @@ export function plausible(max, th) {
   return !(top > 0 && max > 3 * top)
 }
 
+/**
+ * This run's warning areas, or the last published ones when Iowa State can't be reached (2026-12-29/30: nine failed runs in two
+ * days, each over this one request, each holding back fresh river levels). An old warning still ends at its own time; only new
+ * ones are missing, so this is good for WARN_KEEP_H hours. After that the run fails, and data-watchdog.yml says so.
+ */
+export const WARN_KEEP_H = 6
+export async function warningsOr(prev, now, load) {
+  try { return { warnings: await load(), at: now } } catch (e) {
+    const at = prev?.warnings ? prev.warnings_ms ?? prev.fetched_ms : null
+    if (at == null || now - at > WARN_KEEP_H * HOUR) throw e
+    console.log(`::warning::Flood warnings could not be read; using those from ${new Date(at).toISOString()}. ${e.message}`)
+    return { warnings: prev.warnings, at }
+  }
+}
+
 async function main() {
   const now = Date.now()
   const end = Math.floor(now / HOUR) * HOUR
@@ -81,24 +99,27 @@ async function main() {
 
   // Warnings over the window, each with the exact time its area was in force.
   const span = `begints=${new Date(t0 - 21 * 864e5).toISOString().slice(0, 16)}Z&endts=${new Date(now).toISOString().slice(0, 16)}Z&only_new=false`
-  const [a, b] = await Promise.all([getJson(`${IEM}/api/1/vtec/sbw_interval.geojson?${span}&ph=FL&ph=FA`), getJson(`${IEM}/api/1/vtec/sbw_interval.geojson?${span}&ph=FF`)])
-  const round = (c) => (typeof c[0] === 'number' ? [+c[0].toFixed(3), +c[1].toFixed(3)] : c.map(round))
-  const warnings = []
-  for (const f of [...a.features, ...b.features]) {
-    const p = f.properties
-    if (p.significance !== 'W' || !f.geometry) continue
-    const from = Date.parse(p.utc_polygon_begin), to = Date.parse(p.utc_polygon_end)
-    if (!(to > t0) || !(from < now) || !(to > from)) continue
-    warnings.push({ k: `${p.wfo}.${p.phenomena}.${p.eventid}`, b: from, e: to, w: p.event_label, wfo: p.wfo, g: round(f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) })
-  }
-  // An update that re-issues the same area is one area, not two stacked ones.
-  warnings.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : x.b - y.b))
-  const merged = []
-  for (const w of warnings) {
-    const last = merged[merged.length - 1]
-    if (last && last.k === w.k && w.b - last.e <= 6e4 && JSON.stringify(last.g) === JSON.stringify(w.g)) last.e = Math.max(last.e, w.e)
-    else merged.push(w)
-  }
+  const { warnings: merged, at: warnings_ms } = await warningsOr(prev, now, async () => {
+    const [a, b] = await Promise.all([getJson(`${IEM}/api/1/vtec/sbw_interval.geojson?${span}&ph=FL&ph=FA`, PATIENT), getJson(`${IEM}/api/1/vtec/sbw_interval.geojson?${span}&ph=FF`, PATIENT)])
+    const round = (c) => (typeof c[0] === 'number' ? [+c[0].toFixed(3), +c[1].toFixed(3)] : c.map(round))
+    const warnings = []
+    for (const f of [...a.features, ...b.features]) {
+      const p = f.properties
+      if (p.significance !== 'W' || !f.geometry) continue
+      const from = Date.parse(p.utc_polygon_begin), to = Date.parse(p.utc_polygon_end)
+      if (!(to > t0) || !(from < now) || !(to > from)) continue
+      warnings.push({ k: `${p.wfo}.${p.phenomena}.${p.eventid}`, b: from, e: to, w: p.event_label, wfo: p.wfo, g: round(f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) })
+    }
+    // An update that re-issues the same area is one area, not two stacked ones.
+    warnings.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : x.b - y.b))
+    const merged = []
+    for (const w of warnings) {
+      const last = merged[merged.length - 1]
+      if (last && last.k === w.k && w.b - last.e <= 6e4 && JSON.stringify(last.g) === JSON.stringify(w.g)) last.e = Math.max(last.e, w.e)
+      else merged.push(w)
+    }
+    return merged
+  })
 
   // Which gauges.
   const flooding = await gaugeQuery("status IN ('minor','moderate','major')")
@@ -112,7 +133,10 @@ async function main() {
   for (const g of prev?.gauges || []) ids.add(g.id)
   if (!add) {
     const stamps = Array.from({ length: DAYS * 2 + 1 }, (_, i) => Math.min(now, t0 + i * 12 * HOUR))
-    const snaps = await pool(stamps, 4, (t) => getJson(`${IEM}/geojson/sbw.geojson?ts=${new Date(t).toISOString().slice(0, 16)}Z`))
+    const snaps = await pool(stamps, 4, (t) => getJson(`${IEM}/geojson/sbw.geojson?ts=${new Date(t).toISOString().slice(0, 16)}Z`).catch((e) => {
+      if (!prev) throw e   // a first run needs them; later runs already have the last file's gauges
+      console.log(`::warning::${e.message}`); return { features: [] }
+    }))
     for (const s of snaps) for (const f of s.features) { const i = f.properties.hvtec_nwsli; if (i && i !== '00000') ids.add(i.toUpperCase()) }
   }
   let list = [...ids].sort()
@@ -176,11 +200,11 @@ async function main() {
 
   // A week with holes is worse than an old one: say so and leave the last file alone.
   if (failed > list.length * 0.1) throw new Error(`${failed} of ${list.length} gauges could not be read; the last file was left as it is`)
-  const out = { version: 1, kind: 'floods', fetched_ms: now, full_ms: add ? prev.full_ms : now, t0, step_ms: HOUR, hours: HOURS, gauges, warnings: merged }
+  const out = { version: 1, kind: 'floods', fetched_ms: now, warnings_ms, full_ms: add ? prev.full_ms : now, t0, step_ms: HOUR, hours: HOURS, gauges, warnings: merged }
   if (limit < Infinity) { console.log(JSON.stringify(gauges, null, 0).slice(0, 700)); console.log(`(--limit) nothing written · ${merged.length} warning areas`); return }
   fs.mkdirSync(path.dirname(OUT), { recursive: true })
   fs.writeFileSync(`${OUT}.tmp`, JSON.stringify(out)); fs.renameSync(`${OUT}.tmp`, OUT)
-  console.log(`${gauges.filter((g) => g.fc).length} forecast to be in flood · ${gauges.length} gauges (${read} weeks read, ${failed} failed) · ${merged.length} warning areas from ${warnings.length} updates · ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB · skipped ${Object.entries(skipped).map(([k, x]) => `${k} ${x.length}${x.length && x.length < 8 ? ` (${x})` : ''}`).join(', ')}`)
+  console.log(`${gauges.filter((g) => g.fc).length} forecast to be in flood · ${gauges.length} gauges (${read} weeks read, ${failed} failed) · ${merged.length} warning areas · ${(fs.statSync(OUT).size / 1024).toFixed(0)} KB · skipped ${Object.entries(skipped).map(([k, x]) => `${k} ${x.length}${x.length && x.length < 8 ? ` (${x})` : ''}`).join(', ')}`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e.message); process.exit(1) })

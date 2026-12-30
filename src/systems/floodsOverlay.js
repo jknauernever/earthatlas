@@ -496,7 +496,9 @@ export class FloodsOverlay {
     const next = this._drawNext(outside)
     this._drawQuiet(); this._drawRising(outside)
     this._bars(false)
-    floodSnap.set({ t, counts, near, next, warnings, outside })
+    // Set only when the warnings are older than the river levels (their source could not be reached).
+    const m = field.meta, warnAt = m.fetched_ms - m.warnings_ms > 60000 ? m.warnings_ms : null
+    floodSnap.set({ t, counts, near, next, warnings, warnAt, outside })
     followPopup(field, t)
   }
 

@@ -23,7 +23,7 @@ export default function FloodLegend() {
       {ABOVE.map((a) => row(<i className={styles.floodDot} style={{ width: 11, height: 11, background: a.color, borderColor: '#06210f' }} />, a.label))}
       {row(<i className={styles.floodDot} style={{ width: 11, height: 11, background: LOW_COLOR, borderColor: '#06210f' }} />, 'Low water')}
       {row(<i className={styles.floodDot} style={{ width: 9, height: 9, background: QUIET_COLOR, borderColor: '#0b1a2a' }} />, 'No recent reading')}
-      {row(<i className={styles.floodBox} style={{ background: `${WARN_COLOR}33`, borderColor: WARN_COLOR }} />, 'Flood warning area', s.warnings)}
+      {row(<i className={styles.floodBox} style={{ background: `${WARN_COLOR}33`, borderColor: WARN_COLOR }} />, s.warnAt ? `Flood warning area (as of ${new Date(s.warnAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})` : 'Flood warning area', s.warnings)}
       {row(<i className={styles.floodBox} style={{ background: WATER_COLOR, borderColor: '#5ff0ff' }} />, 'Likely under water (zoom in)')}
       {row(<i style={{ width: 16, height: 12, flex: 'none', border: '1.5px solid #ff9d1f', background: 'rgba(255,157,31,0.7)' }} />, 'Solid color: flooded land now, in the flood color')}
       {row(<i style={{ width: 16, height: 12, flex: 'none', background: 'linear-gradient(#78d6ff88 30%, #0084ff 30% 70%, #78d6ff88 70%)' }} />, 'Blue: the normal river. Light blue: water likely over its banks, but below the level NOAA calls a flood')}

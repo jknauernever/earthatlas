@@ -622,7 +622,7 @@ export class FloodsOverlay {
     const ev = this.nearest(x, y, 10)
     if (!ev) return null
     const p = floodPopup(ev)
-    return { lines: [p.head, p.big, p.alt, p.next].filter(Boolean), color: ev.kind === 'gauge' ? gaugeColor(ev.gauge, p.v) : ev.kind === 'warning' || ev.kind === 'forecast' ? WARN_COLOR : p.color || '#5ff0ff' }
+    return { lines: [p.head, p.big, p.alt, p.next].filter(Boolean), color: ev.kind === 'gauge' ? (isNear(ev.gauge, p.v) ? NEAR_COLOR : gaugeColor(ev.gauge, p.v)) : ev.kind === 'warning' || ev.kind === 'forecast' ? WARN_COLOR : p.color || '#5ff0ff' }
   }
 
   destroy() {

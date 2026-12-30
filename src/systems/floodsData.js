@@ -27,13 +27,17 @@ export const ABOVE = [
   { from: 0, color: OK_COLOR, label: 'About normal, or lower' }, { from: 10, color: NEAR_COLOR, label: '10 to 60% above normal' }, { from: 60, color: FLOOD_LEVELS.find((f) => f.l === 1).color, label: '60 to 110% above' },
   { from: 110, color: FLOOD_LEVELS.find((f) => f.l === 2).color, label: '110 to 160% above' }, { from: 160, color: FLOOD_LEVELS.find((f) => f.l === 3).color, label: '160% or more above' },
 ]
-/** Percent above (or below) the gauge's normal; null where a gauge's zero point sits at or above its normal level. */
-export const pctAbove = (g, v) => (v == null || !(g.normal > 0) ? null : ((v - g.normal) / g.normal) * 100)
+// About a quarter of these gauges report height above sea level, or from some other far-off zero, not depth: at Los Padres Dam a
+// 5 ft rise on 1,040 ft came out as "0% above normal" (Josh 2026-12-30). A percent means nothing there, so those use feet, with
+// steps that are the same percents of 4 ft, the middle reading of NOAA's other gauges with no flood level.
+const DEPTH_MAX = 30, TYPICAL_FT = 4
+/** Percent above (or below) the gauge's normal; null where its zero point is not near the riverbed. */
+export const pctAbove = (g, v) => (v == null || !(g.normal > 0) || (g.u === 'ft' && g.normal >= DEPTH_MAX) ? null : ((v - g.normal) / g.normal) * 100)
 export function gaugeColor(g, v) {
   if (v == null) return QUIET_COLOR
   if (g.low != null && v <= g.low) return LOW_COLOR
   if (g.th[0] != null) { const l = levelOf(g, v); return l ? FLOOD_LEVELS.find((f) => f.l === l).color : isNear(g, v) ? NEAR_COLOR : OK_COLOR }
-  const pct = pctAbove(g, v)
+  const pct = pctAbove(g, v) ?? (g.normal != null && g.u === 'ft' && !isTidal(g) ? ((v - g.normal) / TYPICAL_FT) * 100 : null)
   return pct == null ? QUIET_COLOR : (ABOVE.findLast((a) => pct >= a.from) || ABOVE[0]).color
 }
 export const WATER_COLOR = '#0a8cff'

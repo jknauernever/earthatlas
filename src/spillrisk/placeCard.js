@@ -7,6 +7,7 @@ import { keepPopupOnMap } from '../lib/popupFit.js'
 import { after, elapsed } from './elapsed.js'
 import { clearOfBars, placeStats } from './placePicker.js'
 import { effectsFor, inCounty, mayHaveHome, nearestOil, ON_SHORE, priceDrop } from './propertyEffects.js'
+import { onWater } from './landEdges.js'
 import { LOT_HITS, lotInfo } from './propertyLayers.js'
 import c from './placeCard.module.css'
 const NearTab = lazy(() => import('./NearTab.jsx'))
@@ -60,12 +61,12 @@ function distance(figs, miles, area) {
 }
 
 /** The clock at the top: first where we are in the spill, then the countdown to the oil or how long it has been there (Josh 2026-12-27). */
-function nowHtml(hit, h, sc, button = true) {
+function nowHtml(hit, h, sc, button = true, water = false) {
   if (!hit) return ''
   const end = sc.hours.length - 1, at = (v) => `left:${(100 * v) / end}%`, left = hit.best == null ? null : hit.best - h
   const when = `<div class="${c.when}">${h ? after(h) : 'The moment of the spill'}</div>
     <div class="${c.line}" aria-hidden="true"><i style="width:${(100 * h) / end}%"></i>${left == null ? '' : `<s style="${at(hit.best)}"></s>`}<u style="${at(h)}"></u></div>`
-  if (left == null) return `${when}<span>Oil might not get here. But it came ${dist(hit.miles)} in</span><b>${hit.hits} of ${sc.members} tests</b>`
+  if (left == null) return `${when}<span>${water ? `Oil might not reach shore near here. But it landed ${dist(hit.miles)} in` : `Oil might not get here. But it came ${dist(hit.miles)} in`}</span><b>${hit.hits} of ${sc.members} tests</b>`
   return when + (left > 0 ? `<span>Oil lands ${dist(hit.miles)} in</span><b>${elapsed(left)}</b>${button ? `<button type="button" class="${c.jump}" data-hour="${hit.best}">See it land</button>` : ''}`
     : `<span>Oil ${left ? `has been ${dist(hit.miles)} for` : `lands ${dist(hit.miles)}`}</span><b>${left ? elapsed(-left) : 'now'}</b>`)
 }
@@ -85,7 +86,8 @@ export function lotTip(feats, lngLat, sc, h, esc) {
       <div class="${c.hBody}"><div class="${c.hFigs}">${rest.map((f) => `<div>${svg(ICON[f.k])}<i>${f.big.replace('Drops by ', '').replace(' million', 'M').replace(/,\d{3}$/, 'K')}</i><small>${SHORT[f.k]}</small></div>`).join('')}</div><em>From past spills. Click for more.</em></div>` : '<span>No oil landed within 2.6 miles in any test.</span>'}</div>`
 }
 
-function build({ place, lot, sc, esc, gallons, flip, tab }) {
+// water: nobody lives on open water, so it gets the habitat only, no health or home figures (Josh 2026-12-30)
+function build({ place, lot, sc, esc, gallons, flip, tab, water }) {
   const { p, at = [], home = false, from } = lot || {}
   const name = at.length && !p?.bc ? at[0] + (at.length > 1 ? ` and ${at.length - 1} more` : '') : p?.bc && place.name === SPOT_NAME ? at[0] : place.name
   const head = (b, calm) => `<div class="${c.card} ${calm ? c.calm : ''}"><div class="${c.name}">${esc(name)}</div>${b}</div>`
@@ -95,6 +97,7 @@ function build({ place, lot, sc, esc, gallons, flip, tab }) {
   if (!hit) return { html: head(`<p class="${c.plain}">No oil landed within ${area ? place.miles : 2.6} miles of here in any of our ${sc.members} tests of this spill.</p>`, true) }
   const shown = area ? { ...hit, miles: place.miles } : hit
   const lived = p ? mayHaveHome(p, home) : true
+  const sea = water && !area && !(p && lived)   // a houseboat or pier lot still counts as a home
   const args = [hit.miles, lot?.value, lived, hit.best != null]
   const county = inCounty(place), rows = effectsFor(...args, county), figs = figures(...args, county)
   const oil = hit.top?.hi > 0 ? `<div class="${c.oil}">${hit.top.b >= 1 ? `About <b>${gallons(hit.top.b)} gallons</b>` : `Up to <b>${gallons(hit.top.hi)} gallons</b>`} at the worst spot${info('oil', 'the oil')}</div>` : ''
@@ -107,8 +110,8 @@ function build({ place, lot, sc, esc, gallons, flip, tab }) {
     return r ? back(r[0], `<em>${r[1]}</em>${[[r[2], r[3]], ...(r[4] || [])].map(([t, s]) => `<p>${t}</p>${source(s)}`).join('')}`) : ''
   }
   const body = flip ? distance(figs, hit.miles, area) : alarm(figs)
-  const tabs = `<div class="${c.tabs}" role="tablist">${[['home', 'Health and home'], ['near', 'Shore and water']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" data-tab="${k}">${t}</button>`).join('')}</div>`
-  if (tab === 'near') return { hit: shown, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}<div data-near></div><div class="${c.foot}">Our best estimate, not a prediction for this ${p ? 'property' : 'place'}.</div><div class="${c.panel}" data-panel hidden></div>`) }
+  const tabs = sea ? '' : `<div class="${c.tabs}" role="tablist">${[['home', 'Health and home'], ['near', 'Shore and water']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" data-tab="${k}">${t}</button>`).join('')}</div>`
+  if (sea || tab === 'near') return { hit: shown, sea, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}<div data-near></div><div class="${c.foot}">Our best estimate, not a prediction for this ${p ? 'property' : 'place'}.</div><div class="${c.panel}" data-panel hidden></div>`) }
   return { hit: shown, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}
     <div class="${c.lead}"><span>${flip ? 'How far inland harm reached' : area ? 'For homes near the oiled shore' : 'What happened to people this close to past spills'}</span><button type="button" class="${c.flip}" data-flip>${flip ? 'Show impacts' : 'Show distances'}</button></div>${body}
     <div class="${c.foot}">${about}Not a prediction for this ${p ? 'property' : 'place'}.</div>
@@ -124,7 +127,7 @@ export function usePlaceCard({ mapRef, mapReady, place, setPlace, sc, h, onSeek,
     const r = ref.current
     if (!r || !act.current.place) return
     openApn = r.lot?.p.apn ?? null
-    r.view = build({ place: act.current.place, lot: r.lot, sc: r.sc, esc, gallons, flip: r.flip, tab: r.tab })
+    r.view = build({ place: act.current.place, lot: r.lot, sc: r.sc, esc, gallons, flip: r.flip, tab: r.tab, water: r.water })
     unmount(r)
     r.popup.setHTML(r.view.html); tick()
     const el = r.popup.getElement()?.querySelector('[data-near]')
@@ -135,7 +138,7 @@ export function usePlaceCard({ mapRef, mapReady, place, setPlace, sc, h, onSeek,
   const tick = () => {
     const r = ref.current, el = r?.popup.getElement()?.querySelector('[data-now]')
     if (!el || !r.view?.hit) return
-    el.innerHTML = nowHtml(r.view.hit, r.h, r.sc)
+    el.innerHTML = nowHtml(r.view.hit, r.h, r.sc, true, r.view.sea)
   }
   useEffect(() => {
     const map = mapRef.current
@@ -175,7 +178,10 @@ export function usePlaceCard({ mapRef, mapReady, place, setPlace, sc, h, onSeek,
     if (!r || !place) return
     r.marker.setLngLat([place.lng, place.lat]); r.popup.setLngLat([place.lng, place.lat])
     if (r.at !== place) { r.at = place; r.flip = false }   // each new spot opens on the impacts
-    r.lot = null; r.sc = sc; draw(); r.find()
+    r.lot = null; r.sc = sc
+    const show = (water) => { if (ref.current === r && r.at === place) { r.water = water; draw(); r.find() } }
+    if (r.wet?.place === place) show(r.wet.water)
+    else onWater(place).catch(() => false).then((water) => { if (r.at === place) r.wet = { place, water }; show(water) })   // wait for the answer, so health figures never flash up over water
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place, sc, mapReady])
   useEffect(() => { if (ref.current) { ref.current.h = h; tick(); showNear() } })

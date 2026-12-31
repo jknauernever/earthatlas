@@ -32,9 +32,9 @@ import { BasemapMenu, ImageryLine, useMapPhotos, writePhoto, useSeafloor, writeS
 import { SEAFLOOR_HUE, seafloorSourcesSection } from '../lib/seafloor.js'
 import { DatasetRow, InfoLine, LegendSwatchRow, LegendTurndown, SourcesFooter } from '../components/panel/index.js'
 import { PACIFIC_LINK_SOURCES, PACLINK_INTRO, PACLINK_SOURCES, ROUTE_SOURCES, TMX_MODEL_URL, SPILLRISK_SOURCES, SPILLRISK_SOURCES_INTRO, SPILLRISK_SOURCES_NOTES, PYGNOME_URL, SSCOFS_ARCHIVE_URL, MARINECADASTRE_URL } from './spillriskSources.js'
-import { DATA, barrelsNear, GALLONS, cellsGeojson, coastGeojson, firstAshore, reachedGeojson, testsNear } from './scenarioData.js'
+import { amountAt, DATA, barrelsNear, GALLONS, cellsGeojson, coastGeojson, firstAshore, reachedGeojson, testsNear } from './scenarioData.js'
 import ShorelineImpacts from './ShorelineImpacts.jsx'
-import { plainIndex } from './plainWords.js'
+import { plainIndex, RIGHTS } from './plainWords.js'
 import { RESPONSE_MARKS, RECOVERY_NOTE } from './responseTimes.js'
 import q from '../quakes/QuakesApp.module.css'
 import p from '../speciesOfConcern/SpeciesOfConcernApp.module.css'
@@ -375,6 +375,13 @@ export default function SpillriskApp({ only = null }) {
   const marks = RESPONSE_MARKS.filter((m) => m.h <= maxH)
   const lastMark = [...marks].reverse().find((m) => m.h <= h)
   const nextMark = marks.find((m) => m.h > h)
+  // The state's 100 workers against this spill's oiled Washington shore after one day (Lovel 2026-12-30)
+  const workers = (() => {
+    const row = sc?.shoreline?.find((x) => x.id === 'wa-shore-all'), a = row && amountAt(row.by_hour, 24)
+    if (!a || a.mid < 1) return null
+    const each = Math.round(100 / a.mid)
+    return <> This spill oils about {Math.round(a.mid)} miles of Washington shore in its first 24 hours{a.hi >= a.mid + 1 ? ` (could be ${Math.round(a.lo)} to ${Math.round(a.hi)})` : ''}. That is {each < 1 ? 'less than 1 worker' : `about ${each} worker${each === 1 ? '' : 's'}`} per mile.</>
+  })()
   // the pill's "Search by name": the search box on a computer, its magnifier button on a phone
   const openSearch = () => { const el = searchRef.current; (el.querySelector('input') || el.querySelector('button'))?.[el.querySelector('input') ? 'focus' : 'click']() }
   const pickPoint = (id) => {
@@ -442,7 +449,7 @@ export default function SpillriskApp({ only = null }) {
         />
       )}
 
-      <DockedPanel title="Oil spills" summary={point ? `${point.name} · ${win?.label.split(':')[0] || ''}` : 'Salish Sea'} className={`${p.panel} ${styles.navPanel}`} onEdge={setNavEdge}
+      <DockedPanel title="Potential Oil Spills" summary={point ? `${point.name} · ${win?.label.split(':')[0] || ''}` : 'Salish Sea'} className={`${p.panel} ${styles.navPanel}`} onEdge={setNavEdge}
         items={[
           { id: 'spill', name: 'Choose a spill', sub: point?.name, icon: ICONS.spill, opensPanel: true },
           { id: 'oil', name: 'Oil in the water', icon: ICONS.oil, hue: OIL, on: show.oil, onClick: () => setShow((s) => ({ ...s, oil: !s.oil })) },
@@ -454,7 +461,7 @@ export default function SpillriskApp({ only = null }) {
           ...(seafloor.available ? [{ id: 'seafloor', name: 'Seafloor depth', icon: ICONS.seafloor, hue: SEAFLOOR_HUE, on: !!seafloor.on, onClick: seafloor.toggle }] : []),
         ]}>
         <div className={`${p.panelBody} ${styles.navBody}`}>
-          <div className={p.title}>If oil spilled on {only ? 'the planned Pacific Link' : 'a Salish Sea'} tanker route…</div>
+          <div className={p.title}>{point && setOf(point) === 'today' ? 'If oil spilled from tankers along today’s tanker routes…' : 'If oil spilled from Very Large Crude Carriers along Pacific Link’s tanker route…'}</div>
           {loadError && <div className={p.error}>{loadError}</div>}
 
           {index && (
@@ -482,11 +489,12 @@ export default function SpillriskApp({ only = null }) {
               )}
               {/* Only the choices show; what they mean and every source sit behind the (i) (Josh 2026-12-26: too many words) */}
               <InfoLine about="About this spill" info={vol && win && <>
-                <p><strong>Where:</strong> {point.id === 'pl-roberts' ? <>the planned Pacific Link tanker dock. No exact spot is published, so this is our estimate from {ext(point.url, 'the project’s own picture')}.</> : point.src ? <>accident spot {point.letter} in {ext(point.url, point.src)}.</> : <>{ext(MARINECADASTRE_URL, `${fmt(point.ships)} large tankers`)} passed here in 2025.</>}</p>
-                <p><strong>How much:</strong> {vol.short} (that is {vol.barrels}), {vol.what} ({ext(vol.url, vol.src)}).{point.src && <> It {ext(TMX_MODEL_URL, 'leaks out over 13 hours')}.</>}</p>
-                {volKey === 'response' && <p>Alberta’s plan says more ships and gear may be needed “to meet an assumed 40,000 tonne marine spill response capacity” ({ext(`${vol.url}#page=10`, 'page 10')}). That means oil spilled at sea, not from the pipeline on land. It is not a guess at how big a spill would be.</p>}
-                <p><strong>What kind:</strong> {ext(oil.url, oil.name)}, {oil.what}.</p>
-                <p><strong>Weather:</strong> real wind and currents from {win.label.split(': ')[1].replace('15 days', 'the 15 days starting').replace('starting from', 'starting')}. This is not a forecast. It {win.hours ? 'starts with' : 'is'} {ext(win.buoy_url, season(win.id) === 'summer' ? '3 days of normal summer wind' : 'the windiest 3 days of winter')}. It uses {ext(SSCOFS_ARCHIVE_URL, 'NOAA’s best picture of the currents')} on those days.</p>
+                <p><strong>Where:</strong> {point.id === 'pl-roberts' ? <>the planned Pacific Link tanker dock. No exact spot is published, so this is our estimate from {ext(point.url, 'the project’s own picture')}.</> : point.id === 'pl-lime-kiln' ? <>in Haro Strait, about half a mile north of where the {ext(point.url, 'official ship lane')} out to sea begins. EarthAtlas picked this spot to see if oil could reach Admiralty Inlet.</> : point.src ? <>potential accident location in {ext(point.url, point.src)}.</> : <>{ext(MARINECADASTRE_URL, `${fmt(point.ships)} large tankers`)} passed here in 2025.</>}</p>
+                <p><strong>How much oil:</strong> {volKey === 'response'
+                  ? <>Alberta’s submission for Pacific Link includes “an assumed 40,000 tonne marine spill response capacity” ({ext(`${vol.url}#page=10`, 'page 10')}). 40,000 tonnes of Alberta diluted bitumen = {vol.short} or {vol.barrels}.</>
+                  : <>{vol.short} or {vol.barrels}, {vol.what} ({ext(vol.url, vol.src)}).</>}{point.src && <> Based on the Trans Mountain Expansion Project’s oil spill modeling, the spill {ext(TMX_MODEL_URL, 'leaks out over 13 hours')}.</>}</p>
+                <p><strong>Type of oil:</strong> {ext(oil.url, oil.name)}{oil.what}.</p>
+                <p><strong>Weather:</strong> real wind and currents from {win.label.split(': ')[1].replace('15 days', 'the 15 days starting').replace('starting from', 'starting')}. This is not a forecast. {win.id === 'may-15d' ? <>We picked these days because {ext(win.buoy_url, 'their wind')} can carry oil into Admiralty Inlet. This spill shows what can happen, not what is likely.</> : <>It {win.hours ? 'starts with' : 'is'} {ext(win.buoy_url, season(win.id) === 'summer' ? '3 days of normal summer wind' : 'the windiest 3 days of winter')}.</>} It uses {ext(SSCOFS_ARCHIVE_URL, 'NOAA’s best picture of the currents')} on those days.</p>
               </>}>
                 <select className={styles.select} value={pointId} onChange={(e) => pickPoint(e.target.value)} aria-label="Spill location">
                   {shownPoints.map((pt, i) => <option key={pt.id} value={pt.id}>{pt.letter || i + 1}. {pt.name}{pt.volume ? ` · ${index.volumes?.[pt.volume]?.short}` : ''}</option>)}
@@ -554,7 +562,7 @@ export default function SpillriskApp({ only = null }) {
               <ShorelineImpacts sc={sc} layers={index.shoreline} h={h} onSeek={(v) => { setHour(v); setPlaying(false) }} />
               <div className={styles.lead} style={{ marginTop: 12 }}>Impacts that can’t be measured</div>
               {/* Lovel's wording, final: do not edit (Josh 2026-12-26) */}
-              <div className={styles.rights}>Impacts to the inherent, Aboriginal, Treaty, and reserved rights of First Nations and Tribes, which includes the lands, waters, cultural places, habitats, species, and other resources necessary for the meaningful exercise of those rights.</div>
+              <div className={styles.rights}>{RIGHTS}</div>
             </div>
           )}
 
@@ -583,12 +591,12 @@ export default function SpillriskApp({ only = null }) {
 
           {marks.length > 0 && (
             <div className={p.section}>
-              <LegendTurndown storageKey="spillrisk.response" label={`How soon would help come? (${marks.length})`}>
+              <LegendTurndown storageKey="spillrisk.response" label={`How soon would the emergency response arrive on scene? (${marks.length})`}>
                 <div className={styles.factDim}>Time is counted from when someone <i>reports</i> the spill. <span className={styles.kRule}>Blue</span>: the longest that Washington and U.S. rules let ship owners plan to take. <span className={styles.kRecord}>Red</span>: how long it took in real Salish Sea spills.</div>
                 {marks.map((m) => (
                   <div key={m.id} className={styles.imp}>
                     <div><button type="button" className={m.kind === 'rule' ? styles.markLink : styles.markLinkRec} onClick={() => { setHour(m.h); setPlaying(false) }}>{elapsed(m.h)}</button> {m.label}</div>
-                    <div className={styles.factDim}>{m.detail} {ext(m.url, m.src)}</div>
+                    <div className={styles.factDim}>{m.detail} {ext(m.url, m.src)}{m.id === 'wa-24h' && workers}</div>
                   </div>
                 ))}
                 <div className={styles.factDim}>{RECOVERY_NOTE.text} {ext(RECOVERY_NOTE.url, RECOVERY_NOTE.src)}</div>

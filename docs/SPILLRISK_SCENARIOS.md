@@ -232,3 +232,33 @@ With Pacific Link picked, the layer shows only `tankerTracksPacificLink.json` (w
 
 ## /paclink (Josh 2026-12-28)
 The same page and code as /spillrisk, limited to the Pacific Link set: `<SpillriskApp only="pacific-link" />` in `src/main.jsx`. A fix to one is a fix to both. Its sources list is `PACLINK_SOURCES` in `spillriskSources.js`. A link naming one of today's spills opens the first Pacific Link spill instead.
+
+## Can a Pacific Link spill reach Admiralty Inlet or Seattle? (test, 2026-12-30)
+Asked by Lovel. PyGNOME, local runs only; scripts and results in `data/spillrisk/admiralty-test/` (gitignored). Map: `docs/spillrisk-admiralty-test.png`.
+- **Existing December and August 2025 windows: no.** No run from a Pacific Link site passes Point No Point; at most 1.3% of particles pass Point Wilson. 528 more release point and start time combinations did no better. By buoy and shore wind (Nov 2024 - Oct 2026), December's window ranks in the 3rd percentile for pushing oil toward Seattle.
+- **April 2025 window (from 2025-04-10 21z, the top-ranked): Admiralty Inlet, yes.** Release at 48.425, -123.205 (outbound lane, south end of Haro Strait) from 2025-04-11 00z, production settings, 141 h: oil passes Point Wilson in 8 of 10 runs, first after 48 h, about 73 h in most of the larger ones. Peak share inside at one time: 3% in the middle of the ten, 14% at most. Farthest south 48.04 N.
+- **Seattle: not reached.** The model's surface water flows out over the Admiralty sill. Oil put in at Point No Point does reach Seattle (up to 12%, from 55 h), so the inlet is the barrier. Untested: runs past 6 days, other windows.
+- The window and the start time were picked because they favor this outcome: it shows what can happen, not how likely it is.
+- **The same spill run to 15 days** (from 2025-04-11 00z, 5,000 particles; `admiralty-test/15d/`, map `docs/spillrisk-admiralty-15d.png`): all 10 runs pass Point Wilson, first after 48 h, middle of the ten about 86 h. Peak share inside at one time: 5.6% in the middle, 0.1% to 14.5%. In the runs with more than a trace, 0.6% to 4.3% is still inside at day 14. Only 1 of 10 runs passes Point No Point, with 1 particle of 5,000, to 47.87 N; none reaches Edmonds or Seattle. Forcing for this window is complete on disk, so a page bake needs no new download.
+- **NOAA's WebGNOME server cannot do the wide search** (checked 2026-12-30): its FAQ says it "is not designed for very large scale simulations" and sends big jobs to PyGNOME (https://gnome.orr.noaa.gov/doc/faq.html). Its built-in SSCOFS currents start about two weeks back; older periods must be uploaded (2.5 GB limit in its public config). It should fit one confirming run of a finished scenario.
+- **On the page since 2026-12-30 (data stamp `20261230-1`):** site S is the May 29, 2026 spill: `pl-lime-kiln` (48.50, -123.205, about half a mile north of where the official outbound lane begins), window `may-15d` (from 2026-05-29 07z = midnight local), both volumes. It replaced the April one (`pl-haro-south`, `spring-15d`) the same day at Josh's choice; April's page files are in `data/spillrisk/backup-before-may29/april-data`. Its (i) says EarthAtlas picked the spot and the days, and that it shows what can happen, not what is likely. Water temperature comes from NOAA's 2026 monthly buoy files (`data/spillrisk/wind/46088h2026.txt`, May and June).
+
+### Outside evidence on oil reaching Seattle (checked 2026-12-30)
+- **Mueller et al. 2025, Marine Pollution Bulletin 221, 118410** (Part 2; full text read at https://repository.library.noaa.gov/view/noaa/73545): 10,000 MOHID runs (not GNOME), 7 days each, 2015–2018, Alaska North Slope crude, Bunker-C and diesel (no diluted bitumen). p. 7: surface currents across Admiralty Inlet move seaward, away from Puget Sound. p. 9: strong tidal mixing at the entrance "acts like a fluid barrier"; winds and slack-tide timing may overcome it. p. 8: ANS shoreline oiling is most likely in several areas that include Admiralty Inlet. Part 1 (118452) only builds the spill list.
+- **Raincoast / Georgia Strait Alliance drift cards** (Friends was the U.S. partner), 2013 report: 1,644 cards, 458 found. Drop 9 (48.401, -123.184) is about 2 miles from our April test site (48.425, -123.205); 32 of 199 found, at Victoria, south and west Vancouver Island, the Olympic Peninsula and San Juan Island. Nearest finds to the inlet: Whidbey Island (East Point drop) and Protection Island (Second Narrows drop). None reported in Puget Sound. "Point No Point beach" in that report is the one on Vancouver Island (its Figure 10), not Kitsap. Later finds (2,200+) could not be read: the site's map server is broken.
+- **PNNL**: its oil page covers a spill that started at Point Wells, inside Puget Sound. It is not evidence of oil coming in through Admiralty Inlet.
+- **"NOAA's" sinking-oil report** is a 2021 draft by Tombolo Mapping Lab for the Orcas Island community foundation, hosted on NOAA's site. Our runs track surface oil only, so sinking oil is untested.
+
+### Wide Seattle search (2026-12-30): 12 weather periods, 1,440 spills
+- Screen: 6 route points x 20 starts (every 6 h) x 150 particles, 15-day forcing; periods picked from the top 4% of two years of wind for pushing oil toward Seattle. **None of the 1,440 reached Edmonds or Seattle**; 4 passed Point No Point (one particle each). Files: `data/spillrisk/seattle-search/`.
+- Full tests of the two best (production settings, 10 runs, 5,000 particles, 354 h). "Peak" = most oil inside the inlet at one time.
+
+| | April 11, 2025 | June 9, 2026 | **May 29, 2026** (on the page) |
+|---|---|---|---|
+| Release | 48.425, -123.205, 00z | 48.383, -123.30, 10z | 48.50, -123.205, 07z (midnight local) |
+| Runs past Point Wilson | 10 of 10 | 10 of 10 | 10 of 10 |
+| First arrival | 48-146 h | 57-108 h | 40-89 h |
+| Peak, middle run (range) | 5.6% (0.1-14.5) | 7.4% (0.1-14.1) | **11.9% (0.1-21.2)** |
+| Runs past Point No Point | 1 | 9 (up to 0.5%) | 8 (up to 0.08%) |
+| Farthest south | 47.872 | 47.817 | **47.782** (one particle of 5,000, one run; Seattle's north edge is 47.734) |
+- Map: `spillrisk-admiralty-may29-15d.png`. Conclusion: oil in Admiralty Inlet is supported; oil at Seattle is not.

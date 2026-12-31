@@ -4,6 +4,7 @@ import { useLit } from '../habitatShapes.js'
 import { after as when, elapsed } from '../elapsed.js'
 import { useChartTip } from '../../components/ChartTip.jsx'
 import { amountAt, couldBe, num, unitWord } from '../scenarioData.js'
+import { RIGHTS } from '../plainWords.js'
 export { couldBe, num }
 import { FRIENDS_LOGO, FRIENDS_PAGE } from '../../permits/habitat.js'
 import * as S from '../spillriskSources.js'
@@ -178,5 +179,5 @@ export const LitKey = ({ t }) => { useLit(t.id, t.name); return <p className={s.
 /** Lovel's wording, final: do not edit (Josh 2026-12-26) */
 export const Rights = () => (
   <div className={s.rights}><strong>Impacts that can’t be measured</strong>
-    Impacts to the inherent, Aboriginal, Treaty, and reserved rights of First Nations and Tribes, which includes the lands, waters, cultural places, habitats, species, and other resources necessary for the meaningful exercise of those rights.</div>
+    {RIGHTS}</div>
 )

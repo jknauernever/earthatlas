@@ -3,7 +3,7 @@
 // (the oil budget and barrels ashore, over all ten runs). Cells are packed per hour and unpacked only when that hour is shown.
 
 // A re-bake goes live by uploading under a new stamp and changing DATA_STAMP.
-const DATA_STAMP = '20261227-3'   // upload this stamp BEFORE pushing: the page cannot read older files
+const DATA_STAMP = '20261230-1'   // upload this stamp BEFORE pushing: the page cannot read older files
 export const DATA = import.meta.env.DEV ? '/spillrisk-data/v2/' : `https://fxj3imydg9misw9w.public.blob.vercel-storage.com/spillrisk/${DATA_STAMP}/`
 
 /** Units: miles of shore; acres for kelp and herring; square miles for the very large areas (orca habitat, marine protected areas: Josh

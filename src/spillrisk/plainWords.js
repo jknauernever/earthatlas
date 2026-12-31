@@ -38,6 +38,7 @@ const WINDOWS = {
   'winter-storm': { label: 'Winter storm: Dec 17–20, 2025', why: 'The windiest 3 days of a real winter near here. Wind averaged about 19 miles an hour.' },
   summer: { label: 'Normal summer: Aug 3–6, 2025', why: 'Three days with normal summer wind near here. Wind averaged about 11 miles an hour.' },
   'winter-15d': { label: 'Winter storm: 15 days from Dec 17, 2025', why: 'Starts with the windiest 3 days of a real winter near here and goes on for 15 days.' },
+  'may-15d': { label: 'Strong west wind: 15 days from May 29, 2026', why: 'Real days we picked because their wind can carry oil into Admiralty Inlet. It shows what can happen, not what is likely.' },
   'summer-15d': { label: 'Normal summer: 15 days from Aug 3, 2025', why: 'Starts with 3 days of normal summer wind near here and goes on for 15 days.' },
 }
 // barrels × 42 (2,500, 257,000, 271,600 and 2.2 million barrels)
@@ -47,7 +48,10 @@ const VOLUMES = {
   federal: 'a smaller spill that U.S. rules say big tankers must plan for', valdez: 'about as much as the Exxon Valdez spilled in Alaska in 1989',
   response: 'the largest spill at sea that Alberta’s plan assumes spill response crews could handle', vlcc: 'all the oil on one of the biggest kinds of tankers',
 }
-const OILS = { AD00020: { name: 'Alaska North Slope crude', what: 'oil from Alaska' }, AD02070: { name: 'Cold Lake Blend', what: 'a very thick oil from Alberta, thinned so it can flow' } }
+const OILS = { AD00020: { name: 'Alaska North Slope crude', what: ', oil from Alaska' }, AD02070: { name: 'Alberta diluted bitumen (dilbit)', what: ' is produced in Alberta, Canada by mixing thick, heavy bitumen with lighter petroleum products, called diluents, so it can flow through pipelines and be loaded onto oil tankers' } }
+
+/** Lovel's wording, final: do not edit (Josh 2026-12-26; last clause added by Lovel 2026-12-30) */
+export const RIGHTS = 'Impacts to the inherent, Aboriginal, Treaty, and reserved rights of First Nations and Tribes, which includes the lands, waters, cultural places, habitats, species, and other resources necessary for the meaningful exercise of those rights, the value of which is beyond economic measure.'
 
 export function plainIndex(j) {
   const oil = (o) => o && { ...o, ...OILS[o.id] }

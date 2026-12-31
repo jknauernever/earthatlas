@@ -60,6 +60,9 @@ WINDOWS['winter-15d'] = dict(start=WINDOWS['winter-storm']['start'], hours=360, 
                              why='Starts with the windiest 72 hours of winter 2025 at NOAA buoy 46088 (New Dungeness) and carries on to Jan 1, 2026.')
 WINDOWS['summer-15d'] = dict(start=WINDOWS['summer']['start'], hours=360, label='Typical summer, 15 days from Aug 3, 2025',
                              why='Starts with a typical summer 72 hours at NOAA buoy 46088 (New Dungeness) and carries on to Aug 18, 2025.')
+# Chosen because it can carry oil into Admiralty Inlet (Lovel's question, 2026-12-30; docs/SPILLRISK_SCENARIOS.md): what can happen, not what is likely
+WINDOWS['may-15d'] = dict(start='2026-05-29T07', hours=360, label='Strong west wind, 15 days from May 29, 2026',
+                             why='Picked because it can carry oil into Admiralty Inlet: three days of strong west wind in the strait. Starts at midnight local time.')
 
 # Spill volumes, chosen per point in points.json ("volume"). Josh 2026-11-06: even-numbered points Exxon Valdez size,
 # odd-numbered the federal planning size. Sources in docs/SPILLRISK_RESPONSE_TIMES.md.
@@ -95,7 +98,7 @@ def buoy_water_temp(win):
     """mean sea-surface temperature at buoy 46088 over the window (NDBC stdmet WTMP)"""
     s = dt.datetime.strptime(WINDOWS[win]['start'], '%Y-%m-%dT%H')
     vals = []
-    for line in open(os.path.join(ROOT, 'data/spillrisk/wind/46088h2025.txt')):
+    for line in open(os.path.join(ROOT, f'data/spillrisk/wind/46088h{s.year}.txt')):
         if line.startswith('#'):
             continue
         c = line.split()
@@ -460,7 +463,7 @@ def main():
     if a.only:   # point:window or point:window:volume
         want = [tuple(x.split(':')) for x in a.only.split(',')]
         todo = [t for t in todo if any(t[:len(x)] == x for x in want)]
-    # the 15-day window runs past the 2025 buoy file into Jan 1: the mean is over the hours the file has
+    # the winter 15-day window runs past the 2025 buoy file into Jan 1: the mean is over the hours the file has
     wt = {w: buoy_water_temp(w) for w in WINDOWS}
     jobs = [(pts[p], w, v, m, wt[w]) for p, w, v in todo for m in members(a.members) if m[0] == 0 or v == pts[p].get('volumes', [v])[0]]
     t0 = time.time()

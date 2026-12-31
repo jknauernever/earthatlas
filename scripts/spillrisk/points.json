@@ -17,6 +17,8 @@
      "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
     {"id": "pl-arachne", "name": "Arachne Reef (Turn Point, Haro Strait)", "lon": -123.293, "lat": 48.685, "set": "pacific-link", "letter": "E", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
      "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
+    {"id": "pl-lime-kiln", "name": "Haro Strait, west of Lime Kiln Point (toward Admiralty Inlet)", "lon": -123.205, "lat": 48.5, "set": "pacific-link", "letter": "S", "volumes": ["response", "vlcc"], "windows": ["may-15d"],
+     "src": "EarthAtlas, just north of the outbound ship lane", "url": "https://www.fisheries.noaa.gov/inport/item/39986"},
     {"id": "pl-race-rocks", "name": "Strait of Juan de Fuca (south of Race Rocks)", "lon": -123.52687, "lat": 48.25257, "set": "pacific-link", "letter": "G", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],
      "src": "Trans Mountain, Volume 8A, Table 5.2.2", "url": "https://transmountain.s3.amazonaws.com/application/V8A_3_of_4_5_TO_8_MAR_TRANS_ASSESS.pdf#page=9"},
     {"id": "pl-buoy-j", "name": "Buoy J (mouth of the Strait of Juan de Fuca)", "lon": -124.9944, "lat": 48.49401, "set": "pacific-link", "letter": "H", "volumes": ["response", "vlcc"], "windows": ["winter-15d", "summer-15d"],

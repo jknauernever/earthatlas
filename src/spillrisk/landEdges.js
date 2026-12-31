@@ -13,10 +13,20 @@ async function pixels(url) {
   return c.getImageData(0, 0, im.width, im.height)
 }
 let mask = null
+const loadMask = () => (mask ||= pixels(maskUrl).catch((e) => { mask = null; throw e }))
+
+/** Is this open water: no land in the ~100 m square under it or the ones touching it? Off the picture counts as land. */
+export async function onWater({ lat, lng }) {
+  const land = await loadMask(), x = Math.floor((lng - WEST) / STEP), y = Math.floor((TOP - my(lat)) / STEP)
+  for (let Y = y - 1; Y <= y + 1; Y++) for (let X = x - 1; X <= x + 1; X++) {
+    if (X < 0 || Y < 0 || X >= land.width || Y >= land.height || land.data[4 * (Y * land.width + X)] > 0) return false
+  }
+  return true
+}
 
 /** Every side between two land squares that a zone reaches at different hours: [near, far], each { a, b, lo, hi }. */
 export async function loadEdges(url, corners) {
-  const [pic, land] = await Promise.all([pixels(url), mask ||= pixels(maskUrl).catch((e) => { mask = null; throw e })])
+  const [pic, land] = await Promise.all([pixels(url), loadMask()])
   const x0 = Math.round((corners[0][0] - WEST) / STEP) - 1, y0 = Math.round((TOP - my(corners[0][1])) / STEP) - 1   // one square wider all round
   const w = pic.width + 2, ht = pic.height + 2, N = w + 1
   const onLand = (x, y) => { const X = x + x0, Y = y + y0; return X >= 0 && Y >= 0 && X < land.width && Y < land.height && land.data[4 * (Y * land.width + X)] > 0 }

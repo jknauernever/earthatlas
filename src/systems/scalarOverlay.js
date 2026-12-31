@@ -266,6 +266,7 @@ export class ScalarOverlayLayer {
     this._opacity = opts.opacity ?? 0.6
     this._feather = !!opts.feather
     this._ownBox = !!opts.ownBox
+    this._drape = this._ownBox || !!opts.drape // a map layer at every zoom (see _paint), needed to sit between other layers
     this._lut = buildLut(opts.colorStops, opts.min, opts.max)
     this._lutKey = JSON.stringify([opts.colorStops, opts.min, opts.max])
     // Replay: `field` is a TapeField; frames are composited (cross-faded)
@@ -368,7 +369,7 @@ export class ScalarOverlayLayer {
       const texB = b ? gl.frameTexture(j, b, m.nLon, m.nLat) : null
       const flow = b && tape.useFlow ? tape.flowBetween(i, j) : null
       const flowTex = flow ? gl.flowTexture(i, flow) : null
-      gl.draw({ meta: m, texA, texB, flowTex, flowDs: flow?.ds || 1, mix, min: this._min, max: this._max, feather: this._feather ? tape.coverPlane() : null })
+      gl.draw({ meta: m, texA, texB, flowTex, flowDs: flow?.ds || 1, mix, min: this._min, max: this._max, feather: this._drape && this._clip ? this._clipPlane() : this._feather ? tape.coverPlane() : null })
     } else {
       const A = tape.frameImage(i, this._lut, this._lutKey, this._min, this._max, bits, TAPE_IMG_SIZE)
       if (!A) return
@@ -419,13 +420,27 @@ export class ScalarOverlayLayer {
   /**
    * Stitching: hide this field wherever `fn(lat, lng)` is true — a sharper
    * product (US radar) is drawn there instead. Clipped nodes read as missing
-   * data, so the edge gets the same soft feather as a coastline. Screen mode
-   * only: the radar tier starts at z5, where the globe is never in view.
+   * data, so the edge gets the same soft feather as a coastline. Screen mode,
+   * or a draped layer (_clipPlane): the radar tier starts at z5, where the globe is never in view.
    */
   setClip(fn) {
     if (this._clip === fn) return
     this._clip = fn || null
     if (this.visible) this._paint()
+  }
+
+  // The clip as a plane the frame shader can fade by: one byte per grid cell, 0 where the sharper product is drawn.
+  _clipPlane() {
+    if (this._clipFor !== this._clip) {
+      const m = this._tape.meta, out = new Uint8Array(m.nLon * m.nLat)
+      for (let r = 0; r < m.nLat; r++) for (let c = 0; c < m.nLon; c++) {
+        const lng = m.lon0 + c * m.dLon
+        out[r * m.nLon + c] = this._clip(m.lat0 + r * m.dLat, lng > 180 ? lng - 360 : lng) ? 0 : 255
+      }
+      this._clipFor = this._clip
+      this._clipBytes = out
+    }
+    return this._clipBytes
   }
 
   setVisible(visible) {
@@ -469,7 +484,7 @@ export class ScalarOverlayLayer {
           const m = this._tape.meta
           // Opt-in: a fine regional tape would be a smear at the world image's 0.35 degrees a pixel.
           const b = this._ownBox ? { west: m.lon0 - m.dLon / 2, east: m.lon0 + (m.nLon - 0.5) * m.dLon, north: m.lat0 - m.dLat / 2, south: m.lat0 + (m.nLat - 0.5) * m.dLat } : null
-          this._gl = new TapeWarpGL(b ? BOX_IMG_SIZE : TAPE_IMG_SIZE, b)
+          this._gl = new TapeWarpGL(this._drape ? BOX_IMG_SIZE : TAPE_IMG_SIZE, b)
           this._img = this._gl.canvas
           if (b) this._corners = [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south]]
         } catch (err) {
@@ -560,10 +575,10 @@ export class ScalarOverlayLayer {
 
     const geo = getGlobeGeometry(map, w, h)
 
-    // Globe mode → Mapbox-draped image; clear our canvas and bail. An own-box tape is as fine as its data in that image, so it
+    // Globe mode → Mapbox-draped image; clear our canvas and bail. A draped tape is as fine as its data in that image, so it
     // stays there at every zoom: a true map layer keeps its place under Flooding. The other mode's canvas does not between
     // zoom 3.5 and 6, where Mapbox draws fills and lines before any custom layer and it hid the warning areas (2026-12-30).
-    if (geo || (this._ownBox && this._tape && !this._glFailed)) {
+    if (geo || (this._drape && this._tape && !this._glFailed)) {
       if (this._mode !== 'globe') { this._mode = 'globe'; this._freeze.end() }
       this._clear()
       this._ensureImg()

@@ -6,11 +6,16 @@
 }
 .opt:hover { background: rgba(255, 255, 255, 0.1); }
 .opt[aria-pressed='true'] { font-weight: 600; }
+.set { display: inline-flex; align-items: center; gap: 5px; }
+.slim { display: none; }
 .rule { width: 1px; height: 16px; background: rgba(255, 255, 255, 0.22); }
 /* Phone: the icon rail is down the left side and the map buttons down the right, so this sits between them. */
 @media (max-width: 767px) {
   .place.place { left: 100px; transform: none; max-width: calc(100vw - 100px - 58px); }
-  .bar.bar { gap: 2px; padding: 4px 5px 4px 9px; font-size: 11px; }
+  .bar.bar { flex-wrap: wrap; gap: 0 6px; padding: 4px 9px; font-size: 11px; border-radius: 16px; }
+  .set { gap: 2px; }
+  .slim { display: inline; }
+  .rule { display: none; }
   .bar .lead { display: inline; }
   .opt { padding: 7px 5px; }
   .wide { display: none; }

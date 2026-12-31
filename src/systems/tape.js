@@ -18,6 +18,7 @@
  * `metaAt()` hands the popup the stamp for the frame actually on screen.
  */
 
+import { clearBadPatches } from './rainGaps.js'
 import { SOURCE_BASES } from './windField.js'
 import { isLand } from './landMask.js'
 import { computeFlow, flowAt } from './tapeFlow.js'
@@ -108,6 +109,7 @@ export class TapeField {
     this.extraBands = index.extra_bands || null
     this._extra = new Map()     // frame idx → [Uint8Array, Uint8Array]
     this._bytes = new Map()     // frame idx → Uint8Array
+    this.gaps = new Map()       // frame idx → patches with no good reading (rain totals: rainGaps.js)
     this._pending = new Map()   // frame idx → Promise
     this._images = new Map()    // `${idx}|${lutKey}` → canvas
     this._flows = new Map()     // frame idx i → optical flow i→i+1 (computed lazily)
@@ -179,6 +181,13 @@ export class TapeField {
 
   hasFrame(i) { return this._bytes.has(i) }
 
+  /** Is this spot in a patch with no good reading at the current time? */
+  inGap(lng, lat) {
+    const { nLon, lon0, dLon, lat0, dLat } = this.meta, { i, j } = this.locate()
+    const k = Math.round((lat - lat0) / dLat) * nLon + Math.round((lng - lon0) / dLon)
+    return [i, j].some((f) => this.gaps.get(f)?.some((cells) => cells.includes(k)))
+  }
+
   /** Ensure frame i is decoded; resolves to its bytes. */
   ensureFrame(i) {
     if (this._bytes.has(i)) return Promise.resolve(this._bytes.get(i))
@@ -193,6 +202,7 @@ export class TapeField {
       .then((img) => {
         if (img.w !== w || img.h !== h) throw new Error('frame size mismatch')
         const bytes = img.planes[0]
+        if (this.meta.kind?.startsWith('rain-total')) this.gaps.set(i, clearBadPatches(bytes, w, h))
         if (this.extraBands && img.planes.length >= 3) this._extra.set(i, [img.planes[1], img.planes[2]])
         this._bytes.set(i, bytes)
         this._pending.delete(i)

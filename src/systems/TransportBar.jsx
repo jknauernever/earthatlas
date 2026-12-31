@@ -18,7 +18,7 @@ const fmtRunShort = (ms) => {
  * The time bar for a ReplayController: the shared EarthAtlas bar (components/timebar/TimeBar.jsx) fed with the replay's
  * clock: the date & time on screen (UTC + viewer's local), the frame's provenance as the label's tooltip.
  */
-export default function TransportBar({ controller, radarShownMs, sourceName, sourceUrl, shifted, range, onRange, mini }) {
+export default function TransportBar({ controller, radarShownMs, sourceName, sourceUrl, shifted, range, onRange, mini, clock }) {
   const [, force] = useState(0)
   useEffect(() => controller.subscribe(() => force((n) => n + 1)), [controller])
 
@@ -37,7 +37,8 @@ export default function TransportBar({ controller, radarShownMs, sourceName, sou
   // Negative = the radar owns this view but has no frame at this step.
   const radarGap = radarShownMs != null && radarShownMs < 0 && !c.playing
   const radarMs = radarShownMs != null && !daily ? Math.abs(radarShownMs) : null
-  const shownMs = radarMs && (radarShownMs > 0 || radarGap) ? radarMs : satMs
+  // clock: falling rain (half-hourly) is playing on a slower layer's bar, so the label is the bar's own time, to the half hour.
+  const shownMs = clock ? Math.round(c.t / 1.8e6) * 1.8e6 : radarMs && (radarShownMs > 0 || radarGap) ? radarMs : satMs
   const fmtT = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
   const radarNote = radarGap ? `no radar frame here yet · satellite ${fmtT(satMs)}`
     : radarShownMs > 0 && Math.abs(radarShownMs - satMs) >= 60000 ? `satellite ${fmtT(satMs)}` : ''
@@ -65,7 +66,7 @@ export default function TransportBar({ controller, radarShownMs, sourceName, sou
   const windowOptions = c.windowOptions
   // The status slot after the date is the one visible caveat line: transient
   // states first, else the frame's own note (a partial day's "so far today").
-  const status = c.buffering ? 'loading…' : c.holding && c.playing ? 'restarting ↻' : [meta.note, radarNote].filter(Boolean).join(' · ')
+  const status = c.buffering ? 'loading…' : c.holding && c.playing ? 'restarting ↻' : [meta.note, radarNote, c.note].filter(Boolean).join(' · ')
 
   const monthly = !!meta.monthLabel
   const fineMin = c.fineStepMs && c.fineStepMs < c.stepMs ? Math.round(c.fineStepMs / 6e4) : null

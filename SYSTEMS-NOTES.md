@@ -1428,6 +1428,14 @@ SQUARE over the map. `api/vessel-tiles.js` still has that bug.
 - The layer id is `wetrain`, not `rain...`: the US radar finds Precipitation's field by that prefix.
 - No close-up tiles: zoomed in shows the 2.5-mile average.
 
+## Rain and soil together (2026-12-30)
+Precipitation, Rainfall total and Soil wetness can be on in any mix (`src/systems/wetMix.js`); every other color layer still takes the map alone.
+- One of them owns the clock, in the order Rainfall total, Soil wetness, Precipitation. The others follow it (`addFollower` in `replay.js`).
+- Rainfall total is always outlines at 1, 2, 4, 6, 8, 12 and 16 inches with a light blue fill and raindrops. From zoom 5.5 they are drawn from every grid cell in view, so they agree with the mouseover.
+- The drops are one canvas laid over the view, never a Mapbox fill pattern: each new set of shapes stores another copy of an animated pattern, and at 256 MB the map drops its oldest icons, so city dots turn into black squares.
+- Soil's Daily change (`swc=1`) is each frame minus the same hour a day earlier.
+- `rainGaps.js` blanks the bad readings around a radar and the map marks them gray.
+
 ---
 
 _Update this file in the same change when the pipeline, renderer, or playbook

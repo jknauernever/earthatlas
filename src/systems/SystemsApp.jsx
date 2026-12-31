@@ -48,7 +48,9 @@ import { TraceFacilitiesOverlay } from './traceFacilitiesOverlay.js'
 import MeasurePicker from './MeasurePicker.jsx'
 import FungiPicker from './FungiPicker.jsx'
 import WetGroundPicker from './WetGroundPicker.jsx'
-import { DEFAULT_RAIN_WINDOW, RAIN_WINDOWS, isRainWindow, loadPair, pairPopup, rainShown, wetHover } from './wetGround.js'
+import { DEFAULT_RAIN_WINDOW, RAIN_WINDOWS, SOIL_CHANGE, SOIL_MODES, isRainWindow, loadPair, pairPopup, rainShown, wetHover } from './wetGround.js'
+import { RainLines, WET_MIX, WetMix, changeTape, inWetMix, stackWet } from './wetMix.js'
+import RainLinesLegend from './RainLinesLegend.jsx'
 import { fungiMeasure, loadFungiField } from './fungiData.js'
 import { FungiTilesOverlay } from './fungiTiles.js'
 import { FungiThreadsLayer } from './fungiThreads.js'
@@ -248,13 +250,14 @@ function readUrlState() {
     es: sp.get('es'), // Emission sources: kinds of site shown (comma list)
     fgm: sp.get('fgm'), // Underground fungi: which map (hyphae, am-rich, ecm-rare-emp, …)
     rtd: sp.get('rtd'), // Rainfall total: 1d or 3d (7d is the default, so it is not written)
+    swc: sp.get('swc'), // Soil wetness: 1 = the daily change
     play: sp.get('play') !== '0',
     fgt: sp.get('fgt'), // Underground fungi: '0' = living threads off
     lat: num('lat'), lng: num('lng'), z: num('z'),
   }
 }
 
-// Rainfall total and Soil wetness: one switch, one picture at a time, both numbers wherever you point (wetGround.js).
+// Rainfall total and Soil wetness (wetGround.js). They and Precipitation can be on the map together (wetMix.js).
 const WET_IDS = ['wetrain', 'soilwet']
 /** A replay's place, to hand to another layer. Parked at its end means "the latest", whatever time that is over there. */
 const replaySnapshot = (rc) => ({ ...rc.snapshot(), ...(rc.atLive ? { t: Infinity } : {}) })
@@ -740,13 +743,13 @@ export default function SystemsApp() {
       const p = initial.layers?.[def.id]
       on[def.id] = def.defaultOn ? p !== '0' : p === '1'
     }
-    // Scalars are mutually exclusive; if a shared link somehow has both, keep
-    // the first.
-    let seenScalar = false
+    // Scalars are mutually exclusive, but for the wet three (wetMix.js); if a
+    // shared link somehow has others together, keep the first.
+    let seenScalar = null
     for (const def of LAYERS) {
       if (def.kind === 'scalar' && on[def.id]) {
-        if (seenScalar) on[def.id] = false
-        seenScalar = true
+        if (seenScalar && !(inWetMix(seenScalar) && inWetMix(def.id))) on[def.id] = false
+        else seenScalar = def.id
       }
     }
     for (const def of LAYERS) if (def.companionOf) on[def.id] = !!on[def.companionOf]
@@ -781,6 +784,8 @@ export default function SystemsApp() {
   const [fungiShown, setFungiShown] = useState(fungiWant)
   // Rainfall total: the window asked for. The one on the map (wetGround.js rainShown) follows when its data is in.
   const [rainWant, setRainWant] = useState(() => { rainShown.id = isRainWindow(initial.rtd) ? initial.rtd : DEFAULT_RAIN_WINDOW; return rainShown.id })
+  // Soil wetness: how full ('full'), or the change since a day before ('change').
+  const [soilMode, setSoilMode] = useState(() => (initial.swc === '1' ? 'change' : 'full'))
   const rainWantRef = useRef(rainWant)
   rainWantRef.current = rainWant
   const [fungiThreadsOn, setFungiThreadsOn] = useState(() => initial.fgt !== '0')
@@ -827,12 +832,29 @@ export default function SystemsApp() {
   const [smokeGroundTick, setSmokeGroundTick] = useState(0)
   const smokeGroundLoadRef = useRef({}) // per-layer: false | true | 'failed'
   const stateRef = useRef({})
-  stateRef.current = { layerOn, layerStatus, layerMeta, smokeMode }
+  stateRef.current = { layerOn, layerStatus, layerMeta, smokeMode, soilMode }
+
+  // The tape a wet layer is showing, set to the moment on the bar, whether it owns the clock or follows it. Soil always answers
+  // with how full it is, and with the daily change too when that is what is drawn.
+  const wetTape = (id) => {
+    const rc = replayRef.current, mix = instancesRef.current.mix
+    const owns = rc?.layerId === id
+    const drawn = owns ? rc.tape : mix?.tapeOf(id)
+    if (id !== 'soilwet' || stateRef.current.soilMode !== 'change') return { tape: drawn || null, shown: owns || !mix?.has(id) || mix.covers(id) }
+    const tape = fieldsRef.current['soilwet:tape'] || null
+    if (tape && rc) tape.setTime(rc.t)
+    return { tape: tape?.hasFrame(tape.locate().i) ? tape : null, change: drawn && (owns ? rc.t >= drawn.start_ms : mix.covers(id)) ? drawn : null, shown: true }
+  }
 
   // What a wind, current or color-wash layer says at one spot: the frame on screen, stamped with ITS run/time. The click card
   // and the mouseover both read it here, so they can't disagree.
   const fieldAt = (def, lng, lat) => {
     const { layerMeta, smokeMode } = stateRef.current
+    if (def.id === 'soilwet' || instancesRef.current.mix?.has(def.id)) {
+      const { tape, change, shown } = wetTape(def.id)
+      const s = shown ? (tape || fieldsRef.current[def.id])?.sampleScalar(lng, lat) : null
+      return s ? { popup: def.popup(s, tape ? tape.metaAt() : layerMeta[def.id], change?.sampleScalar(lng, lat)) } : null
+    }
     const rc = replayRef.current?.layerId === def.id ? replayRef.current : null
     const extra = def.extraGrid ? fieldsRef.current[`${def.id}:extra`]?.sampleScalar(lng, lat) : null
     // Smoke altitude handoff: in ground mode, the HRRR grid with its own what-you'd-breathe words, not the column model.
@@ -1201,7 +1223,7 @@ export default function SystemsApp() {
         if (plumeHit && GAS_SOURCE_DEFS.some((g) => g.id === def.id)) modeled.alt = 'the wider air around this site'
         sections.push(sectionHtml(modeled))
         // Rainfall total and Soil wetness answer for each other: both numbers, one moment.
-        if (WET_IDS.includes(def.id)) {
+        if (WET_IDS.includes(def.id) && !WET_IDS.every((k) => layerOn[k])) {
           const other = await pairPopup(def.id, rc?.t ?? layerMeta[def.id].valid_ms, e.lngLat.lng, e.lngLat.lat).catch(() => null)
           if (other) sections.push(sectionHtml(other))
         }
@@ -1659,7 +1681,9 @@ export default function SystemsApp() {
 
     // Scalar layers share one canvas (they're mutually exclusive) — swap the
     // overlay instance when the active scalar changes.
-    const active = LAYERS.find((d) => d.kind === 'scalar' && layerOn[d.id] && layerStatus[d.id] === 'ok')
+    // The wet three may be on together: one owns this slot and the clock, WetMix (below) draws the others.
+    const scalarOk = LAYERS.filter((d) => d.kind === 'scalar' && layerOn[d.id] && layerStatus[d.id] === 'ok')
+    const active = WET_MIX.map((id) => scalarOk.find((d) => d.id === id)).find(Boolean) || scalarOk[0]
     // Altitude handoff (smoke): zoomed into the US, the smoke button swaps
     // its scalar source from the global column model to HRRR ground-level
     // concentration. The ground grid lazy-loads the first time the view
@@ -1714,23 +1738,30 @@ export default function SystemsApp() {
     const wantYear = !!active?.tape?.year && replayRange[active.id] === 'year'
     const tapeKey = wantYear && layerStatus[`${active.id}:tape:year`] === 'ok' ? `${active.id}:tape:year`
       : layerStatus[`${active?.id}:tape`] === 'ok' ? `${active.id}:tape` : null
-    const tape = active?.tape && tapeKey && !wantGround ? fieldsRef.current[tapeKey] : null
+    // Rainfall total is drawn in bands; soil may show its daily change. Both are drawn only from a tape.
+    const wetView = (id) => (id === 'wetrain' ? 'lines' : id === 'soilwet' && soilMode === 'change' ? 'change' : '')
+    const wetTapeFor = (id) => (wetView(id) === 'change' ? changeTape(fieldsRef.current[`${id}:tape`]) : fieldsRef.current[`${id}:tape`])
+    const view3 = active ? wetView(active.id) : ''
+    const tape = active?.tape && tapeKey && !wantGround ? (view3 ? wetTapeFor(active.id) : fieldsRef.current[tapeKey]) : null
     const groundTape = wantGround ? fieldsRef.current[`${active.id}:ground:tape`] : null
     const slotId = active
-      ? (wantGround ? (groundTape ? `${active.id}:ground:tape` : `${active.id}:ground`) : tape ? tapeKey : active.measures ? `${active.id}:${active.measure}` : active.id)
+      ? (wantGround ? (groundTape ? `${active.id}:ground:tape` : `${active.id}:ground`) : tape ? `${tapeKey}${view3 && `:${view3}`}` : active.measures ? `${active.id}:${active.measure}` : active.id)
       : null
     if (inst.scalar && inst.scalar.id !== slotId) {
       inst.scalar.layer.destroy()
       inst.scalar = null
+      // One wet layer taking the clock from another keeps the moment, playing or not.
+      const old = replayRef.current
+      if (old && active && inWetMix(old.layerId) && inWetMix(active.id)) resumeRef.current[active.id] ||= replaySnapshot(old)
       if (replayRef.current) { replayRef.current.destroy(); replayRef.current = null; setReplay(null) }
       for (const g of GAS_SOURCE_DEFS) inst[g.key]?.setTime(null) // cursor gone → live view
     }
-    if (active && !inst.scalar && canvasEls.current.scalar) {
+    if (active && !inst.scalar && canvasEls.current.scalar && (!view3 || tape)) {
       try {
         if (tape && !active.tape.noLive) tape.appendLive(fieldsRef.current[active.id])
-        const view = wantGround ? groundDef : active
+        const view = wantGround ? groundDef : view3 === 'change' ? SOIL_CHANGE : active
         const tapeSel = wantGround ? groundTape : tape
-        const layer = new ScalarOverlayLayer(map, canvasEls.current.scalar, tapeSel || (wantGround ? fieldsRef.current[`${active.id}:ground`] : fieldsRef.current[active.id]), {
+        const layer = view3 === 'lines' ? new RainLines(map, tape) : new ScalarOverlayLayer(map, canvasEls.current.scalar, tapeSel || (wantGround ? fieldsRef.current[`${active.id}:ground`] : fieldsRef.current[active.id]), {
           colorStops: view.stops,
           min: view.legend.min,
           max: view.legend.max,
@@ -1772,6 +1803,29 @@ export default function SystemsApp() {
     // map; the parent's scalar field steps aside so two instruments are
     // never drawn over each other. See applyYield in the follower effect.
     inst.scalar?.layer.setVisible(!!active && !rasterSlotsRef.current[`${active.id}:yield`])
+
+    // The other wet layers that are on follow the owner's clock.
+    const wetRc = active && inWetMix(active.id) && replayRef.current?.layerId === active.id ? replayRef.current : null
+    const others = wetRc ? WET_MIX.filter((id) => id !== active.id && layerOn[id] && layerStatus[id] === 'ok' && layerStatus[`${id}:tape`] === 'ok' && wetTapeFor(id)) : []
+    if (inst.mix && (inst.mix.rc !== wetRc || !others.length)) { inst.mix.destroy(); inst.mix = null }
+    if (others.length) {
+      try {
+        inst.mix ||= new WetMix(wetRc)
+        inst.mix.sync(others.map((id) => {
+          const d = LAYERS.find((x) => x.id === id), v = wetView(id) === 'change' ? SOIL_CHANGE : d
+          return {
+            id, key: wetView(id), tape: wetTapeFor(id),
+            make: (tp) => new ScalarOverlayLayer(map, canvasEls.current[`mix-${id}`], tp, {
+              colorStops: v.stops, min: v.legend.min, max: v.legend.max, opacity: d.scalar.opacity, feather: d.scalar.feather, ownBox: d.scalar.ownBox, drape: true, tape: true,
+            }),
+          }
+        }), !!rasterSlotsRef.current['rain:yield'])
+      } catch (err) { console.error('[systems] wet layers together failed:', err) }
+    }
+    if (active && inWetMix(active.id)) {
+      const img = (id) => (inst.scalar?.id.startsWith(id) ? inst.scalar.layer._imgId : inst.mix?.items.get(id)?.layer._imgId)
+      stackWet(map, { soil: img('soilwet'), rain: img('rain') })
+    }
 
     // Flight streaks: a particle layer that follows the scalar replay's
     // cursor through the u/v tapes. Lives and dies with its replay.
@@ -1906,7 +1960,7 @@ export default function SystemsApp() {
         setEventReplay(rc)
       }
     }
-  }, [mapReady, layerOn, layerStatus, density, styleEpoch, replayRange, dataEpoch, mapView, smokeGroundTick, fungiShown])
+  }, [mapReady, layerOn, layerStatus, density, styleEpoch, replayRange, dataEpoch, mapView, smokeGroundTick, fungiShown, soilMode])
 
   // Raster layers follow the transport bar.
   //
@@ -1945,12 +1999,14 @@ export default function SystemsApp() {
       const tier = on ? fieldsRef.current[def.id]?.tiers?.find((t) => t.key === sh.key) : null
       const clip = tier?.coverage ? (tier.clipFn ||= (lat, lng) => tierSees(tier, lat, lng)) : null
       const y = on && !clip // hide the parent outright only when there is no map to stitch along
-      const sc = instancesRef.current.scalar
+      const sc = instancesRef.current.scalar, mix = instancesRef.current.mix
       if (sc && sc.id.startsWith(def.companionOf)) sc.layer.setClip?.(clip)
+      mix?.setClip(def.companionOf, clip)
       showStitchSeam(map, `${def.id}-seam`, clip ? tier.coverage.outline : null)
       const k = `${def.companionOf}:yield`
       if (rasterSlotsRef.current[k] === y) return
       rasterSlotsRef.current[k] = y
+      mix?.setYield(def.companionOf, y)
       if (sc && sc.id.startsWith(def.companionOf)) sc.layer.setVisible(!y && !!layerOn[def.companionOf])
     }
 
@@ -2147,9 +2203,11 @@ export default function SystemsApp() {
       }
       for (const def of LAYERS) if (def.companionOf) applyYield(def)
       setRadarShownMs((prev) => (prev === radarMs ? prev : radarMs))
+      // Falling rain following another layer's clock (wetMix.js): the bar keeps that layer's steps, and runs to the newest rain.
+      const rainEnd = instancesRef.current.mix?.tapeOf('rain')?.end_ms || 0
       if (owner) {
-        owner.fineStepMs = fineStep
-        owner.setEndExtension?.(fineStep ? lastRadarMs : null)
+        owner.fineStepMs = rainEnd ? null : fineStep
+        owner.setEndExtension?.(Math.max(fineStep ? lastRadarMs : 0, rainEnd) || null)
       }
     }
 
@@ -2497,16 +2555,6 @@ export default function SystemsApp() {
       .catch((err) => { console.warn('[systems] rainfall window unavailable:', rainWant, err); if (rainWantRef.current === rainWant) setRainWant(rainShown.id) })
   }, [rainWant, layerStatus.wetrain])
 
-  // The quick switch between rainfall and soil keeps the moment on the bar, playing or not.
-  const pickWet = useCallback((id) => {
-    const to = id === 'soil' ? 'soilwet' : 'wetrain'
-    if (id !== 'soil') setRainWant(id)
-    if (stateRef.current.layerOn[to]) return
-    const rc = replayRef.current
-    if (rc && WET_IDS.includes(rc.layerId)) resumeRef.current[to] = replaySnapshot(rc)
-    setLayerOn((on) => ({ ...on, wetrain: to === 'wetrain', soilwet: to === 'soilwet' }))
-  }, [])
-
   // ─── Hover: one listener, one tooltip, every discrete layer ──────────────
   // Every layer that is on answers, one block each: markers and shapes under the pointer first, then wind, currents and the
   // color wash (Josh, 2026-12-30: "I just see one"). Rainfall total and Soil wetness give both their numbers.
@@ -2562,13 +2610,14 @@ export default function SystemsApp() {
       return null
     }
     const wetTip = (id, ll) => {
-      const rc = replayRef.current?.layerId === id ? replayRef.current : null
-      const field = rc?.tape || fieldsRef.current[id], t = rc?.t ?? field.meta.valid_ms
-      if (!rc?.playing && pairAsked !== `${id}|${rainShown.id}|${t}`) { // a still moment: fetch the other layer's frame for it, once
+      const rc = inWetMix(replayRef.current?.layerId) ? replayRef.current : null
+      const { tape, change } = wetTape(id), pair = !WET_IDS.every((k) => stateRef.current.layerOn[k])
+      const field = tape || fieldsRef.current[id], t = rc?.t ?? field.meta.valid_ms
+      if (pair && !rc?.playing && pairAsked !== `${id}|${rainShown.id}|${t}`) { // a still moment: fetch the other layer's frame for it, once
         pairAsked = `${id}|${rainShown.id}|${t}`
         loadPair(id, t).then(again).catch(() => {})
       }
-      return wetHover(id, field, t, ll.lng, ll.lat)
+      return wetHover(id, field, t, ll.lng, ll.lat, { change, pair })
     }
     // The number under a resting pointer keeps up with the replay.
     const follow = setInterval(() => { if (replayRef.current?.playing) again() }, 400)
@@ -2883,10 +2932,10 @@ export default function SystemsApp() {
     setLayerOn((on) => {
       const def = LAYERS.find((d) => d.id === id)
       const next = { ...on, [id]: !on[id] }
-      // One "surface color" slot: enabling a scalar layer disables the other.
+      // One "surface color" slot: enabling a scalar layer disables the others, but for the wet three (wetMix.js).
       if (def.kind === 'scalar' && next[id]) {
         for (const other of LAYERS) {
-          if (other.kind === 'scalar' && other.id !== id) next[other.id] = false
+          if (other.kind === 'scalar' && other.id !== id && !(inWetMix(id) && inWetMix(other.id))) next[other.id] = false
         }
       }
       // Companions come on as REAL layers with their buttons lit — never a
@@ -2907,6 +2956,14 @@ export default function SystemsApp() {
     })
   }, [])
   if (import.meta.env.DEV) window.__systemsToggle = toggleLayer // dev-only QA handle
+  // The rain and soil pill: a choice that is lit goes off, any other comes on.
+  const pickWet = useCallback((id, choice) => {
+    const on = stateRef.current.layerOn[id]
+    const lit = on && (id === 'rain' || choice === (id === 'wetrain' ? rainWantRef.current : stateRef.current.soilMode))
+    if (id === 'wetrain') setRainWant(choice)
+    if (id === 'soilwet') setSoilMode(choice)
+    if (lit || !on) toggleLayer(id)
+  }, [toggleLayer])
 
   // ─── Centre the globe in the VISIBLE map, not the whole window: tell Mapbox
   // the open panel occupies the left edge (padding), so the globe sits in the
@@ -2996,6 +3053,7 @@ export default function SystemsApp() {
     if (layerOn.emissions && traceMeasure !== PRIMARY_MEASURE) sp.set('eg', traceMeasure)
     if (layerOn.emissions && traceSectors) sp.set('es', [...traceSectors].join(','))
     if (layerOn.wetrain && rainWant !== DEFAULT_RAIN_WINDOW) sp.set('rtd', rainWant)
+    if (layerOn.soilwet && soilMode === 'change') sp.set('swc', '1')
     if (layerOn.fungi && fungiWant !== 'hyphae') sp.set('fgm', fungiWant)
     if (layerOn.fungi && !fungiThreadsOn) sp.set('fgt', '0')
     if (!playOn && LAYERS.some((d) => layerOn[d.id] && (d.tape || d.ground?.tape || d.timeline || d.id === 'hotspots'))) sp.set('play', '0')
@@ -3008,7 +3066,7 @@ export default function SystemsApp() {
     // The URL is now canonical for this view — queue its social share card
     // (debounced + deduped; see src/lib/shareCard.js).
     if (mapReady) scheduleViewCard(captureShareImage)
-  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, rainWant, playOn])
+  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, rainWant, soilMode, playOn])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -3069,12 +3127,15 @@ export default function SystemsApp() {
           const gf = gt || fieldsRef.current[`${d.id}:ground`]
           return { def: { ...d, ...d.ground, tape: null, flow: null }, payload: gf, meta: gt ? gt.metaAt() : gf.meta }
         }
+        const wet = d.id === 'soilwet' || instancesRef.current.mix?.has(d.id) ? wetTape(d.id) : null
+        if (wet && !wet.shown) return null // falling rain, before its record starts: nothing of it is on the map
+        if (wet?.tape) return { def: d, payload: wet.tape, meta: wet.tape.metaAt() }
         const rc = replayRef.current
         if (rc && rc.layerId === d.id) return { def: d, payload: rc.tape, meta: rc.tape.metaAt() }
         // Emission sources: the facts come from what its overlay has drawn.
         if (d.id === 'emissions') return { def: d, payload: { ...fieldsRef.current[d.id], overlay: instancesRef.current.emissions }, meta: layerMeta[d.id] }
         return { def: d, payload: fieldsRef.current[d.id], meta: layerMeta[d.id] }
-      })
+      }).filter(Boolean)
     if (!active.length) return
     // Facts are instant and free — show them immediately while the prose loads.
     const facts = buildViewFacts(map, active)
@@ -3139,6 +3200,9 @@ export default function SystemsApp() {
       {/* Overlay stack: scalar color wash below, particle layers above,
           event pings (fires, quakes) on top. */}
       <canvas className={styles.windCanvas} ref={(el) => { canvasEls.current.scalar = el }} aria-hidden="true" />
+      {/* Used only where the map can't draw these itself (no WebGL to spare): see ScalarOverlayLayer's drape. */}
+      <canvas className={styles.windCanvas} ref={(el) => { canvasEls.current['mix-soilwet'] = el }} aria-hidden="true" />
+      <canvas className={styles.windCanvas} ref={(el) => { canvasEls.current['mix-rain'] = el }} aria-hidden="true" />
       <canvas className={styles.windCanvas} ref={(el) => { canvasEls.current.fungithreads = el }} aria-hidden="true" />
       <canvas className={styles.windCanvas} ref={(el) => { canvasEls.current.smokeplumes = el }} aria-hidden="true" />
       {/* Observed-plume dots ride ABOVE every other overlay: they're the
@@ -3269,8 +3333,9 @@ export default function SystemsApp() {
       )}
 
       {WET_IDS.some((k) => layerOn[k]) && (
-        <WetGroundPicker value={layerOn.soilwet ? 'soil' : rainWant} onPick={pickWet}
-          loading={layerOn.soilwet ? layerStatus.soilwet === 'loading' : layerStatus.wetrain === 'loading' || rainWant !== rainShown.id}
+        <WetGroundPicker onPick={pickWet}
+          falling={layerOn.rain} rain={layerOn.wetrain ? rainWant : null} soil={layerOn.soilwet ? soilMode : null}
+          loading={{ rain: layerStatus.wetrain === 'loading' || rainWant !== rainShown.id, soil: layerStatus.soilwet === 'loading' }}
           stackTop={layerOn.emissions && layerStatus.emissions === 'ok' ? 98 : 0} />
       )}
       {layerOn.fungi && layerStatus.fungi === 'ok' && (
@@ -3431,7 +3496,10 @@ export default function SystemsApp() {
               const meta = layerMeta[def.id]
               // Smoke altitude handoff: while the ground view is active, the
               // panel legend/scale/words describe µg/m³, not column AOD.
-              const lens = def.ground && smokeMode === 'ground' ? { ...def, ...def.ground } : def
+              // Soil's daily change and the rain total's bands have their own keys.
+              const lens = def.ground && smokeMode === 'ground' ? { ...def, ...def.ground }
+                : def.id === 'soilwet' && soilMode === 'change' ? { ...def, ...SOIL_CHANGE, sameView: true }
+                  : def.id === 'wetrain' ? { ...def, legend: null, LegendView: RainLinesLegend, sameView: true } : def
               // Shared panel standard (src/components/panel, Josh 2026-09-29):
               // name toggles, ⌄ = the dataset's controls (closed, remembered per
               // viewer), (i) = what it shows + its sources (never open on load).
@@ -3439,7 +3507,7 @@ export default function SystemsApp() {
                 <>
                   {status === 'ok' && lens.legend && (
                     <div className={styles.field}>
-                      {lens !== def && (
+                      {lens !== def && !lens.sameView && (
                         <div className={styles.legendNoteText}>{lens.zoomNote || `Showing ${lens.name || 'regional detail'} (${lens.sub}) — zoom out for the wider view.`}</div>
                       )}
                       <div
@@ -3447,7 +3515,7 @@ export default function SystemsApp() {
                         style={{ background: rampGradient(lens.stops, lens.legend.min, lens.legend.max) }}
                       />
                       <div className={styles.legendScale}>
-                        {lens.legend.ticks.map((t) => <span key={t}>{t}</span>)}
+                        {lens.legend.ticks.map((t, n) => <span key={n}>{t}</span>)}
                       </div>
                       {lens.words && (
                         <div className={styles.legendWords}>
@@ -3460,7 +3528,7 @@ export default function SystemsApp() {
                       )}
                     </div>
                   )}
-                  {status === 'ok' && def.LegendView && <def.LegendView />}
+                  {status === 'ok' && lens.LegendView && <lens.LegendView />}
                   {status === 'ok' && def.legendRows && (
                     <div className={styles.legendRows}>
                       {def.legendRows.map((row) => (
@@ -3483,7 +3551,7 @@ export default function SystemsApp() {
                   )}
                 </>
               )
-              const hasLegend = status === 'ok' && !!(lens.legend || def.legendRows || def.LegendView)
+              const hasLegend = status === 'ok' && !!(lens.legend || def.legendRows || lens.LegendView)
               return (
                 <DatasetRow
                   key={def.id}
@@ -3554,15 +3622,26 @@ export default function SystemsApp() {
                         ))}
                       </div>
                     </div>
+                  ) : def.id === 'soilwet' ? (
+                    <div className={styles.field}>
+                      <label className={styles.fieldLabel}>Color the map by</label>
+                      <div className={styles.chipRow}>
+                        {SOIL_MODES.map((m) => (
+                          <button key={m.id} className={soilMode === m.id ? styles.chipActive : styles.chip} onClick={() => setSoilMode(m.id)}>
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ) : null}
                   legend={hasLegend ? legendBody : null}
                   // Every how-to-read paragraph (legendNote, up to 1,200 chars on
                   // Storms) lives here too — never open under the legend on load
                   // (Josh, 2026-09-29). Colour keys stay in the legend.
-                  info={def.explain || def.legendNote ? (
+                  info={lens.explain || lens.legendNote ? (
                     <>
-                      {def.explain && <p className={styles.infoPara}>{def.explain}</p>}
-                      {def.legendNote && <p className={styles.infoPara}>{def.legendNote}</p>}
+                      {lens.explain && <p className={styles.infoPara}>{lens.explain}</p>}
+                      {lens.legendNote && <p className={styles.infoPara}>{lens.legendNote}</p>}
                       Data:{' '}
                       <a href={def.sourceUrl} target="_blank" rel="noopener noreferrer">{def.sourceName}</a>
                       {def.sourceAlso?.map((src) => (
@@ -3595,7 +3674,8 @@ export default function SystemsApp() {
       {(replay || eventReplay || fireReplay) ? (
         <TransportBar
           controller={replay || eventReplay || fireReplay}
-          radarShownMs={radarShownMs}
+          radarShownMs={instancesRef.current.mix?.has('rain') ? null : radarShownMs}
+          clock={!!instancesRef.current.mix?.has('rain')}
           sourceName={(replay || eventReplay || fireReplay).sourceName || LAYERS.find((d) => d.id === (replay || eventReplay || fireReplay).layerId)?.sourceName}
           sourceUrl={(replay || eventReplay || fireReplay).sourceUrl || LAYERS.find((d) => d.id === (replay || eventReplay || fireReplay).layerId)?.sourceUrl}
           shifted={panelOpen && !isMobile}

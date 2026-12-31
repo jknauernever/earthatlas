@@ -49,6 +49,7 @@ export class ReplayController {
     this.endExtension = null
     this.t = this.tape.end_ms
     this._listeners = new Set()
+    this._followers = new Set()
     this._raf = 0
     this._last = 0
     this._holdUntil = 0
@@ -94,6 +95,9 @@ export class ReplayController {
     return this.tape.frames.length >= 2 * per7 ? [7, 14, 31] : []
   }
 
+  /** Layers drawn at this clock's moment beside its own (wetMix.js): { prefetch(t, n), ready(t), apply(t), note(t) }. */
+  addFollower(f) { this._followers.add(f); return () => this._followers.delete(f) }
+  get note() { return [...this._followers].map((f) => f.note(this.t)).filter(Boolean).join(' · ') }
   attach(overlay) { this.overlay = overlay; this._apply() }
   subscribe(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn) }
   // Play speed (1× / 2× / 4×, the time bar's Speed group): one setting for every replay, kept as layers change.
@@ -105,6 +109,7 @@ export class ReplayController {
     this.tape.setTime(this.t)
     if (this.t <= this.tape.end_ms) this.t = this.tape.t // past the tape: the extension owns t
     this.overlay?.tick()
+    for (const f of this._followers) f.apply(this.t)
   }
 
   /** Extend (or stop extending) the bar past the tape; parked at Now stays at Now. */
@@ -117,13 +122,13 @@ export class ReplayController {
     this._apply(); this._emit()
   }
 
-  play() { if (this.atLive) { this.t = this.windowStart; this.passes = 0 } this.playing = true; this.wants = true; this.holding = false; this._holdUntil = 0; this._apply(); this._emit() }
+  play() { this._waitFrom = 0; if (this.atLive) { this.t = this.windowStart; this.passes = 0 } this.playing = true; this.wants = true; this.holding = false; this._holdUntil = 0; this._apply(); this._emit() }
   pause() { this.playing = false; this.wants = false; this._emit() }
   /** Carry a replay across a rebuild (a data refresh): position, motion and the viewer's choice. */
   snapshot() { return { t: this.t, playing: this.playing, wants: this.wants } }
   restore({ t, playing, wants }) { this.seek(t); if (playing) this.play(); this.wants = wants; this._emit() }
   toggle() { this.playing ? this.pause() : this.play() }
-  seek(t) { this.t = Math.max(this.start_ms, Math.min(this.end_ms, t)); this.holding = false; this._holdUntil = 0; this.tape.prefetch(this.t, 3); this._apply(); this._emit() }
+  seek(t) { this.t = Math.max(this.start_ms, Math.min(this.end_ms, t)); this.holding = false; this._holdUntil = 0; this._prefetch(this.t, 3); this._apply(); this._emit() }
   // fineStepMs: a sharper layer on screen with a finer archive (US radar,
   // 10-min frames) — step by ITS frames, snapped to its grid.
   stepFrames(n) {
@@ -147,6 +152,15 @@ export class ReplayController {
   toLive() { this.pause(); this.seek(this.end_ms) }
   setWindowDays(d) { this.windowDays = d; if (this.t < this.windowStart) this.seek(this.windowStart); else this._emit() }
 
+  _prefetch(t, n) { this.tape.prefetch(t, n); for (const f of this._followers) f.prefetch(t, n) }
+  // A follower's frame that won't come holds the clock for 5 seconds at most, then the replay goes on without it.
+  _ready(t, now) {
+    if (!this.tape.ready(t)) return false
+    if ([...this._followers].every((f) => f.ready(t))) { this._waitFrom = 0; return true }
+    this._waitFrom ||= now
+    return now - this._waitFrom > 5000
+  }
+
   _loop(now) {
     if (this._destroyed) return
     const dt = this._last ? Math.min(100, now - this._last) : 16
@@ -157,14 +171,14 @@ export class ReplayController {
       // Hold over: restart the loop from the window start.
       this.holding = false
       this.t = this.windowStart
-      this.tape.prefetch(this.t, 4)
+      this._prefetch(this.t, 4)
       this._apply(); this._emit()
       return
     }
     const next = this.t + (dt / 1000) * this.rate * playSpeed * 3.6e6
     // Don't advance into frames that aren't decoded yet — buffer instead.
-    this.tape.prefetch(next, 5)
-    if (!this.tape.ready(Math.min(next, this.end_ms))) {
+    this._prefetch(next, 5)
+    if (!this._ready(Math.min(next, this.end_ms), now)) {
       if (!this.buffering) { this.buffering = true; this._emit() }
       return
     }

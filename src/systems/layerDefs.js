@@ -517,9 +517,9 @@ export const LAYERS = [
     attribution: 'NOAA MRMS',
     coverage: 'the lower 48 US states and the ground just past the border that US weather radar can see',
     get factsNote() { return `Rain that fell in the ${rainWindow().days * 24} hours before the moment shown, in inches: NOAA radar corrected with rain gauges, averaged over about 2.5 miles. Snow counts as the water in it. This is a total, not how hard it is raining now.` },
-    legendNote: 'The color is how much rain fell in the 1, 3 or 7 days before the time on the bar. As it plays, an area gets deeper while rain falls and fades as old rain drops out of the count. A color means the same number of inches in all three. Radar corrected with rain gauges, averaged over about 2.5 miles. Snow counts as the water in it. A few spots with readings far above everything around them are left blank.',
+    legendNote: 'Each line marks how many inches of rain fell in the 1, 3 or 7 days before the time on the bar. The raindrops show where it fell, not that it is raining now. As it plays, an area gets deeper while rain falls and fades as old rain drops out of the count. A band means the same number of inches in all three. Radar corrected with rain gauges, averaged over about 2.5 miles. Snow counts as the water in it. A few spots with readings far above everything around them are left blank.',
     stamp: (meta) => `total to ${fmtRun(meta.valid_ms)}`,
-    explain: 'Where the rain has piled up. Turn on Flooding with it to see rivers rise after the rain, often a day or more later. Switch to Soil wetness to see how full the ground is.',
+    explain: 'Where the rain has piled up. Turn on Flooding with it to see rivers rise after the rain, often a day or more later. Turn on Soil wetness too to see the ground fill up where it rained.',
     popup: rainPopup,
   },
   {
@@ -552,7 +552,7 @@ export const LAYERS = [
     factsNote: 'How full of water the top 16 inches (40 cm) of soil are, as a percent of all the water they can hold. A NOAA computer model estimate, not a measurement.',
     legendNote: 'The color is how full of water the top 16 inches of soil are: brown is drier, teal is wetter. At 100% the ground has no room left, so more rain runs off into streams. This is an estimate from NOAA\'s National Water Model, not a measurement. NOAA works it out about every half mile; we average it over about 2.5 miles.',
     stamp: (meta) => `model estimate for ${fmtRun(meta.valid_ms)}`,
-    explain: 'How much room the ground has left for water. Rain that falls on soil that is already full has nowhere to go but the rivers. Compare it with Rainfall total: some places are soaked after little new rain.',
+    explain: 'How much room the ground has left for water. Rain that falls on soil that is already full has nowhere to go but the rivers. Turn on Rainfall total with it: some places are soaked after little new rain. Pick Daily change to see where the ground got wetter or drier.',
     popup: soilPopup,
   },
   {

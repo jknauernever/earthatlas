@@ -11,6 +11,7 @@
 .now span { display: block; color: #ffdce1; }
 .now b { display: block; font-size: 31px; line-height: 1.08; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .card .jump { margin-top: 7px; padding: 4px 11px; border: 0; border-radius: 14px; background: #fff; color: #a90d28; font-weight: 700; font-size: 12px; }
+.now .i { position: absolute; right: 14px; bottom: 12px; } .now .ashore { display: block; margin-top: 7px; padding-right: 30px; font-size: 13px; line-height: 1.35; color: #ffdce1; }
 .oil { position: relative; padding: 7px 40px 7px 14px; background: #5d0a1a; }
 .lead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px 8px; color: #e9c9cf; font-size: 12px; }
 .card .flip { flex: none; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 13px; background: none; color: #fff; font-size: 12px; font-weight: 600; } .card .flip:hover { background: #fff; color: #17090d; }

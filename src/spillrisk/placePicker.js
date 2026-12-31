@@ -1,6 +1,6 @@
 // "Pick a place you love" (Josh 2026-12-26): when oil could land near one spot, in how many of the ten tests, and how much.
 // Only shore counts (oil ashore, ~140 m squares); floating oil offshore does not. Everything comes from the scenario files.
-import { barrelsNear } from './scenarioData.js'
+import { barrelsNear, eachCell } from './scenarioData.js'
 import styles from './SpillriskApp.module.css'
 
 const MI_LAT = 69.05
@@ -23,6 +23,18 @@ export function placeStats(sc, p) {
   const hits = arrive.filter(Number.isFinite).length, m = sc.members / 2
   const mid = (arrive[m - 1] + arrive[m]) / 2   // the middle of the ten, as everywhere else on the page
   return { arrive, hits, soonest: hits ? arrive[0] : null, best: Number.isFinite(mid) ? Math.round(mid) : null, top, covered: COVERS(p) }
+}
+/** Floating oil within p.miles of a spot: first = the earliest hour any test has it there (null = never), at[h] = the most tests with it in
+ * one ~550 m square at that hour. The files do not say which tests, so there is no middle of the ten here, and at[h] is a "at least". */
+export function floatStats(sc, p) {
+  const { dlat, dlon } = sc.grid, kx = MI_LAT * Math.cos((p.lat * Math.PI) / 180), at = new Uint8Array(sc.hours.length), near = new Uint8Array(sc.cells.length / 2)
+  for (let i = 0; i < near.length; i++) {
+    const dy = ((sc.cells[2 * i] + 0.5) * dlat - p.lat) * MI_LAT, dx = ((sc.cells[2 * i + 1] + 0.5) * dlon - p.lng) * kx
+    if (dx * dx + dy * dy <= p.miles * p.miles) near[i] = 1
+  }
+  if (near.includes(1)) for (let h = 0; h < at.length; h++) eachCell(sc, h, (i, k) => { if (near[i] && k > at[h]) at[h] = k })
+  const first = at.findIndex((k) => k > 0)
+  return { first: first < 0 ? null : first, at }
 }
 /** A searched place: half its size decides how far around it we look. */
 export function placeFrom(r) {

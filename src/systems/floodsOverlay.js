@@ -8,6 +8,7 @@
  */
 import { contours } from 'd3-contour'
 import { washLayer } from './washLayer.js'
+import { RIVER_LAYERS } from '../lib/rivers.js'
 import { amount, isRising, floodLevel, floodPopup, floodSnap, floodStage, BAR_ZOOM, CALM_ZOOM, QUIET_ZOOM, WATER_ZOOM, followPopup, forecastOf, pctAbove, gaugeColor, isNear, levelAt, loadQuietCell, readGauge, sevAt, startName, FLOOD_LEVELS, NEAR_COLOR, OK_COLOR, QUIET_COLOR, WARN_COLOR } from './floodsData.js'
 
 const P = 'ea-flood'
@@ -135,7 +136,7 @@ export class FloodsOverlay {
     const byZoom = (lo, hi) => ['interpolate', ['linear'], ['zoom'], 6, ['*', lo, a], 10, ['*', hi, a]]
     map.addLayer({ id: L.warnFill, type: 'fill', source: `${P}-w`, paint: { 'fill-color': WARN_COLOR, 'fill-opacity': byZoom(0.28, 0.1) } }, under)
     map.addLayer({ id: L.warnLine, type: 'line', source: `${P}-w`, paint: { 'line-color': WARN_COLOR, 'line-width': 2, 'line-opacity': byZoom(1, 0.9) } }, under)
-    if (this.wash) { map.addLayer(this.wash, L.warnFill); this.wash.use(this.visible) }
+    if (this.wash) { map.addLayer(this.wash, this._washSlot()); this.wash.use(this.visible) }
     // Each river's water and lines go in just before this empty layer, when the river comes on screen (_need).
     map.addLayer({ id: L.anchor, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, under)
     this._loaded.clear()
@@ -251,6 +252,8 @@ export class FloodsOverlay {
     this.visible = on; this._show(); this.wash?.use(on)
     if (on) { this.raise(); this._apply(); this._loadQuiet(); this._bars(true); this._pulse() }
   }
+  /** Rain and soil colors go under the river lines (lib/rivers.js) as well as under us. */
+  _washSlot() { return RIVER_LAYERS.find((id) => this.map.getLayer(id)) || L.warnFill }
   /** If another data layer was added above us, put all of ours back over it, in the same order. */
   _keepOnTop() {
     const { map } = this
@@ -260,7 +263,7 @@ export class FloodsOverlay {
     if (!ids.some(([id], i) => i > first && !ours(id) && id !== 'systems-basemap-dimmer' && id !== 'systems-water-mask' && /^(systems-|cm-scene)/.test(id))) return
     const under = ids.find(([id, type]) => type === 'symbol' && !ours(id))?.[0]
     for (const [id] of ids.slice(first)) if (ours(id)) map.moveLayer(id, under)
-    if (this.wash) map.moveLayer(this.wash.id, L.warnFill)
+    if (this.wash) map.moveLayer(this.wash.id, this._washSlot())
     this.raise()
   }
 

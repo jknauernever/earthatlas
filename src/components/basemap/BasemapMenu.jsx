@@ -2,13 +2,14 @@
 // (Josh 2026-10-18: one choice, and the map shows exactly that). State comes from useMapPhotos.
 import { useEffect, useRef, useState } from 'react'
 import { BASE_IMAGERY, BEST_BASE, LOCAL_AERIALS, LOCAL_AERIALS_SHOW_FROM, YEAR_NOTES } from '../../lib/localAerials.js'
+import { RIVER_SOURCES } from '../../lib/rivers.js'
 import s from './BasemapMenu.module.css'
 
 /**
- * basemaps: [{ id, label }]; basemap / onBasemap: the app's basemap state; photos: useMapPhotos(); className: the
+ * basemaps: [{ id, label }]; basemap / onBasemap: the app's basemap state; photos: useMapPhotos(); rivers: useRivers(), optional; className: the
  * wrapper's position on this site's map (each site stacks its own controls).
  */
-export default function BasemapMenu({ basemaps, basemap, onBasemap, photos, className = '' }) {
+export default function BasemapMenu({ basemaps, basemap, onBasemap, photos, rivers, className = '' }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   useEffect(() => {
@@ -39,6 +40,14 @@ export default function BasemapMenu({ basemaps, basemap, onBasemap, photos, clas
                 {b.id === basemap && <span className={s.check}>✓</span>}
               </button>
             ))}
+          </>}
+          {rivers?.available && <>
+            <div className={s.title}>On the map</div>
+            <button type="button" role="switch" aria-checked={rivers.on} className={rivers.on ? s.itemActive : s.item} onClick={rivers.toggle}>
+              <span className={s.itemLabel}>Rivers and streams</span>
+              {rivers.on && <span className={s.check}>✓</span>}
+            </button>
+            <div className={s.hint}>{RIVER_SOURCES.map((r, i) => <span key={r.url}>{i ? ', ' : 'Source: '}<a href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a></span>)}</div>
           </>}
           {photos && basemap === 'satellite' && <PhotoChoices photos={photos} />}
         </div>

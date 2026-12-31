@@ -1436,6 +1436,12 @@ Precipitation, Rainfall total and Soil wetness can be on in any mix (`src/system
 - Soil's Daily change (`swc=1`) is each frame minus the same hour a day earlier.
 - `rainGaps.js` blanks the bad readings around a radar and the map marks them gray.
 
+## Rivers and streams (2026-12-30)
+Shared by every map (`src/lib/rivers.js`, `components/basemap/useRivers.js`); here they come on with Flooding, or by the basemap menu's switch (`rv=1|0`).
+- Lines sit under Flooding's shapes and over the rain and soil colors (`seatRivers`, `_washSlot` in `floodsOverlay.js`).
+- With no `rivers` dataset in the national catalog, the switch, legend row and lines are all absent.
+- River names get no AI text in the popup: given only a name, it made facts up.
+
 ---
 
 _Update this file in the same change when the pipeline, renderer, or playbook

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { BAR_ZOOM, CALM_ZOOM, FLOOD_LEVELS, LOW_COLOR, NEAR_COLOR, OK_COLOR, QUIET_COLOR, QUIET_ZOOM, WARN_COLOR, WATER_ZOOM, floodSnap, floodStage } from './floodsData.js'
+import { RIVER_COLOR, RIVER_SOURCES } from '../lib/rivers.js'
 import styles from './SystemsApp.module.css'
 
 const colorOf = (l) => FLOOD_LEVELS.find((f) => f.l === l).color
@@ -13,12 +14,12 @@ const land = (style) => <i className={styles.floodLand} style={style} />
  * Flooding's legend: one color scale with how many of each are on the map at the moment the time bar shows, then only the marks
  * that are drawn at this zoom. The whole story of each mark is in its mouseover and in the row's (i).
  */
-export default function FloodLegend() {
+export default function FloodLegend({ rivers }) {
   const s = useSyncExternalStore(floodSnap.subscribe, floodSnap.get)
   const zoom = useSyncExternalStore(floodStage.subscribe, floodStage.get)
   const count = (n) => n != null && !s.outside && <b className={styles.floodCount}>{n}</b>
   const row = (mark, label, about, n) => (
-    <div key={label} className={styles.legendRow} title={about}>
+    <div key={about} className={styles.legendRow} title={about}>
       <span className={styles.floodMark}>{mark}</span>
       <span>{label}</span>
       {count(n)}
@@ -42,6 +43,8 @@ export default function FloodLegend() {
       {row(triangle(colorOf(1), 11), 'Flooding forecast', 'Small triangle beside a dot: NOAA forecasts flooding there, or worse flooding than now', s.next)}
       {row(<i className={styles.floodBox} style={{ background: `${WARN_COLOR}33`, borderColor: WARN_COLOR }} />,
         s.warnAt ? `Flood warning area (as of ${new Date(s.warnAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})` : 'Flood warning area', 'An official flood warning is in force here', s.warnings)}
+      {rivers?.on && row(<i style={{ width: 16, height: 2.5, borderRadius: 2, background: RIVER_COLOR }} />,
+        <>Rivers and streams, <a href={RIVER_SOURCES[0].url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>USGS</a></>, 'Zoom in to see smaller ones. Point at a line for its name')}
       {zoom >= WATER_ZOOM && <>
         {row(land({ background: '#0084ff' }), 'Normal river', 'The river at its normal width')}
         {row(land({ background: '#78d6ff88' }), 'Water over its banks', 'Low ground that is likely under water, while the river is still below the level NOAA calls a flood')}

@@ -50,6 +50,7 @@
 .yearChip:hover { background: rgba(255, 255, 255, 0.06); }
 .yearChipOn { background: rgba(34, 211, 238, 0.18); border-color: rgba(34, 211, 238, 0.6); color: #fff; }
 .hint { padding: 4px 10px 8px; font-size: 12px; line-height: 1.4; color: rgba(255, 255, 255, 0.55); }
+.hint a { color: inherit; }
 .imageryLine {
   position: absolute; right: 0; bottom: 0; z-index: 5; white-space: nowrap;   /* small type, one row, on the window's bottom edge (Josh 2026-11-30, 2026-12-28) */
   padding: 0 6px; border-radius: 4px 0 0 0; background: rgba(10, 14, 23, 0.45);

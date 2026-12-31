@@ -67,7 +67,8 @@ import { TapeVectorField } from './flightField.js'
 import ClipStudio from '../components/clip/ClipStudio.jsx'
 import { captureStill, mapboxBasemapSource } from '../lib/clipRecorder.js'
 import ShareControl from '../components/ShareControl.jsx'
-import { BasemapMenu, ImageryLine, useMapPhotos, photoCreditText } from '../components/basemap/index.js'
+import { BasemapMenu, ImageryLine, useMapPhotos, useRivers, writeRivers, photoCreditText } from '../components/basemap/index.js'
+import { RIVER_COLOR, RIVER_SOURCES, riverAt, riverTitle } from '../lib/rivers.js'
 import { scheduleViewCard, captureMapImage } from '../lib/shareCard.js'
 import useDockColumns from '../components/panel/useDockColumns.js'
 import DatasetRow from '../components/panel/DatasetRow.jsx'
@@ -798,6 +799,7 @@ export default function SystemsApp() {
   const photos = useMapPhotos(mapRef, { mapReady, basemap, initialPhoto: new URLSearchParams(window.location.search).get('pt') || 'best' })
   const photosRef = useRef(photos)   // clips stamp the photos on screen per frame
   photosRef.current = photos
+  const rivers = useRivers(mapRef, { mapReady, auto: !!layerOn.floods })
   // Layer navigation (Claude Design handoff, 2026-08-22): an icon DOCK is the
   // default everywhere — one monoline icon per dataset, click = toggle, hover
   // tooltip. Desktop: dock ⇄ expanded panel (panelOpen). Mobile: pill ⇄ dock
@@ -1275,6 +1277,12 @@ export default function SystemsApp() {
           const ws = flowField && windDef ? flowField.sample(e.lngLat.lng, e.lngLat.lat) : null
           if (ws) sections.push(sectionHtml(windDef.popup(ws, layerMeta[fk])))
         }
+      }
+      const river = riverAt(map, e.point.x, e.point.y, 8)
+      if (river && !(river.name && sections.some((h) => h.includes(escapeHtml(river.name))))) {
+        // No aiItems entry: given only a name, the narrator made up what the creek is like (seen 2026-12-30).
+        sections.unshift(`<div class="${styles.popupSection}"><div class="${styles.popupHead}">River or stream</div><div class="${styles.popupSpeed}">${escapeHtml(riverTitle(river))}</div>` +
+          `<div class="${styles.popupMeta}">${RIVER_SOURCES.map((r) => `<a href="${r.url}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.name)} ↗</a>`).join(' · ')}</div></div>`)
       }
       if (!sections.length) return
       popupRef.current?.remove()
@@ -2569,6 +2577,9 @@ export default function SystemsApp() {
       raf = 0
       if (!pt) { setHoverTip(null); return }
       const hits = probeHover(pt.x, pt.y, instancesRef.current, stateRef.current.layerOn)
+      // The river's own name, unless a gauge on it has just said it.
+      const river = riverAt(map, pt.x, pt.y)
+      if (river && !(river.name && hits.some((h) => h.lines.some((l) => l.includes(river.name))))) hits.push({ lines: [riverTitle(river)], color: RIVER_COLOR })
       // The cursor is the cheap half of the affordance and works even for
       // layers that have no highlight of their own yet.
       try { map.getCanvas().style.cursor = hits.length ? 'pointer' : '' } catch { /* map torn down */ }
@@ -3050,6 +3061,7 @@ export default function SystemsApp() {
     if (density !== 'med') sp.set('d', density)
     if (basemap !== 'satellite') sp.set('bm', basemap)
     if (photos.photo !== 'best') sp.set('pt', photos.photo) // not `ph` (the acidity layer's key): see useMapPhotos above
+    writeRivers(sp, rivers)
     if (layerOn.emissions && traceMeasure !== PRIMARY_MEASURE) sp.set('eg', traceMeasure)
     if (layerOn.emissions && traceSectors) sp.set('es', [...traceSectors].join(','))
     if (layerOn.wetrain && rainWant !== DEFAULT_RAIN_WINDOW) sp.set('rtd', rainWant)
@@ -3066,7 +3078,7 @@ export default function SystemsApp() {
     // The URL is now canonical for this view — queue its social share card
     // (debounced + deduped; see src/lib/shareCard.js).
     if (mapReady) scheduleViewCard(captureShareImage)
-  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, rainWant, soilMode, playOn])
+  }, [layerOn, density, basemap, photos.photo, mapView, mapReady, captureShareImage, traceMeasure, traceSectors, fungiWant, fungiThreadsOn, rainWant, soilMode, playOn, rivers.pick])
 
   // ─── Basemap switch ───────────────────────────────────────────────────────
   const appliedBasemapRef = useRef(basemap)
@@ -3387,7 +3399,7 @@ export default function SystemsApp() {
       )}
 
       {/* Basemap picker */}
-      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} className={styles.basemapMenu} />
+      <BasemapMenu basemaps={BASEMAPS} basemap={basemap} onBasemap={setBasemap} photos={photos} rivers={rivers} className={styles.basemapMenu} />
       {/* Lifted above the replay transport bar while it shows (it spans the bottom centre, over the line's spot). */}
       <ImageryLine photos={photos} mapRef={mapRef} />
 
@@ -3528,7 +3540,7 @@ export default function SystemsApp() {
                       )}
                     </div>
                   )}
-                  {status === 'ok' && lens.LegendView && <lens.LegendView />}
+                  {status === 'ok' && lens.LegendView && <lens.LegendView rivers={rivers} />}
                   {status === 'ok' && def.legendRows && (
                     <div className={styles.legendRows}>
                       {def.legendRows.map((row) => (

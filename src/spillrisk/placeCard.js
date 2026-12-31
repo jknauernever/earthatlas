@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import mapboxgl from 'mapbox-gl'
 import { keepPopupOnMap } from '../lib/popupFit.js'
 import { after, elapsed } from './elapsed.js'
-import { clearOfBars, placeStats } from './placePicker.js'
+import { clearOfBars, floatStats, placeStats } from './placePicker.js'
 import { effectsFor, inCounty, mayHaveHome, nearestOil, ON_SHORE, priceDrop } from './propertyEffects.js'
 import { onWater } from './landEdges.js'
 import { LOT_HITS, lotInfo } from './propertyLayers.js'
@@ -61,14 +61,28 @@ function distance(figs, miles, area) {
 }
 
 /** The clock at the top: first where we are in the spill, then the countdown to the oil or how long it has been there (Josh 2026-12-27). */
-function nowHtml(hit, h, sc, button = true, water = false) {
+function nowHtml(hit, h, sc, button = true) {
   if (!hit) return ''
   const end = sc.hours.length - 1, at = (v) => `left:${(100 * v) / end}%`, left = hit.best == null ? null : hit.best - h
   const when = `<div class="${c.when}">${h ? after(h) : 'The moment of the spill'}</div>
     <div class="${c.line}" aria-hidden="true"><i style="width:${(100 * h) / end}%"></i>${left == null ? '' : `<s style="${at(hit.best)}"></s>`}<u style="${at(h)}"></u></div>`
-  if (left == null) return `${when}<span>${water ? `Oil might not reach shore near here. But it landed ${dist(hit.miles)} in` : `Oil might not get here. But it came ${dist(hit.miles)} in`}</span><b>${hit.hits} of ${sc.members} tests</b>`
+  if (left == null) return `${when}<span>Oil might not get here. But it came ${dist(hit.miles)} in</span><b>${hit.hits} of ${sc.members} tests</b>`
   return when + (left > 0 ? `<span>Oil lands ${dist(hit.miles)} in</span><b>${elapsed(left)}</b>${button ? `<button type="button" class="${c.jump}" data-hour="${hit.best}">See it land</button>` : ''}`
     : `<span>Oil ${left ? `has been ${dist(hit.miles)} for` : `lands ${dist(hit.miles)}`}</span><b>${left ? elapsed(-left) : 'now'}</b>`)
+}
+
+/** The clock for a spot on open water: floating oil first, then the nearest shore (Josh 2026-12-30). Oil drifts through, so it can also be gone again. */
+function floatHtml(fl, hit, h, sc) {
+  const end = sc.hours.length - 1, pct = (v) => (100 * v) / end, left = fl.first == null ? null : fl.first - h, n = fl.at[h]
+  const line = `<div class="${c.when}">${h ? after(h) : 'The moment of the spill'}</div>
+    <div class="${c.line}" aria-hidden="true"><i style="width:${pct(h)}%"></i>${left == null ? '' : `<s style="left:${pct(fl.first)}%"></s>`}<u style="left:${pct(h)}%"></u></div>`
+  const oil = left == null ? '<span>Floating oil within half a mile</span><b>None in any test</b>'
+    : left > 0 ? `<span>Floating oil could be within half a mile in</span><b>${elapsed(left)}</b><button type="button" class="${c.jump}" data-hour="${fl.first}">See it arrive</button>`
+      : n ? `<span>Oil is floating within half a mile in</span><b>${n === sc.members ? `all ${n}` : `at least ${n} of ${sc.members}`} tests</b>`
+        : `<span>No oil floating within half a mile right now. It first came</span><b>${elapsed(-left)} ago</b>`
+  const land = !hit ? 'No oil landed on shore within 2.6 miles in any test.' : hit.best == null ? `Oil landed on shore ${dist(hit.miles)} in ${hit.hits} of ${sc.members} tests.`
+    : hit.best > h ? `Oil lands on shore ${dist(hit.miles)} in ${elapsed(hit.best - h)}.` : `Oil has been on shore ${dist(hit.miles)}${hit.best === h ? '' : ` for ${elapsed(h - hit.best)}`}.`
+  return `${line}${oil}${info('float', 'floating oil')}<small class="${c.ashore}">${land}</small>`
 }
 
 let last = {}, openApn = null   // the lot whose card is open needs no mouseover
@@ -94,10 +108,15 @@ function build({ place, lot, sc, esc, gallons, flip, tab, water }) {
   if (!sc) return { html: head(`<p class="${c.plain}">Loading the spill…</p>`) }
   const area = place.miles > 0.5, hit = area ? (() => { const s = placeStats(sc, place); return s.hits ? { miles: 0.5, ...s } : null })() : nearestOil(sc, place)
   if (!placeStats(sc, { ...place, miles: 0 }).covered) return { html: head(`<p class="${c.plain}">Our tests do not cover this place. Try somewhere on the Salish Sea.</p>`, true) }
+  const open = water && !area && !(p && mayHaveHome(p, home)), float = open ? floatStats(sc, place) : null   // a houseboat or pier lot still counts as a home
+  if (open && !hit && float.first == null) return { html: head(`<p class="${c.plain}">No oil floated within half a mile of here, or landed on shore within 2.6 miles, in any of our ${sc.members} tests of this spill.</p>`, true) }
+  if (open) {
+    const how = (k) => (k !== 'float' ? '' : `<button type="button" class="${c.back}" data-src="">‹ Back</button><h4>How we know</h4><p>We ran this spill ${sc.members} times with real wind and currents, changed a little each time. ${float.first == null ? 'None put floating oil here.' : `The earliest oil floats here ${after(float.first)}.`}</p><p>We count how many tests have floating oil in the same spot, about 1,800 feet wide, at the same hour. Oil drifts, so it can come and go.</p>`)
+    return { hit, float, src: how, html: head(`<div class="${c.now}" data-now></div><div data-near></div><div class="${c.foot}">Our best estimate, not a prediction for this place.</div><div class="${c.panel}" data-panel hidden></div>`) }
+  }
   if (!hit) return { html: head(`<p class="${c.plain}">No oil landed within ${area ? place.miles : 2.6} miles of here in any of our ${sc.members} tests of this spill.</p>`, true) }
   const shown = area ? { ...hit, miles: place.miles } : hit
   const lived = p ? mayHaveHome(p, home) : true
-  const sea = water && !area && !(p && lived)   // a houseboat or pier lot still counts as a home
   const args = [hit.miles, lot?.value, lived, hit.best != null]
   const county = inCounty(place), rows = effectsFor(...args, county), figs = figures(...args, county)
   const oil = hit.top?.hi > 0 ? `<div class="${c.oil}">${hit.top.b >= 1 ? `About <b>${gallons(hit.top.b)} gallons</b>` : `Up to <b>${gallons(hit.top.hi)} gallons</b>`} at the worst spot${info('oil', 'the oil')}</div>` : ''
@@ -110,8 +129,8 @@ function build({ place, lot, sc, esc, gallons, flip, tab, water }) {
     return r ? back(r[0], `<em>${r[1]}</em>${[[r[2], r[3]], ...(r[4] || [])].map(([t, s]) => `<p>${t}</p>${source(s)}`).join('')}`) : ''
   }
   const body = flip ? distance(figs, hit.miles, area) : alarm(figs)
-  const tabs = sea ? '' : `<div class="${c.tabs}" role="tablist">${[['home', 'Health and home'], ['near', 'Shore and water']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" data-tab="${k}">${t}</button>`).join('')}</div>`
-  if (sea || tab === 'near') return { hit: shown, sea, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}<div data-near></div><div class="${c.foot}">Our best estimate, not a prediction for this ${p ? 'property' : 'place'}.</div><div class="${c.panel}" data-panel hidden></div>`) }
+  const tabs = `<div class="${c.tabs}" role="tablist">${[['home', 'Health and home'], ['near', 'Shore and water']].map(([k, t]) => `<button type="button" role="tab" aria-selected="${tab === k}" data-tab="${k}">${t}</button>`).join('')}</div>`
+  if (tab === 'near') return { hit: shown, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}<div data-near></div><div class="${c.foot}">Our best estimate, not a prediction for this ${p ? 'property' : 'place'}.</div><div class="${c.panel}" data-panel hidden></div>`) }
   return { hit: shown, src, html: head(`<div class="${c.now}" data-now></div>${oil}${tabs}
     <div class="${c.lead}"><span>${flip ? 'How far inland harm reached' : area ? 'For homes near the oiled shore' : 'What happened to people this close to past spills'}</span><button type="button" class="${c.flip}" data-flip>${flip ? 'Show impacts' : 'Show distances'}</button></div>${body}
     <div class="${c.foot}">${about}Not a prediction for this ${p ? 'property' : 'place'}.</div>
@@ -137,8 +156,8 @@ export function usePlaceCard({ mapRef, mapReady, place, setPlace, sc, h, onSeek,
   const showNear = () => { const r = ref.current; r?.root?.render(createElement(Suspense, { fallback: null }, createElement(NearTab, { place: act.current.place, sc: r.sc, h: r.h, lot: r.lot }))) }
   const tick = () => {
     const r = ref.current, el = r?.popup.getElement()?.querySelector('[data-now]')
-    if (!el || !r.view?.hit) return
-    el.innerHTML = nowHtml(r.view.hit, r.h, r.sc, true, r.view.sea)
+    if (!el || !(r.view?.hit || r.view?.float)) return
+    el.innerHTML = r.view.float ? floatHtml(r.view.float, r.view.hit, r.h, r.sc) : nowHtml(r.view.hit, r.h, r.sc)
   }
   useEffect(() => {
     const map = mapRef.current
